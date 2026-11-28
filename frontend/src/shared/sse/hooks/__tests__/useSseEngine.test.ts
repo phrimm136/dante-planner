@@ -57,7 +57,6 @@ async function advance(ms: number) {
 function config(overrides: Partial<SseEngineConfig> = {}): SseEngineConfig {
   return {
     shouldConnect: true,
-    streamKey: 'a',
     url: STREAM_PATH,
     policy: APP_STREAM_POLICY,
     onEvent: () => {},
@@ -137,13 +136,13 @@ describe('useSseEngine — gate', () => {
     expect(streams).toHaveLength(1)
   })
 
-  it('opens a fresh stream on a key change, whose first open refetches nothing', async () => {
+  it('opens a fresh stream on a url change, whose first open refetches nothing', async () => {
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
     const { rerender } = renderEngine(config({ refetchOnReconnect: [['k']] }))
     await advance(INITIAL_DELAY_MS)
     const first = lastStream()
 
-    rerender(config({ streamKey: 'b', url: '/api/other', refetchOnReconnect: [['k']] }))
+    rerender(config({ url: '/api/other', refetchOnReconnect: [['k']] }))
     await advance(INITIAL_DELAY_MS)
 
     expect(first.signal.aborted).toBe(true)

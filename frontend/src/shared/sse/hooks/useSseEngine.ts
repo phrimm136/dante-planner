@@ -16,7 +16,6 @@ export interface SseEvent {
 
 export interface SseEngineConfig {
   readonly shouldConnect: boolean
-  readonly streamKey: string
   readonly url: string
   readonly policy: StreamPolicy
   readonly onEvent: (event: SseEvent) => void
@@ -70,7 +69,7 @@ export function useSseEngine(config: SseEngineConfig): void {
   })
 
   const queryClient = useQueryClient()
-  const { shouldConnect, streamKey, url } = config
+  const { shouldConnect, url } = config
 
   useEffect(() => {
     if (!shouldConnect) return
@@ -85,5 +84,5 @@ export function useSseEngine(config: SseEngineConfig): void {
       },
       MONOTONIC_CLOCK,
     )
-  }, [shouldConnect, streamKey, url, queryClient])
+  }, [shouldConnect, url, queryClient])
 }

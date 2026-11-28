@@ -82,7 +82,6 @@ export function usePlannerCommentsSse(plannerId: string) {
 
   useSseEngine({
     shouldConnect: !!plannerId,
-    streamKey: plannerId,
     url: `/api/planner/${plannerId}/comments/events`,
     policy: commentStreamPolicy(() => showErrorMessage('planner:sync.removedOnAnotherDevice')),
     onEvent,
