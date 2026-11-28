@@ -1,0 +1,13 @@
+id: no-let-in-sse-tsx
+valid:
+  - const x = 1
+  - const badge = <span>{label}</span>
+  - for (const event of events) {}
+invalid:
+  - let x = 1
+  - let badge = <span>{label}</span>
+  - for (let i = 0; i < 3; i++) {}
+  - for (let event of events) {}
+  - var legacy = 1
+  - for (var i = 0; i < 1; i++) {}
+  - for (var k in o) {}

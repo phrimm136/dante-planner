@@ -1,0 +1,64 @@
+id: no-let-in-sse-tsx
+snapshots:
+  "for (let event of events) {}":
+    labels:
+    - source: for (let event of events) {}
+      style: primary
+      start: 0
+      end: 28
+    - source: let
+      style: secondary
+      start: 5
+      end: 8
+  "for (let i = 0; i < 3; i++) {}":
+    labels:
+    - source: let i = 0;
+      style: primary
+      start: 5
+      end: 15
+    - source: let
+      style: secondary
+      start: 5
+      end: 8
+  "for (var i = 0; i < 1; i++) {}":
+    labels:
+    - source: var i = 0;
+      style: primary
+      start: 5
+      end: 15
+  "for (var k in o) {}":
+    labels:
+    - source: for (var k in o) {}
+      style: primary
+      start: 0
+      end: 19
+    - source: var
+      style: secondary
+      start: 5
+      end: 8
+  "let badge = <span>{label}</span>":
+    labels:
+    - source: let badge = <span>{label}</span>
+      style: primary
+      start: 0
+      end: 32
+    - source: let
+      style: secondary
+      start: 0
+      end: 3
+  let x = 1:
+    labels:
+    - source: let x = 1
+      style: primary
+      start: 0
+      end: 9
+    - source: let
+      style: secondary
+      start: 0
+      end: 3
+  var legacy = 1:
+    labels:
+    - source: var legacy = 1
+      style: primary
+      start: 0
+      end: 14

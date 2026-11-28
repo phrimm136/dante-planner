@@ -1,0 +1,15 @@
+id: no-let-in-sse
+valid:
+  - const x = 1
+  - const { status, attempt } = state
+  - for (const event of events) {}
+invalid:
+  - let x = 1
+  - let { status, attempt } = state
+  - let [head] = events
+  - for (let i = 0; i < 3; i++) {}
+  - for (let event of events) {}
+  - for (let key in timings) {}
+  - var legacy = 1
+  - for (var i = 0; i < 1; i++) {}
+  - for (var k in o) {}

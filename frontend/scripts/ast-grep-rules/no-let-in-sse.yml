@@ -1,0 +1,19 @@
+id: no-let-in-sse
+language: TypeScript
+severity: error
+message: "The SSE module binds every value once, with neither let nor var: derive the next value with const, or carry it in the state machine's state."
+files:
+  - src/shared/sse/**
+ignores:
+  - '**/__tests__/**'
+rule:
+  any:
+    - kind: variable_declaration
+    - kind: lexical_declaration
+      has:
+        field: kind
+        regex: '^let$'
+    - kind: for_in_statement
+      has:
+        field: kind
+        regex: '^(let|var)$'

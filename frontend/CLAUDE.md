@@ -8,6 +8,11 @@ React 19 + TypeScript + Vite + TanStack Query/Router + Zustand + Zod + Tailwind 
 - Run every check through the `checks` CLI: `.claude/skills/checks/bin/checks fe test [paths]` (it calls `yarn test run`, whose script carries the worker heap through `NODE_OPTIONS`; `vitest.global-setup.ts` pins `TZ=UTC`), `checks fe typecheck`, `checks fe lint`, and `checks changed` before a commit. PR Gate runs the whole suite; a whole local `checks fe test` or `checks fe gate` takes `--full REASON` (ADR 515). A direct `vitest`/`tsc`/`oxlint`/`oxfmt` or the matching yarn script is refused by a hook.
 - Deploy is Cloudflare Pages serving plain `vite build` output — no Workers, no wrangler config.
 
+## Type assertions and variables
+
+- No `as` other than `as const` in non-test source (`typescript/consistent-type-assertions`). Narrow with a Zod parse, a type guard or a `switch` ending in `assertNever`; a value type that must not be forged is a class with a private field and static factories (`src/lib/time.ts`). The last `overrides` entry of `.oxlintrc.json` lists the files that held a cast when the rule arrived: remove a file's line when its last cast goes, and never add one.
+- No `let` or `var` under `src/shared/sse` (`no-let-in-sse`, ast-grep). State that changes over time is a fold: `scan` and `mailbox` in `src/lib/async.ts` hold the only variables.
+
 ## Layer boundaries (oxlint-enforced)
 
 Four layers, each module in exactly one: `pages/` (route slices), `shared/` (co-owned domain modules), `components/` (domain-free React: `ui`/`layout`/`feedback`/`hooks` + vendored `tiptap-*`), `lib/` (domain-free non-React).
