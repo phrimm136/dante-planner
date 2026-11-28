@@ -3,7 +3,7 @@ import { renderHook, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-import { COMMENT_SSE_CONNECTION } from '@/lib/constants'
+import { commentStreamPolicy } from '@/shared/sse'
 
 /**
  * Characterization test for usePlannerCommentsSse — the recipient-update seam:
@@ -62,6 +62,9 @@ async function mountStream(
   wrapper: ReturnType<typeof createWrapper>['wrapper'],
 ) {
   const rendered = renderHook(() => usePlannerCommentsSse(plannerId), { wrapper })
+  await act(async () => {
+    await vi.waitFor(() => expect(streams).not.toHaveLength(0))
+  })
   await settle()
   const stream = streams.at(-1)
   if (stream === undefined) throw new Error('the hook opened no stream')
@@ -88,12 +91,7 @@ beforeEach(() => {
       push: (chunk) => controller?.enqueue(encoder.encode(chunk)),
       end: () => controller?.close(),
     })
-    return Promise.resolve({
-      ok: true,
-      status: 200,
-      headers: new Headers(),
-      body,
-    } as unknown as Response)
+    return Promise.resolve(new Response(body, { status: 200 }))
   })
 })
 
@@ -255,18 +253,15 @@ describe('usePlannerCommentsSse — comment tree cache patch', () => {
 describe('usePlannerCommentsSse — planner removed elsewhere', () => {
   it('answers a 404 open with the removal message', async () => {
     // This path names one planner, so its 404 is the planner itself going away.
-    vi.mocked(globalThis.fetch).mockImplementation(
-      () =>
-        Promise.resolve({
-          ok: false,
-          status: 404,
-          headers: new Headers(),
-          body: null,
-        } as unknown as Response) as Promise<Response>,
+    vi.mocked(globalThis.fetch).mockImplementation(() =>
+      Promise.resolve(new Response(null, { status: 404 })),
     )
     const { wrapper } = createWrapper()
 
     renderHook(() => usePlannerCommentsSse('planner-1'), { wrapper })
+    await act(async () => {
+      await vi.waitFor(() => expect(presenterMocks.showErrorMessage).toHaveBeenCalled())
+    })
     await settle()
 
     expect(presenterMocks.showErrorMessage).toHaveBeenCalledTimes(1)
@@ -288,7 +283,7 @@ describe('usePlannerCommentsSse — reconnect catch-up', () => {
     stream.end()
     await settle()
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(COMMENT_SSE_CONNECTION.BASE_DELAY)
+      await vi.advanceTimersByTimeAsync(commentStreamPolicy(() => {}).baseDelay.toMs())
     })
     await settle()
 

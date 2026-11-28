@@ -1,13 +1,15 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
-import { COMMENT_SSE_CONNECTION, SSE_EVENTS } from '@/lib/constants'
+import { SSE_EVENTS } from '@/lib/constants'
 import { showErrorMessage } from '@/lib/errorPresentation'
+import { assertNever } from '@/lib/utils'
 import {
   SseEnvelopeSchema,
+  commentStreamPolicy,
+  parseSsePayload,
   useSseEngine,
-  type SseConnectionState,
-  type SseReconnectPolicy,
+  type SseEvent,
 } from '@/shared/sse'
 
 import { containsComment, insertComment } from '../lib/commentTree'
@@ -16,52 +18,27 @@ import { commentsQueryKeys } from './useCommentsQuery'
 
 import type { CommentNode } from '../types/CommentTypes'
 
-const COMMENT_SSE_POLICY: SseReconnectPolicy = {
-  initialDelayMs: COMMENT_SSE_CONNECTION.INITIAL_DELAY,
-  baseDelayMs: COMMENT_SSE_CONNECTION.BASE_DELAY,
-  maxDelayMs: COMMENT_SSE_CONNECTION.MAX_DELAY,
-  maxJitterMs: COMMENT_SSE_CONNECTION.MAX_JITTER,
-  maxAttempts: COMMENT_SSE_CONNECTION.MAX_ATTEMPTS,
-  idleResetMs: COMMENT_SSE_CONNECTION.IDLE_RESET_TIMEOUT,
-  proactiveReconnectMs: COMMENT_SSE_CONNECTION.PROACTIVE_RECONNECT_INTERVAL,
-  stableAfterMs: COMMENT_SSE_CONNECTION.STABLE_CONNECTION_THRESHOLD,
-}
-
 interface PlannerCommentCount {
-  plannerId: string
-  count: number
+  readonly plannerId: string
+  readonly count: number
 }
 
 export function usePlannerCommentsSse(plannerId: string) {
   const queryClient = useQueryClient()
   const [counted, setCounted] = useState<PlannerCommentCount>({ plannerId, count: 0 })
 
-  const attemptsRef = useRef(0)
-  const connectionState: SseConnectionState = {
-    getAttempts: () => attemptsRef.current,
-    incrementAttempts: () => {
-      attemptsRef.current += 1
-    },
-    resetAttempts: () => {
-      attemptsRef.current = 0
-    },
-    setConnected: () => {},
-  }
-
   const resetCount = () => {
     setCounted({ plannerId, count: 0 })
   }
 
-  const handleCommentAdded = (event: MessageEvent) => {
-    let payload: unknown = null
-    try {
-      payload = SseEnvelopeSchema.parse(JSON.parse(event.data as string)).payload
-    } catch (error) {
-      console.warn('Planner comment SSE: failed to parse comment:added event', error)
+  const handleCommentAdded = (data: string) => {
+    const envelope = parseSsePayload(data, SseEnvelopeSchema)
+    if (!envelope.ok) {
+      console.warn('Planner comment SSE: failed to parse comment:added event', envelope.error)
       return
     }
 
-    const parsed = CommentNodeSchema.safeParse(payload)
+    const parsed = CommentNodeSchema.safeParse(envelope.value.payload)
     if (!parsed.success) {
       console.warn('Planner comment SSE: comment:added parse failed', parsed.error)
       return
@@ -69,8 +46,7 @@ export function usePlannerCommentsSse(plannerId: string) {
     const added = parsed.data
 
     const listKey = commentsQueryKeys.list(plannerId)
-    const cached = queryClient.getQueryData<CommentNode[]>(listKey)
-    const comments = Array.isArray(cached) ? cached : []
+    const comments = queryClient.getQueryData<CommentNode[]>(listKey) ?? []
     if (containsComment(comments, added.id)) return
 
     const next = insertComment(comments, added)
@@ -82,20 +58,35 @@ export function usePlannerCommentsSse(plannerId: string) {
     )
   }
 
-  const handleStreamGone = () => {
-    showErrorMessage('planner:sync.removedOnAnotherDevice')
+  const onEvent = ({ type, data }: SseEvent) => {
+    switch (type) {
+      case SSE_EVENTS.COMMENT_ADDED:
+        handleCommentAdded(data)
+        return
+      case SSE_EVENTS.CONNECTED:
+        return
+      case SSE_EVENTS.NOTIFY_COMMENT:
+        return
+      case SSE_EVENTS.NOTIFY_RECOMMENDED:
+        return
+      case SSE_EVENTS.NOTIFY_PUBLISHED:
+        return
+      case SSE_EVENTS.SETTINGS_INVALIDATED:
+        return
+      case SSE_EVENTS.ACCOUNT_SUSPENDED:
+        return
+      default:
+        assertNever(type)
+    }
   }
 
   useSseEngine({
     shouldConnect: !!plannerId,
     streamKey: plannerId,
     url: `/api/planner/${plannerId}/comments/events`,
-    handlers: { [SSE_EVENTS.COMMENT_ADDED]: handleCommentAdded },
+    policy: commentStreamPolicy(() => showErrorMessage('planner:sync.removedOnAnotherDevice')),
+    onEvent,
     refetchOnReconnect: [commentsQueryKeys.list(plannerId)],
-    stopOnNotFound: true,
-    onStreamGone: handleStreamGone,
-    policy: COMMENT_SSE_POLICY,
-    state: connectionState,
   })
 
   return {

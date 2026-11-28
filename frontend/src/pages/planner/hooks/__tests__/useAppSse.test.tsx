@@ -2,8 +2,8 @@ import { renderHook, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-import { SSE_CONNECTION, SSE_EVENTS, SSE_TRANSPORT } from '@/lib/constants'
-import { useSseStore } from '@/shared/sse'
+import { SSE_EVENTS, SSE_TRANSPORT } from '@/lib/constants'
+import { APP_STREAM_POLICY } from '@/shared/sse'
 
 /**
  * Characterization tests for useAppSse — the SSE orchestration hook, exercising
@@ -13,7 +13,7 @@ import { useSseStore } from '@/shared/sse'
  * (a) the connection gating truth-table (auth × settings), (b) the event→effect
  * map (which SSE event drives which notification side-effect, and that planner
  * events drive none), (c) the reconnect catch-up, and (d) unmount cleanup.
- * Reconnect/backoff timing lives in the engine's own DI tests, not here.
+ * Reconnect/backoff timing lives in the engine's own tests, not here.
  *
  * Only leaf deps are mocked: auth, settings and notifications by their public
  * specifiers. The transport double is `fetch` itself: it answers the stream
@@ -122,7 +122,7 @@ async function advance(ms: number) {
 
 /** Advance past the INITIAL_DELAY gate that fronts connect(). */
 async function flushConnectDelay() {
-  await advance(SSE_CONNECTION.INITIAL_DELAY)
+  await advance(APP_STREAM_POLICY.initialDelay.toMs())
 }
 
 /** The most recently opened stream, failing loudly when the hook opened none. */
@@ -143,7 +143,6 @@ beforeEach(() => {
   streams.length = 0
   h.userRef.current = null
   h.settingsRef.current = null
-  useSseStore.setState({ isConnected: false, lastEventTime: null, reconnectAttempts: 0 })
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(globalThis, 'fetch').mockImplementation((_input: unknown, init: RequestInit = {}) => {
@@ -158,12 +157,7 @@ beforeEach(() => {
       end: () => controller?.close(),
       signal: init.signal ?? null,
     })
-    return Promise.resolve({
-      ok: true,
-      status: 200,
-      headers: new Headers(),
-      body,
-    } as unknown as Response)
+    return Promise.resolve(new Response(body, { status: 200 }))
   })
 })
 
@@ -229,19 +223,14 @@ describe('useAppSse — gating truth-table', () => {
     await advance(0)
 
     expect(stream.signal?.aborted).toBe(true)
-    expect(useSseStore.getState().isConnected).toBe(false)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
 })
 
 describe('useAppSse — refused stream', () => {
   function refuseNextOpen() {
     vi.mocked(globalThis.fetch).mockImplementationOnce(() =>
-      Promise.resolve({
-        ok: false,
-        status: SSE_TRANSPORT.UNAUTHORIZED_STATUS,
-        headers: new Headers(),
-        body: null,
-      } as unknown as Response),
+      Promise.resolve(new Response(null, { status: SSE_TRANSPORT.UNAUTHORIZED_STATUS })),
     )
   }
 
@@ -254,12 +243,11 @@ describe('useAppSse — refused stream', () => {
     renderHook(() => useAppSse(), { wrapper })
 
     await flushConnectDelay()
-    await advance(SSE_CONNECTION.IDLE_RESET_TIMEOUT + SSE_CONNECTION.MAX_DELAY)
+    await advance(APP_STREAM_POLICY.maxDelay.toMs() * 2)
     stopClearing()
 
     expect(queryClient.getQueryData(h.AUTH_KEYS.me)).toBeNull()
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
-    expect(useSseStore.getState().isConnected).toBe(false)
   })
 
   it('opens a fresh stream when a user signs in after the refusal', async () => {
@@ -281,7 +269,7 @@ describe('useAppSse — refused stream', () => {
     stopClearing()
 
     expect(globalThis.fetch).toHaveBeenCalledTimes(2)
-    expect(useSseStore.getState().isConnected).toBe(true)
+    expect(lastStream().signal?.aborted).toBe(false)
   })
 })
 
@@ -377,7 +365,7 @@ describe('useAppSse — reconnect catch-up', () => {
 
     lastStream().end()
     await settle()
-    await advance(SSE_CONNECTION.BASE_DELAY + SSE_CONNECTION.MAX_JITTER)
+    await advance(APP_STREAM_POLICY.baseDelay.toMs())
 
     expect(globalThis.fetch).toHaveBeenCalledTimes(2)
     expect(invalidateSpy).toHaveBeenCalledTimes(3)
@@ -411,7 +399,7 @@ describe('useAppSse — unmount cleanup', () => {
     vi.mocked(globalThis.fetch).mockClear()
 
     // Drain any scheduled timers; none should reconnect a torn-down hook.
-    await advance(SSE_CONNECTION.MAX_DELAY)
+    await advance(APP_STREAM_POLICY.maxDelay.toMs())
     expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 })
