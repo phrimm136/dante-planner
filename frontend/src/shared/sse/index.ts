@@ -1,15 +1,10 @@
-export {
-  useSseEngine,
-  DEFAULT_SSE_POLICY,
-  type SseEngineConfig,
-  type SseReconnectPolicy,
-  type SseConnectionState,
-} from './hooks/useSseEngine'
-export { useSseStore } from './stores/useSseStore'
+export { useSseEngine, type SseEngineConfig, type SseEvent } from './hooks/useSseEngine'
+export { APP_STREAM_POLICY, commentStreamPolicy } from './lib/streamPolicies'
 export {
   SseEnvelopeSchema,
   SseEventTypeSchema,
   SseAccountSuspendedSchema,
+  parseSsePayload,
   type SseEnvelope,
   type SseEventType,
   type SseAccountSuspended,

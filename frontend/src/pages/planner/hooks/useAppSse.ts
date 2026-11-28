@@ -4,8 +4,15 @@ import type { z } from 'zod'
 import i18n from '@/lib/i18n'
 import { COMMENT_ANCHOR_PREFIX, SSE_EVENTS } from '@/lib/constants'
 import { formatUsername } from '@/lib/formatUsername'
-import { validateDataOrNull } from '@/lib/validation'
-import { useSseEngine, useSseStore, SseAccountSuspendedSchema } from '@/shared/sse'
+import type { Result } from '@/lib/result'
+import { assertNever } from '@/lib/utils'
+import {
+  APP_STREAM_POLICY,
+  SseAccountSuspendedSchema,
+  parseSsePayload,
+  useSseEngine,
+  type SseEvent,
+} from '@/shared/sse'
 import {
   showBrowserNotification,
   isTabHidden,
@@ -21,57 +28,73 @@ import type { SseNotificationEvent, NotificationType } from '@/shared/notificati
 
 const APP_SSE_PATH = '/api/sse/subscribe'
 
-const NOTIFICATION_TITLE_KEY: Partial<Record<NotificationType, string>> = {
-  COMMENT_RECEIVED: 'notifications.types.commentReceived',
-  REPLY_RECEIVED: 'notifications.types.replyReceived',
-  PLANNER_RECOMMENDED: 'notifications.types.plannerRecommended',
+type NotificationTitle =
+  | { readonly kind: 'shown'; readonly key: string }
+  | { readonly kind: 'silent' }
+
+type NotificationLink = { readonly url: string } | Record<never, never>
+
+function notificationTitle(type: NotificationType): NotificationTitle {
+  switch (type) {
+    case 'COMMENT_RECEIVED':
+      return { kind: 'shown', key: 'notifications.types.commentReceived' }
+    case 'REPLY_RECEIVED':
+      return { kind: 'shown', key: 'notifications.types.replyReceived' }
+    case 'PLANNER_RECOMMENDED':
+      return { kind: 'shown', key: 'notifications.types.plannerRecommended' }
+    case 'PLANNER_PUBLISHED':
+      return { kind: 'silent' }
+    case 'REPORT_RECEIVED':
+      return { kind: 'silent' }
+    default:
+      return assertNever(type)
+  }
 }
 
-/**
- * Reads an event frame's payload, degrading to `null` on a body the contract
- * does not describe. The engine calls handlers from inside the stream's read
- * loop, which a throw escapes.
- */
-function readPayload<T>(event: MessageEvent, schema: z.ZodType<T>, context: string): T | null {
-  let raw: unknown
-  try {
-    raw = JSON.parse(event.data as string)
-  } catch (error) {
-    console.error(`[${context}] Malformed JSON:`, error)
-    return null
+function notificationLink(data: SseNotificationEvent): NotificationLink {
+  if (!data.plannerId) return {}
+  const path = `/planner/md/gesellschaft/${data.plannerId}`
+  return {
+    url: data.commentPublicId ? `${path}#${COMMENT_ANCHOR_PREFIX}${data.commentPublicId}` : path,
   }
-  return validateDataOrNull(raw, schema, context)
+}
+
+function notificationBody(data: SseNotificationEvent): string {
+  if (!data.plannerTitle) return ''
+  return data.commentSnippet ? `${data.plannerTitle}: ${data.commentSnippet}` : data.plannerTitle
+}
+
+function readPayload<T>(data: string, schema: z.ZodType<T>, context: string): Result<T, unknown> {
+  const payload = parseSsePayload(data, schema)
+  if (!payload.ok) console.error(`[${context}] Unreadable payload:`, payload.error)
+  return payload
 }
 
 function showNotificationForEvent(data: SseNotificationEvent): void {
-  const titleKey = NOTIFICATION_TITLE_KEY[data.type]
-  if (!titleKey) return
-  const title = i18n.t(titleKey, { ns: 'common' })
-
-  const body = data.plannerTitle
-    ? data.commentSnippet
-      ? `${data.plannerTitle}: ${data.commentSnippet}`
-      : data.plannerTitle
-    : ''
-
-  let url: string | undefined
-  if (data.plannerId) {
-    url = `/planner/md/gesellschaft/${data.plannerId}`
-    if (data.commentPublicId) {
-      url += `#${COMMENT_ANCHOR_PREFIX}${data.commentPublicId}`
-    }
+  const title = notificationTitle(data.type)
+  switch (title.kind) {
+    case 'silent':
+      return
+    case 'shown':
+      showNotification(data, i18n.t(title.key, { ns: 'common' }))
+      return
+    default:
+      assertNever(title)
   }
+}
 
+function showNotification(data: SseNotificationEvent, title: string): void {
+  const body = notificationBody(data)
+  const link = notificationLink(data)
   if (isTabHidden()) {
-    showBrowserNotification({ title, body, ...(url !== undefined && { url }) })
+    showBrowserNotification({ title, body, ...link })
   } else {
-    showNotificationToast({ type: data.type, title, body, ...(url !== undefined && { url }) })
+    showNotificationToast({ type: data.type, title, body, ...link })
   }
 }
 
 export function useAppSse(): void {
   const queryClient = useQueryClient()
-  const setLastEventTime = useSseStore((s) => s.setLastEventTime)
 
   const { data: user } = useAuthQueryNonBlocking()
   const { data: settings, isLoading: isSettingsLoading } = useUserSettingsQuery()
@@ -86,25 +109,20 @@ export function useAppSse(): void {
 
   const shouldConnect = isAuthenticated && (syncEnabled || notificationsEnabled)
 
-  const handleNotification = (event: MessageEvent) => {
+  const handleNotification = (data: string) => {
     void queryClient.invalidateQueries({ queryKey: notificationQueryKeys.all })
-    setLastEventTime(Date.now())
 
-    const data = readPayload(event, SseNotificationEventSchema, 'sse notification')
-    if (!data) return
-
-    showNotificationForEvent(data)
+    const payload = readPayload(data, SseNotificationEventSchema, 'sse notification')
+    if (payload.ok) showNotificationForEvent(payload.value)
   }
 
-  const handleAccountSuspended = (event: MessageEvent) => {
-    setLastEventTime(Date.now())
-
+  const handleAccountSuspended = (data: string) => {
     void queryClient.invalidateQueries({ queryKey: authQueryKeys.me })
 
-    const data = readPayload(event, SseAccountSuspendedSchema, 'sse account suspended')
-    if (!data) return
+    const payload = readPayload(data, SseAccountSuspendedSchema, 'sse account suspended')
+    if (!payload.ok) return
 
-    const { suspensionType, reason } = data
+    const { suspensionType, reason } = payload.value
     console.warn(`Account suspended (${suspensionType}):`, reason || 'No reason provided')
   }
 
@@ -113,18 +131,17 @@ export function useAppSse(): void {
    *
    * This type is delivered as its bare payload, not as an envelope.
    */
-  const handlePublished = (event: MessageEvent) => {
-    setLastEventTime(Date.now())
-
+  const handlePublished = (data: string) => {
     void queryClient.invalidateQueries({ queryKey: notificationQueryKeys.all })
 
-    const data = readPayload(event, SsePublishedEventSchema, 'sse published')
-    if (!data) return
+    const payload = readPayload(data, SsePublishedEventSchema, 'sse published')
+    if (!payload.ok) return
 
+    const published = payload.value
     const title = i18n.t('notifications.types.plannerPublished', { ns: 'common' })
-    const authorDisplay = formatUsername(data.authorEpithet, data.authorSuffix)
-    const body = `${authorDisplay}: ${data.plannerTitle}`
-    const url = `/planner/md/gesellschaft/${data.plannerId}`
+    const authorDisplay = formatUsername(published.authorEpithet, published.authorSuffix)
+    const body = `${authorDisplay}: ${published.plannerTitle}`
+    const url = `/planner/md/gesellschaft/${published.plannerId}`
 
     if (isTabHidden()) {
       showBrowserNotification({ title, body, url })
@@ -133,17 +150,37 @@ export function useAppSse(): void {
     }
   }
 
-  const handlers = {
-    [SSE_EVENTS.NOTIFY_COMMENT]: handleNotification,
-    [SSE_EVENTS.NOTIFY_RECOMMENDED]: handleNotification,
-    [SSE_EVENTS.NOTIFY_PUBLISHED]: handlePublished,
-    [SSE_EVENTS.ACCOUNT_SUSPENDED]: handleAccountSuspended,
+  const onEvent = ({ type, data }: SseEvent) => {
+    switch (type) {
+      case SSE_EVENTS.NOTIFY_COMMENT:
+        handleNotification(data)
+        return
+      case SSE_EVENTS.NOTIFY_RECOMMENDED:
+        handleNotification(data)
+        return
+      case SSE_EVENTS.NOTIFY_PUBLISHED:
+        handlePublished(data)
+        return
+      case SSE_EVENTS.ACCOUNT_SUSPENDED:
+        handleAccountSuspended(data)
+        return
+      case SSE_EVENTS.CONNECTED:
+        return
+      case SSE_EVENTS.COMMENT_ADDED:
+        return
+      case SSE_EVENTS.SETTINGS_INVALIDATED:
+        return
+      default:
+        assertNever(type)
+    }
   }
 
   useSseEngine({
     shouldConnect,
+    streamKey: '',
     url: APP_SSE_PATH,
-    handlers,
+    policy: APP_STREAM_POLICY,
+    onEvent,
     refetchOnReconnect: [notificationQueryKeys.all, authQueryKeys.me, userSettingsKeys.settings()],
   })
 }

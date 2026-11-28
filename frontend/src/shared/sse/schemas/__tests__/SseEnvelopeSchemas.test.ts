@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
+import { z } from 'zod'
 
 import { SseAccountSuspendedSchema, SseEnvelopeSchema, SseEventTypeSchema } from '@/shared/sse'
 
@@ -17,7 +18,9 @@ const EVENT_TYPES_PATH = path.resolve(FRONTEND_ROOT, '../testdata/sse-event-type
  * `connected` is absent — `AbstractSseService` emits it as a literal, so it is
  * a transport handshake rather than a backend event constant.
  */
-const BACKEND_SSE_EVENT_TYPES = JSON.parse(fs.readFileSync(EVENT_TYPES_PATH, 'utf-8')) as string[]
+const BACKEND_SSE_EVENT_TYPES = z
+  .array(z.string())
+  .parse(JSON.parse(fs.readFileSync(EVENT_TYPES_PATH, 'utf-8')))
 
 /** Spelled out rather than read back from the source this test is checking. */
 const CONNECTED_HANDSHAKE = 'connected'

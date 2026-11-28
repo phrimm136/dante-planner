@@ -17,7 +17,7 @@ One vertical folder per route slice: route components at the slice root plus `co
 - Two fallbacks, two scopes: `LoadingState` (`@/components/feedback/LoadingState`) is the route- and pane-shell fallback; a per-component boundary takes `Skeleton` from `@/components/ui/skeleton`, shaped like the content it replaces. `components/feedback/` has no barrel — import the deep path.
 - Mutations report through the `MutationCache` sink in `src/lib/queryClient.ts`: a failure reaches `showError`, a success names `meta.successMessage` (with `meta.successParams`). Opt out with `meta.suppressErrorToast`, never with a bespoke toast.
 - User-visible messages go through `showError` / `showAppError` / `showErrorMessage` / `showSuccess` / `showWarning` / `showInfo` from `@/lib/errorPresentation`, which take i18n keys, not strings. `sonner` belongs to that module alone — importing it from a slice is an error (`no-bare-toast` / `no-toast-import` in `frontend/scripts/ast-grep-rules/`).
-- SSE invalidates and never patches: `useAppSse` (`pages/planner/hooks/`) calls only `invalidateQueries`, each `void`-ed for `no-floating-promises` — no `setQueryData`. Shared connection state lives in `shared/sse/stores/useSseStore`.
+- SSE invalidates and never patches: `useAppSse` (`pages/planner/hooks/`) calls only `invalidateQueries`, each `void`-ed for `no-floating-promises` — no `setQueryData`. The engine keeps its connection state to itself (the fold in `shared/sse/lib/streamRunner`); nothing outside reads it.
 
 ## Client state
 

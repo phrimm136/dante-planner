@@ -1,5 +1,5 @@
 import { test, expect } from '../src/browser'
-import { COMMENT_SSE_CONNECTION } from '@/lib/constants'
+import { COMMENT_STREAM_TIMINGS } from '@/shared/sse/lib/streamPolicies'
 import { becomesTrue } from '../src/consistency'
 import { dropPlanner, seedPublishedPlanner } from '../src/plannerFixture'
 import { closeSeedPool } from '../src/seed'
@@ -13,9 +13,7 @@ import { closeSeedPool } from '../src/seed'
 const REMOVED_COPY = 'This planner was removed on another device'
 
 /** Longest a reconnect could wait before it would show up as a further response. */
-const RECONNECT_WINDOW_MS = COMMENT_SSE_CONNECTION.MAX_DELAY + COMMENT_SSE_CONNECTION.MAX_JITTER
-
-/** Budget for the post-drop reconnect, which backs off and carries up to 5s of jitter. */
+const RECONNECT_WINDOW_MS = COMMENT_STREAM_TIMINGS.baseDelay.toMs()
 
 test.describe.configure({ timeout: 120_000 })
 

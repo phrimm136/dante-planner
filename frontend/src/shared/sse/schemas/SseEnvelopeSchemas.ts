@@ -1,10 +1,9 @@
 import { z } from 'zod'
 
 import { SSE_EVENTS, type SseEventType } from '@/lib/constants'
+import { err, ok, type Result } from '@/lib/result'
 
-export const SseEventTypeSchema = z.enum(
-  Object.values(SSE_EVENTS) as [SseEventType, ...SseEventType[]],
-)
+export const SseEventTypeSchema = z.enum(SSE_EVENTS)
 
 /**
  * The routing shell around a server event, for the types delivered as an
@@ -26,6 +25,16 @@ export const SseAccountSuspendedSchema = z.object({
   reason: z.string(),
   durationMinutes: z.number().int(),
 })
+
+export function parseSsePayload<T>(data: string, schema: z.ZodType<T>): Result<T, unknown> {
+  try {
+    const raw: unknown = JSON.parse(data)
+    const parsed = schema.safeParse(raw)
+    return parsed.success ? ok(parsed.data) : err(parsed.error)
+  } catch (error) {
+    return err(error)
+  }
+}
 
 export type { SseEventType }
 export type SseEnvelope = z.infer<typeof SseEnvelopeSchema>
