@@ -177,7 +177,6 @@ export function useAppSse(): void {
 
   useSseEngine({
     shouldConnect,
-    streamKey: '',
     url: APP_SSE_PATH,
     policy: APP_STREAM_POLICY,
     onEvent,

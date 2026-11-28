@@ -41,11 +41,16 @@ function fakeClock() {
     due.forEach(([id]) => timers.delete(id))
     due.forEach(([, timer]) => timer.fire())
   }
-  return { clock, timers, peak, passTo }
+  const fireEarly = () => {
+    const pending = [...timers.entries()]
+    pending.forEach(([id]) => timers.delete(id))
+    pending.forEach(([, timer]) => timer.fire())
+  }
+  return { clock, timers, peak, passTo, fireEarly }
 }
 
 function harness() {
-  const { clock, timers, peak, passTo } = fakeClock()
+  const { clock, timers, peak, passTo, fireEarly } = fakeClock()
   const opens: number[] = []
   const aborts: number[] = []
   const inbox: Mail[] = []
@@ -71,7 +76,11 @@ function harness() {
   }
   const transport = (connection: number, event: TransportEvent) =>
     post({ kind: 'transport', connection, event })
-  return { shell, opens, aborts, timers, peak, post, at, transport, ports }
+  const fireEarlyAt = (ms: number) => {
+    fireEarly()
+    at(ms)
+  }
+  return { shell, opens, aborts, timers, peak, post, at, fireEarlyAt, transport, ports }
 }
 
 describe('stream runner shell', () => {
@@ -117,6 +126,31 @@ describe('stream runner shell', () => {
     run.post(WAKE)
 
     expect(run.shell.current.held).toMatchObject({ kind: 'connection', id: 1 })
+    expect([...run.timers.values()].map((timer) => timer.at)).toEqual([deadline])
+  })
+
+  it('a timer that fires before the wait ends arms a new one for the wait end', () => {
+    const run = harness()
+
+    run.fireEarlyAt(499)
+
+    expect(run.shell.current.state).toMatchObject({ kind: 'running', phase: { kind: 'waiting' } })
+    expect([...run.timers.values()].map((timer) => timer.at)).toEqual([500])
+
+    run.at(500)
+
+    expect(run.opens).toEqual([1])
+  })
+
+  it('a timer that fires before the silence deadline arms a new one for the deadline', () => {
+    const run = harness()
+    run.at(500)
+    run.transport(1, OPENED)
+    const deadline = 500 + APP_STREAM_POLICY.silenceLimit.toMs()
+
+    run.fireEarlyAt(deadline - 1)
+
+    expect(run.shell.current.state).toMatchObject({ kind: 'running', phase: { kind: 'open' } })
     expect([...run.timers.values()].map((timer) => timer.at)).toEqual([deadline])
   })
 
