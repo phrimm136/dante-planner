@@ -25,6 +25,13 @@ asset pipeline.
   revocation is ever expected to cut delivery at once: the server completes the streams of a
   revoked session, across pods through the existing pub/sub.
   re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/shared/sse/SseService.java -i 'revok'`
+- 90 non-test frontend files still hold a type assertion and are switched out of
+  `typescript/consistent-type-assertions` by the last `overrides` entry of `frontend/.oxlintrc.json`
+  (two of them, under `src/test-utils`, are test support the rule's test exemption does not
+  cover). Worth doing file by file whenever one of them is edited for another reason: replace
+  its casts and delete its line. While a file is on the list the ast-grep rules
+  `no-unknown-cast-on-ingest` and `no-validated-planner-cast` are its only cast guards.
+  re-check: `.claude/skills/debt-ledger/bin/debt python 'import json,sys; o=json.load(open("frontend/.oxlintrc.json"))["overrides"]; named=[r for r in o if r.get("rules",{}).get("typescript/consistent-type-assertions")=="off" and not any("*" in f for f in r["files"])]; sys.exit(0 if any(r["files"] for r in named) else 1)'`
 - An account's event streams are not bounded: the registry holds one entry per connection and a
   browser opens one stream per tab, so a user with 40 tabs holds 40 streams, each heartbeated
   every 10 s. Worth doing when the client still opens a stream per tab after the one-stream-per-
