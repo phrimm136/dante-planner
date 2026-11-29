@@ -19,7 +19,15 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import org.springframework.boot.test.context.TestComponent;
+
 import jakarta.servlet.http.Cookie;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 public final class SseStream implements AutoCloseable {
 
@@ -30,6 +38,7 @@ public final class SseStream implements AutoCloseable {
     private final HttpClient client;
     private final Stream<String> lines;
     private final BlockingQueue<Frame> frames = new LinkedBlockingQueue<>();
+    private final String connected;
     private volatile RuntimeException ended;
 
     public record Frame(String event, String data) {
@@ -42,6 +51,20 @@ public final class SseStream implements AutoCloseable {
         Thread reader = new Thread(this::read, readerName(response.uri()));
         reader.setDaemon(true);
         reader.start();
+        this.connected = awaitConnected();
+    }
+
+    private String awaitConnected() {
+        try {
+            return next(CONNECTED_EVENT);
+        } catch (RuntimeException | AssertionError notReady) {
+            try {
+                close();
+            } catch (RuntimeException closeFailure) {
+                notReady.addSuppressed(closeFailure);
+            }
+            throw notReady;
+        }
     }
 
     public static SseStream user(int port, Cookie... cookies) {
@@ -82,22 +105,41 @@ public final class SseStream implements AutoCloseable {
             client.shutdownNow();
             throw new AssertionError("the event stream " + path + " answered " + response.statusCode());
         }
-        SseStream stream = new SseStream(guard, client, response);
-        try {
-            stream.next(CONNECTED_EVENT);
-        } catch (RuntimeException | AssertionError notReady) {
-            try {
-                stream.close();
-            } catch (RuntimeException closeFailure) {
-                notReady.addSuppressed(closeFailure);
-            }
-            throw notReady;
+        return new SseStream(guard, client, response);
+    }
+
+    public static List<Frame> framesOf(SseEmitter emitter) throws Exception {
+        String wire = standaloneSetup(new Served(emitter)).build()
+                .perform(get(Served.PATH))
+                .andReturn().getResponse().getContentAsString();
+        FrameParser parser = new FrameParser();
+        return wire.lines().map(parser::accept).flatMap(Optional::stream).toList();
+    }
+
+    @TestComponent
+    @Controller
+    static final class Served {
+
+        static final String PATH = "/served";
+
+        private final SseEmitter emitter;
+
+        Served(SseEmitter emitter) {
+            this.emitter = emitter;
         }
-        return stream;
+
+        @GetMapping(PATH)
+        SseEmitter serve() {
+            return emitter;
+        }
     }
 
     static String readerName(URI uri) {
         return "sse-stream-reader " + uri;
+    }
+
+    public String connected() {
+        return connected;
     }
 
     public String next(String event) {

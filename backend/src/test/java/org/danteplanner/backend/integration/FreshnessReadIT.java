@@ -47,6 +47,7 @@ import org.danteplanner.backend.shared.freshness.FreshnessReadGuard;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
 import org.danteplanner.backend.shared.freshness.MarkerStore;
 import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
+import org.danteplanner.backend.shared.sse.StreamAccountProvider;
 import org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher;
 import org.danteplanner.backend.shared.util.CookieConstants;
 import org.danteplanner.backend.shared.util.ViewerHashUtil;
@@ -110,6 +111,9 @@ class FreshnessReadIT extends ReplicaRoutingHarnessSupport {
 
     @Autowired
     private UserService userService;
+
+    @Autowired
+    private StreamAccountProvider streamAccountProvider;
 
     @Autowired
     private MockMvc mockMvc;
@@ -675,6 +679,23 @@ class FreshnessReadIT extends ReplicaRoutingHarnessSupport {
                     "SELECT COUNT(*) FROM users WHERE id = ?", Long.class, created.getId())).isZero();
 
             assertThat(userService.describe(created.getId()).value().email()).isEqualTo(email);
+        } finally {
+            replicationControl.startReplica();
+            replicationControl.awaitCaughtUp();
+        }
+    }
+
+    @Test
+    void accountOf_WhenTheUserRowExistsOnlyOnThePrimary_AnswersItsSuffix() {
+        String email = "freshness-read-account-" + UUID.randomUUID() + "@example.com";
+        replicationControl.awaitCaughtUp();
+        try {
+            replicationControl.stopReplica();
+            User created = createInARequestWindow(email);
+            assertThat(replicaJdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM users WHERE id = ?", Long.class, created.getId())).isZero();
+
+            assertThat(streamAccountProvider.accountOf(created.getId())).isEqualTo(created.getUsernameSuffix());
         } finally {
             replicationControl.startReplica();
             replicationControl.awaitCaughtUp();

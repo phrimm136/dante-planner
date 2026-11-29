@@ -1,9 +1,13 @@
 package org.danteplanner.backend.service;
 import org.danteplanner.backend.shared.sse.SseService;
+import org.danteplanner.backend.shared.sse.StreamAccountProvider;
 import org.danteplanner.backend.shared.sse.NotificationPreferenceProvider.Preferences;
 import org.danteplanner.backend.support.FakeNotificationPreferences;
+import org.danteplanner.backend.support.FakeStreamAccounts;
 import org.danteplanner.backend.support.FakeUsers;
+import org.danteplanner.backend.support.SseStream;
 import org.danteplanner.backend.support.UsersContract;
+import org.danteplanner.backend.user.api.UserNotFoundException;
 
 import org.danteplanner.backend.shared.sse.SseEnvelope;
 import tools.jackson.core.JacksonException;
@@ -15,6 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.task.TaskExecutor;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
@@ -23,12 +28,15 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.danteplanner.backend.shared.dto.NotificationSetting.ON;
 import static org.danteplanner.backend.shared.dto.NotificationSetting.OFF;
+import static org.danteplanner.backend.support.Rejections.assertRejected;
 
 /**
  * Characterization tests pinning the observable emitter-lifecycle behavior of
@@ -45,6 +53,7 @@ class SseServiceTest {
 
     private static final Long USER_ID = 1L;
     private static final Long OTHER_USER_ID = 2L;
+    private static final String CONNECTED_DATA = "{\"account\":\"ab12c\"}";
 
     /** Runs each submitted heartbeat on the calling thread, so a sweep's effects hold on return. */
     private static final TaskExecutor SAME_THREAD = Runnable::run;
@@ -52,6 +61,8 @@ class SseServiceTest {
     private final FakeUsers users = new FakeUsers();
 
     private final FakeNotificationPreferences preferenceProvider = new FakeNotificationPreferences(users);
+
+    private final StreamAccountProvider accountProvider = new FakeStreamAccounts(users);
 
     @Mock
     private ObjectMapper mockedMapper;
@@ -62,7 +73,7 @@ class SseServiceTest {
     @BeforeEach
     void setUp() {
         objectMapper = new ObjectMapper();
-        sseService = new SseService(objectMapper, preferenceProvider, SAME_THREAD);
+        sseService = new SseService(objectMapper, preferenceProvider, accountProvider, SAME_THREAD);
         users.add(UsersContract.newUser().id(USER_ID).build());
         users.add(UsersContract.newUser().id(OTHER_USER_ID).build());
         preferenceProvider.set(USER_ID, allEnabledSettings());
@@ -95,6 +106,38 @@ class SseServiceTest {
             sseService.subscribe(userId, deviceId);
 
             assertThat(sseService.getActiveConnectionCount(userId)).isEqualTo(41);
+        }
+
+        @Test
+        void subscribe_WhenTheUserHasASuffix_NamesItsAccountInTheFirstFrame() throws Exception {
+            Long userId = 9L;
+            users.add(UsersContract.newUser().id(userId).usernameSuffix("ab12c").build());
+
+            SseEmitter emitter = sseService.subscribe(userId, UUID.randomUUID());
+
+            assertThat(SseStream.framesOf(emitter)).first()
+                    .isEqualTo(new SseStream.Frame("connected", "{\"account\":\"ab12c\"}"));
+        }
+
+        @Test
+        void subscribe_WhenTheUserDoesNotExist_ThrowsAndRegistersNothing() {
+            Long absent = 404L;
+
+            assertRejected(() -> sseService.subscribe(absent, UUID.randomUUID()))
+                    .withCode("USER_NOT_FOUND")
+                    .isInstanceOf(UserNotFoundException.class);
+            assertThat(sseService.getActiveConnectionCount(absent)).isZero();
+        }
+
+        @Test
+        void subscribe_WhenTheSettingsReadFails_PropagatesAndRegistersNothing() {
+            DataAccessResourceFailureException failure = new DataAccessResourceFailureException("settings unavailable");
+            SseService service = new SseService(objectMapper, userId -> {
+                throw failure;
+            }, accountProvider, SAME_THREAD);
+
+            assertThatThrownBy(() -> service.subscribe(USER_ID, UUID.randomUUID())).isSameAs(failure);
+            assertThat(service.getActiveConnectionCount(USER_ID)).isZero();
         }
 
         @Test
@@ -144,8 +187,10 @@ class SseServiceTest {
 
         @Test
         void sendToUser_WhenSerializationFails_DoesNotThrowNorRemove() throws Exception {
-            when(mockedMapper.writeValueAsString(any())).thenThrow(new JacksonException("boom") {});
-            SseService service = new SseService(mockedMapper, preferenceProvider, SAME_THREAD);
+            when(mockedMapper.writeValueAsString(any()))
+                    .thenReturn(CONNECTED_DATA)
+                    .thenThrow(new JacksonException("boom") {});
+            SseService service = new SseService(mockedMapper, preferenceProvider, accountProvider, SAME_THREAD);
             service.subscribe(USER_ID, UUID.randomUUID());
 
             assertThatCode(() -> service.sendToUser(USER_ID, "notify:comment", Map.of("k", "v")))
@@ -155,14 +200,15 @@ class SseServiceTest {
 
         @Test
         void sendToUser_WhenEventTypeUnrecognized_DoesNotDeliver() throws Exception {
-            SseService service = new SseService(mockedMapper, preferenceProvider, SAME_THREAD);
+            when(mockedMapper.writeValueAsString(any())).thenReturn(CONNECTED_DATA);
+            SseService service = new SseService(mockedMapper, preferenceProvider, accountProvider, SAME_THREAD);
             service.subscribe(USER_ID, UUID.randomUUID());
 
             service.sendToUser(USER_ID, "notify:something-this-node-cannot-name", Map.of("k", "v"));
 
             // Serialization is the first step of delivery, so never reaching it is what proves the
             // event was dropped rather than sent.
-            verify(mockedMapper, never()).writeValueAsString(any());
+            verify(mockedMapper, never()).writeValueAsString(isA(Map.class));
             assertThat(service.getActiveConnectionCount(USER_ID)).isEqualTo(1);
         }
     }
@@ -198,8 +244,10 @@ class SseServiceTest {
 
         @Test
         void broadcastToAll_WhenSerializationFails_DoesNotThrow() throws Exception {
-            when(mockedMapper.writeValueAsString(any())).thenThrow(new JacksonException("boom") {});
-            SseService service = new SseService(mockedMapper, preferenceProvider, SAME_THREAD);
+            when(mockedMapper.writeValueAsString(any()))
+                    .thenReturn(CONNECTED_DATA)
+                    .thenThrow(new JacksonException("boom") {});
+            SseService service = new SseService(mockedMapper, preferenceProvider, accountProvider, SAME_THREAD);
             service.subscribe(USER_ID, UUID.randomUUID());
 
             assertThatCode(() -> service.broadcastToAll(null, "notify:published", Map.of("k", "v")))

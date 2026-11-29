@@ -2,8 +2,10 @@ package org.danteplanner.backend.user.service;
 
 import lombok.RequiredArgsConstructor;
 import org.danteplanner.backend.shared.failure.Option;
+import org.danteplanner.backend.shared.sse.StreamAccountProvider;
 import org.danteplanner.backend.user.api.AuthProviderType;
 import org.danteplanner.backend.user.api.RoleChange;
+import org.danteplanner.backend.user.api.UserNotFoundException;
 import org.danteplanner.backend.user.api.UserRole;
 import org.danteplanner.backend.user.api.UserSummary;
 import org.danteplanner.backend.user.api.Users;
@@ -20,7 +22,7 @@ import java.util.List;
 
 @Service
 @RequiredArgsConstructor
-public class UsersApiAdapter implements Users {
+public class UsersApiAdapter implements Users, StreamAccountProvider {
 
     private final UserService userService;
     private final UserAccountLifecycleService lifecycleService;
@@ -42,6 +44,12 @@ public class UsersApiAdapter implements Users {
     @Override
     public Option<UserSummary> findActiveById(Long userId) {
         return userService.findActiveById(userId).value().map(UsersApiAdapter::toSummary);
+    }
+
+    @Override
+    public String accountOf(Long userId) {
+        Option<User> live = userService.findActiveById(userId).value();
+        return live.map(User::getUsernameSuffix).orElseThrow(() -> new UserNotFoundException(userId));
     }
 
     @Override

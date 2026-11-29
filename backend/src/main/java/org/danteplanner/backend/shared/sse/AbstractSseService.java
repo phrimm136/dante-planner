@@ -53,7 +53,9 @@ public abstract class AbstractSseService<K> implements ApplicationListener<Conte
     }
 
     private void open(K key, UUID deviceId, Viewer subscriber, SseEmitter emitter) throws IOException {
-        emitter.send(SseEmitter.event().name("connected").data("{}"));
+        String payload = connectedPayload(key);
+        SseEmitter.SseEventBuilder connected = SseEmitter.event().name("connected").data(payload);
+        emitter.send(connected);
         EmitterEntry entry = new EmitterEntry(deviceId, subscriber, emitter);
         emitters.compute(key, (k, existing) -> {
             var connections = existing != null ? existing : new CopyOnWriteArrayList<EmitterEntry>();
@@ -61,7 +63,12 @@ public abstract class AbstractSseService<K> implements ApplicationListener<Conte
             connections.add(entry);
             return connections;
         });
-        afterRegister(key);
+        try {
+            afterRegister(key);
+        } catch (RuntimeException failure) {
+            remove(key, entry);
+            throw failure;
+        }
 
         emitter.onCompletion(() -> remove(key, entry));
         emitter.onTimeout(() -> remove(key, entry));
@@ -145,6 +152,10 @@ public abstract class AbstractSseService<K> implements ApplicationListener<Conte
         } catch (IllegalStateException e) {
             log.debug("Completing SSE emitter for device {} on shutdown failed", entry.deviceId(), e);
         }
+    }
+
+    protected String connectedPayload(K key) {
+        return "{}";
     }
 
     protected void beforeRegister(K key, CopyOnWriteArrayList<EmitterEntry> connections) {
