@@ -210,6 +210,8 @@ class RaiseBatcherTest {
             double abandonedAtTheBound = raiseAbandoned.count();
             List<List<String>> sentAtTheBound = List.copyOf(redis.commands);
             connectable.countDown();
+            Hang.until(() -> redis.commands.stream().anyMatch(command -> command.get(0).equalsIgnoreCase("EVALSHA")),
+                    "the abandoned raise landing on the worker's first connection");
 
             boolean next = batcher.raise(KEYS, ARGUMENTS);
 
