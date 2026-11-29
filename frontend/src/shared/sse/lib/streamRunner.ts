@@ -1,6 +1,6 @@
 import { mailbox, scan } from '@/lib/async'
 import type { Duration, Instant } from '@/lib/time'
-import { assertNever } from '@/lib/utils'
+import { assertNever } from '@/lib/assertNever'
 import type { SseEventType } from '../schemas/SseEnvelopeSchemas'
 import type { FrameSignal, TransportEvent } from './sseStream'
 import {

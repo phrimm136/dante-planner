@@ -1,4 +1,4 @@
-import { assertNever } from '@/lib/utils'
+import { assertNever } from '@/lib/assertNever'
 import { INITIAL_SYNC_VERSION } from '@/lib/constants'
 import { ok, err } from '@/lib/result'
 import { withRollback } from '@/lib/withRollback'

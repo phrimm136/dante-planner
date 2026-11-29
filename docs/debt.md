@@ -32,12 +32,20 @@ asset pipeline.
   its casts and delete its line. While a file is on the list the ast-grep rules
   `no-unknown-cast-on-ingest` and `no-validated-planner-cast` are its only cast guards.
   re-check: `.claude/skills/debt-ledger/bin/debt python 'import json,sys; o=json.load(open("frontend/.oxlintrc.json"))["overrides"]; named=[r for r in o if r.get("rules",{}).get("typescript/consistent-type-assertions")=="off" and not any("*" in f for f in r["files"])]; sys.exit(0 if any(r["files"] for r in named) else 1)'`
-- An account's event streams are not bounded: the registry holds one entry per connection and a
-  browser opens one stream per tab, so a user with 40 tabs holds 40 streams, each heartbeated
-  every 10 s. Worth doing when the client still opens a stream per tab after the one-stream-per-
-  browser work, or a pod's stream count shows up in its memory or heartbeat worker queue: refuse
-  the arrival past a per-account cap, as the comment registry does per planner.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent frontend/src/shared/sse/hooks/useSseEngine.ts -i 'navigator\.locks'`
+- An account's event streams are not bounded at the server: the registry holds one entry per
+  connection, and a client that does not share its stream (a browser without SharedWorker, a tab
+  on an old bundle, a script) opens as many as it likes, each heartbeated every 10 s. Worth doing
+  as the second step of the stream work, or sooner if a pod's stream count shows up in its
+  memory or heartbeat worker queue: refuse the arrival past a per-account cap, as the comment
+  registry does per planner.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/shared/sse/SseService.java -i 'SseCapacityExceededException'`
+- A tab that dies without detaching, or a background tab that has not learned of a logout made
+  in another tab, leaves its port attached to its account's app stream worker, so that worker keeps
+  the stream open until the last tab that constructed it is gone, or until the next reconnect
+  answers 401 or states another account. Worth doing if such streams show up as
+  subscribes without a live tab: each tab holds a Web Lock of its own and the worker, which can
+  request it, detaches the port when the lock is granted.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent frontend/src/shared/sse/worker/appStreamHost.ts -i 'locks'`
 - A 429's `Retry-After` is on the wire, but `CorsConfig` does not list it as an exposed header, so
   the frontend's cross-origin fetches cannot read it (inferred from the config, not checked
   against prod), and the SSE client, which reads it (`sseStream.ts`), gets null and waits its own

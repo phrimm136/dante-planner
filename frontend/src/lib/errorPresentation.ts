@@ -2,7 +2,7 @@ import { toast } from 'sonner'
 
 import i18n from '@/lib/i18n'
 import { linkifyText } from '@/components/ui/LinkifyText'
-import { assertNever } from '@/lib/utils'
+import { assertNever } from '@/lib/assertNever'
 import { CONFLICT_CODE } from '@/lib/constants'
 
 import { classifyAppError, validationAppError } from './apiErrorClassifier'

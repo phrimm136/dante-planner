@@ -1,4 +1,5 @@
 import { test, expect } from '../src/browser'
+import { watchAppStream } from '../src/appStream'
 import { createAuthenticatedApi, authenticateContext } from '../src/auth'
 import { producesRequest } from '../src/gestures'
 import { dropPlanner, seedPublishedPlanner } from '../src/plannerFixture'
@@ -37,6 +38,8 @@ test('a comment on a published planner pushes a refetch to the owner and lands i
   const bystanderApi = await createAuthenticatedApi(baseURL!, bystander.id)
   const bystanderContext = await browser.newContext({ baseURL: baseURL! })
   const bystanderPage = await bystanderContext.newPage()
+  const bystanderStream = await watchAppStream(browser, bystanderPage)
+  const ownerStream = await watchAppStream(browser, page)
 
   try {
     const bystanderSettings = await bystanderApi.put('/api/user/settings', {
@@ -44,24 +47,15 @@ test('a comment on a published planner pushes a refetch to the owner and lands i
     })
     expect(bystanderSettings.status(), await bystanderSettings.text()).toBe(200)
     await authenticateContext(bystanderContext, bystander.id, baseURL!)
-    const bystanderSse = bystanderPage.waitForResponse(
-      (response) => response.url().includes('/api/sse/subscribe'),
-      { timeout: 20_000 },
-    )
     await bystanderPage.goto('/', { waitUntil: 'domcontentloaded' })
-    await bystanderSse
+    await bystanderStream.opened(0)
     await authenticateContext(context, owner.user.id, baseURL!)
     // A push released before the emitter registers is delivered to nobody and never resent
     // (the outbox row is already stamped dispatched), so the comment must wait for the
-    // stream, not merely for the page. The waiter starts before goto or it misses the
-    // already-opened response.
-    const sseReady = page.waitForResponse(
-      (response) => response.url().includes('/api/sse/subscribe'),
-      { timeout: 20_000 },
-    )
+    // stream, not merely for the page.
     await page.goto('/', { waitUntil: 'domcontentloaded' })
     await expect(page.locator('#seo-skeleton')).toHaveCount(0, { timeout: 20_000 })
-    await sseReady
+    await ownerStream.opened(0)
 
     const badge = page.getByRole('banner').locator('span', { hasText: /^\d+$/ })
     await expect(badge, 'a fresh account already carried unread notifications').toHaveCount(0)
@@ -100,6 +94,8 @@ test('a comment on a published planner pushes a refetch to the owner and lands i
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(badge).toHaveText('1', { timeout: 20_000 })
   } finally {
+    await ownerStream.dispose()
+    await bystanderStream.dispose()
     await bystanderContext.close()
     await bystanderApi.dispose()
     await deleteUser(bystander)

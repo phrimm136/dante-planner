@@ -1,4 +1,4 @@
-import { SSE_TRANSPORT } from '@/lib/constants'
+import { SSE_TRANSPORT } from '@/lib/constants/api'
 import { scan } from '@/lib/async'
 import { env } from '@/lib/env'
 import { Duration } from '@/lib/time'
