@@ -5,11 +5,11 @@ import org.danteplanner.backend.planner.gamedata.FloorRuleTable.CategoryFloors;
 import org.danteplanner.backend.planner.validation.ContentPath;
 import org.danteplanner.backend.planner.validation.ContentSchema;
 import org.danteplanner.backend.planner.validation.Violation;
+import org.danteplanner.backend.shared.failure.Option;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.IntStream;
 import java.util.stream.StreamSupport;
 
@@ -97,7 +97,7 @@ public final class FloorBoundary {
 
     private static Difficulty difficulty(JsonNode node) {
         return switch (node.getNodeType()) {
-            case NUMBER -> integralValue(node).map(FloorBoundary::difficultyOf).orElseGet(Difficulty::unset);
+            case NUMBER -> integralValue(node).fold(FloorBoundary::difficultyOf, Difficulty::unset);
             default -> Difficulty.unset();
         };
     }
@@ -106,10 +106,10 @@ public final class FloorBoundary {
         return value.bitLength() < Integer.SIZE ? Difficulty.of(value.intValue()) : Difficulty.outOfRange(value);
     }
 
-    private static Optional<BigInteger> integralValue(JsonNode number) {
+    private static Option<BigInteger> integralValue(JsonNode number) {
         return switch (number.numberType()) {
-            case INT, LONG, BIG_INTEGER -> Optional.of(number.bigIntegerValue());
-            case FLOAT, DOUBLE, BIG_DECIMAL -> Optional.of(number)
+            case INT, LONG, BIG_INTEGER -> new Option.Some<>(number.bigIntegerValue());
+            case FLOAT, DOUBLE, BIG_DECIMAL -> new Option.Some<>(number)
                     .filter(fraction -> Double.isFinite(fraction.doubleValue()))
                     .map(JsonNode::decimalValue)
                     .filter(decimal -> decimal.stripTrailingZeros().scale() <= 0)
@@ -126,10 +126,10 @@ public final class FloorBoundary {
         };
     }
 
-    private static Optional<String> giftId(JsonNode giftId) {
+    private static Option<String> giftId(JsonNode giftId) {
         return switch (giftId.getNodeType()) {
-            case STRING, NUMBER -> Optional.of(giftId.asString());
-            default -> Optional.empty();
+            case STRING, NUMBER -> new Option.Some<>(giftId.asString());
+            default -> new Option.None<>();
         };
     }
 }

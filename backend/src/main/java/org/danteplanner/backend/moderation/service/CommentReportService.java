@@ -2,6 +2,7 @@ package org.danteplanner.backend.moderation.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.danteplanner.backend.moderation.api.PriorReport;
 import org.danteplanner.backend.moderation.api.CommentModerationTarget;
 import org.danteplanner.backend.moderation.api.CommentReports;
 import org.danteplanner.backend.moderation.api.dto.CommentReportRequest;
@@ -10,7 +11,6 @@ import org.danteplanner.backend.moderation.entity.PlannerCommentReport;
 import org.danteplanner.backend.moderation.repository.PlannerCommentReportRepository;
 import org.danteplanner.backend.moderation.validation.ReportUniquenessValidator;
 import org.danteplanner.backend.moderation.validation.ReportUniquenessValidator.FirstCommentReport;
-import org.danteplanner.backend.moderation.validation.ReportUniquenessValidator.PriorReport;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

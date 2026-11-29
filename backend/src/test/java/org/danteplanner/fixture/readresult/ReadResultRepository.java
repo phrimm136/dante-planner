@@ -13,6 +13,8 @@ public interface ReadResultRepository extends Repository<ReadResultRepository.Ro
 
     Optional<Row> findByName(String name);
 
+    boolean existsByName(String name);
+
     Row save(Row row);
 
     @Modifying

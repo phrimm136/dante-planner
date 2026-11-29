@@ -88,7 +88,7 @@ class ContentCorpusReplayTest {
         assertThat(raw).contains("\"level\":60.0");
         assertThat(document.content().identities().get("1").level()).isEqualTo(60L);
         assertThat(document.json()).isEqualTo(raw.replace("\"level\":60.0", "\"level\":60"));
-        assertThat(document.migrated()).isTrue();
+        assertThat(document.form()).isEqualTo(PlannerDocument.Form.MIGRATED);
     }
 
     @ParameterizedTest
@@ -100,7 +100,7 @@ class ContentCorpusReplayTest {
         PlannerDocument document = validator.parse(contentOf(above), MDCategory.F5,
                 validator.season(CONTENT_VERSION), Stage.PUBLISH);
 
-        assertThat(document.migrated()).isTrue();
+        assertThat(document.form()).isEqualTo(PlannerDocument.Form.MIGRATED);
         assertThat(document.content().identities().get("1").level()).isEqualTo(60L);
         assertThat(MAPPER.readTree(document.json()).path("equipment").path("1").path("identity").path("level"))
                 .isEqualTo(MAPPER.getNodeFactory().numberNode(60));

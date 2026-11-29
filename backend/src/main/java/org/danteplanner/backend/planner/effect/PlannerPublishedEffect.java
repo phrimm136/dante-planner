@@ -8,6 +8,7 @@ import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.repository.PublishedPlannerRow;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.shared.entity.SseEventType;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
 import org.danteplanner.backend.shared.outbox.entity.DomainEvent;
@@ -16,8 +17,6 @@ import org.danteplanner.backend.shared.outbox.service.DomainEffectHandler;
 import org.danteplanner.backend.shared.outbox.service.DomainEventPayloadReader;
 import org.danteplanner.backend.shared.outbox.service.EffectPushQueue;
 import org.springframework.stereotype.Component;
-
-import java.util.Optional;
 
 @Component
 @RequiredArgsConstructor
@@ -35,18 +34,18 @@ public class PlannerPublishedEffect implements DomainEffectHandler {
 
     @Override
     public void applyEffect(DomainEvent event, EffectPushQueue pushes) {
-        Optional<PublishedPlannerRow> found = plannerRepository.findPublishedAggregate(event.getAggregateId());
-        if (found.isEmpty()) {
-            log.info("Planner {} is no longer published; its publication goes unannounced",
-                    event.getAggregateId());
-            return;
+        switch (Option.from(plannerRepository.findPublishedAggregate(event.getAggregateId()))) {
+            case Option.None<PublishedPlannerRow>() ->
+                    log.info("Planner {} is no longer published; its publication goes unannounced",
+                            event.getAggregateId());
+            case Option.Some<PublishedPlannerRow>(PublishedPlannerRow found) -> {
+                StoredPlanner planner = found.planner();
+                long authorId = payloads.requireId(event, "authorId");
+                notifications.notifyPlannerPublished(authorId, planner.id(), planner.content().title());
+                FreshnessDeclarations.declare(new FreshnessScope.Global());
+                pushes.broadcast(authorId, SseEventType.NOTIFY_PUBLISHED,
+                        PlannerPublishedPayload.from(planner, found.author()));
+            }
         }
-
-        StoredPlanner planner = found.get().planner();
-        long authorId = payloads.requireId(event, "authorId");
-        notifications.notifyPlannerPublished(authorId, planner.id(), planner.content().title());
-        FreshnessDeclarations.declare(new FreshnessScope.Global());
-        pushes.broadcast(authorId, SseEventType.NOTIFY_PUBLISHED,
-                PlannerPublishedPayload.from(planner, found.get().author()));
     }
 }

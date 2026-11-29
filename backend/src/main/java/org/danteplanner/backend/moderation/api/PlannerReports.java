@@ -6,5 +6,5 @@ public interface PlannerReports {
 
     void createReport(Long userId, UUID plannerId);
 
-    boolean hasReported(Long userId, UUID plannerId);
+    PriorReport priorReportOf(Long userId, UUID plannerId);
 }

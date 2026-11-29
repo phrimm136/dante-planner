@@ -6,29 +6,15 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.danteplanner.backend.planner.gamedata.FloorRuleTable.CategoryFloors;
 
-import java.util.Optional;
-
 final class ContentJson {
 
     sealed interface Parsed permits Tree, Malformed {
-
-        Optional<JsonNode> tree();
     }
 
     record Tree(JsonNode root) implements Parsed {
-
-        @Override
-        public Optional<JsonNode> tree() {
-            return Optional.of(root);
-        }
     }
 
     record Malformed(String detail) implements Parsed {
-
-        @Override
-        public Optional<JsonNode> tree() {
-            return Optional.empty();
-        }
     }
 
     private ContentJson() {

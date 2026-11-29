@@ -1,7 +1,6 @@
 package org.danteplanner.backend.planner.precondition;
 
 import java.time.Instant;
-import java.util.Optional;
 import java.util.UUID;
 
 import ch.qos.logback.classic.Level;
@@ -11,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.planner.repository.PlannerOwnershipRow;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.support.LogCapture;
 import org.danteplanner.backend.support.OwnershipRows;
 import org.danteplanner.backend.support.TestDataFactory;
@@ -26,15 +26,15 @@ class PlannerOwnershipValidatorTest {
 
     private static final UUID ID = UUID.fromString("0b5d1f2e-0000-4000-8000-00000000abcd");
 
-    private static final Optional<PlannerOwnershipRow> VACANT = Optional.empty();
+    private static final Option<PlannerOwnershipRow> VACANT = new Option.None<>();
 
-    private static final Optional<PlannerOwnershipRow> MINE = row(CALLER, null);
+    private static final Option<PlannerOwnershipRow> MINE = row(CALLER, null);
 
-    private static final Optional<PlannerOwnershipRow> MINE_DELETED = row(CALLER, Instant.EPOCH);
+    private static final Option<PlannerOwnershipRow> MINE_DELETED = row(CALLER, Instant.EPOCH);
 
-    private static final Optional<PlannerOwnershipRow> FOREIGN = row(OTHER, null);
+    private static final Option<PlannerOwnershipRow> FOREIGN = row(OTHER, null);
 
-    private static final Optional<PlannerOwnershipRow> FOREIGN_DELETED = row(OTHER, Instant.EPOCH);
+    private static final Option<PlannerOwnershipRow> FOREIGN_DELETED = row(OTHER, Instant.EPOCH);
 
     private static final String NOT_FOUND = "PLANNER_NOT_FOUND";
 
@@ -48,8 +48,8 @@ class PlannerOwnershipValidatorTest {
 
     private final PlannerOwnershipValidator validator = new PlannerOwnershipValidator();
 
-    private static Optional<PlannerOwnershipRow> row(Long userId, Instant deletedAt) {
-        return Optional.of(OwnershipRows.of(userId, deletedAt));
+    private static Option<PlannerOwnershipRow> row(Long userId, Instant deletedAt) {
+        return new Option.Some<>(OwnershipRows.of(userId, deletedAt));
     }
 
     private static void assertRefusedSilently(String code, ThrowingCallable check) {

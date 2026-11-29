@@ -12,20 +12,22 @@ import org.danteplanner.backend.planner.entity.MDCategory;
 import org.danteplanner.backend.planner.entity.PlannerKeywords;
 import org.danteplanner.backend.planner.repository.PlannerDriftAuditRepository;
 import org.danteplanner.backend.planner.repository.PlannerDriftAuditRepository.ContentDocumentRow;
+import org.danteplanner.backend.planner.repository.PlannerDriftAuditRepository.ContentKeywordRow;
 import org.danteplanner.backend.planner.repository.PlannerDriftAuditRepository.EntityFilterRow;
 import org.danteplanner.backend.planner.repository.PlannerDriftAuditRepository.KeywordFilterRow;
 import org.danteplanner.backend.planner.searchindex.PlannerContentEntityExtractor;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.freshness.FreshnessExempt;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -133,40 +135,45 @@ public class PlannerDriftReconciler {
 
     private List<DriftRecord> auditCatalogKeywords() {
         return auditRepository.catalogKeywordPairs().stream()
-                .map(row -> {
-                    Set<String> want = keywordsAsServed(row.plannerId(), "content", row.contentKeywords());
-                    Set<String> have = keywordsAsServed(row.plannerId(), "catalog", row.catalogKeywords());
-                    return want.equals(have)
-                            ? Optional.<DriftRecord>empty()
-                            : Optional.of(new DriftRecord(row.plannerId(), "catalog_keywords",
-                                    String.valueOf(want), String.valueOf(have)));
-                })
-                .flatMap(Optional::stream)
+                .map(row -> indexDrift("catalog_keywords", row.plannerId(),
+                        keywordsAsServed(row.plannerId(), "content", row.contentKeywords()),
+                        keywordsAsServed(row.plannerId(), "catalog", row.catalogKeywords())))
+                .flatMap(Option::stream)
                 .toList();
     }
 
     private List<DriftRecord> auditContentKeywords() {
-        return auditRepository.contentKeywordPairs().stream()
-                .map(row -> selectedInContent(row.plannerId(), row.contentKeywords())
-                        .flatMap(want -> indexDrift("content_keywords", row.plannerId(), want,
-                                keywordsAsServed(row.plannerId(), "column", row.columnKeywords()))))
-                .flatMap(Optional::stream)
-                .toList();
+        List<DriftRecord> records = new ArrayList<>();
+        for (ContentKeywordRow row : auditRepository.contentKeywordPairs()) {
+            Set<String> want;
+            try {
+                want = PlannerKeywords.fromSelection(selectionOf(row.contentKeywords())).asSet();
+            } catch (JacksonException e) {
+                log.warn("Unreadable content keywords for planner {} during reconciliation: {}",
+                        row.plannerId(), e.getMessage());
+                continue;
+            }
+            indexDrift("content_keywords", row.plannerId(), want,
+                    keywordsAsServed(row.plannerId(), "column", row.columnKeywords())).ifSome(records::add);
+        }
+        return records;
     }
 
-    private Optional<Set<String>> selectedInContent(UUID plannerId, String selectionJson) {
-        try {
-            JsonNode selection = selectionJson == null ? MissingNode.getInstance() : objectMapper.readTree(selectionJson);
-            return Optional.of(PlannerKeywords.fromSelection(selection).asSet());
-        } catch (JacksonException e) {
-            log.warn("Unreadable content keywords for planner {} during reconciliation: {}",
-                    plannerId, e.getMessage());
-            return Optional.empty();
-        }
+    private JsonNode selectionOf(String selectionJson) {
+        return selectionJson == null ? MissingNode.getInstance() : objectMapper.readTree(selectionJson);
     }
 
     private Set<String> keywordsAsServed(UUID plannerId, String side, String keywordsJson) {
-        return parseKeywords(plannerId, side, keywordsJson).orElseGet(Set::of);
+        if (keywordsJson == null || keywordsJson.isBlank()) {
+            return Set.of();
+        }
+        try {
+            return PlannerKeywords.fromStorage(objectMapper.readValue(keywordsJson, STRING_LIST)).asSet();
+        } catch (JacksonException | IllegalArgumentException e) {
+            log.warn("Unreadable {} keywords for planner {} during reconciliation: {}",
+                    side, plannerId, e.getMessage());
+            return Set.of();
+        }
     }
 
     private List<DriftRecord> auditFilters() {
@@ -186,69 +193,40 @@ public class PlannerDriftReconciler {
         Set<UUID> unreadable = new HashSet<>();
         for (ContentDocumentRow row : auditRepository.visibleContentDocuments()) {
             UUID plannerId = row.plannerId();
-            Optional<JsonNode> document = readContent(plannerId, row.content());
-            Set<String> entities = document
-                    .flatMap(tree -> extractEntityKeys(plannerId, row.category(), tree))
-                    .orElse(null);
-            Set<String> keywords = document
-                    .map(tree -> PlannerKeywords.fromContent(tree).asSet())
-                    .orElse(null);
-
-            if (entities == null || keywords == null) {
+            JsonNode tree;
+            Set<String> entities;
+            try {
+                tree = contentOf(row.content());
+                entities = entityKeys(row.category(), tree);
+            } catch (JacksonException | IllegalArgumentException e) {
+                log.warn("Unreadable content for planner {} during reconciliation: {}", plannerId, e.getMessage());
                 log.warn("Planner {} skipped this reconciliation cycle: stored content could not be read",
                         plannerId);
                 unreadable.add(plannerId);
                 continue;
             }
             entitiesByPlanner.put(plannerId, entities);
-            keywordsByPlanner.put(plannerId, keywords);
+            keywordsByPlanner.put(plannerId, PlannerKeywords.fromContent(tree).asSet());
         }
         return new ExpectedIndexes(entitiesByPlanner, keywordsByPlanner, unreadable);
     }
 
-    private Optional<JsonNode> readContent(UUID plannerId, String contentJson) {
-        if (contentJson == null || contentJson.isBlank()) {
-            return Optional.of(MissingNode.getInstance());
-        }
-        try {
-            return Optional.of(objectMapper.readTree(contentJson));
-        } catch (JacksonException e) {
-            log.warn("Unreadable content for planner {} during reconciliation: {}",
-                    plannerId, e.getMessage());
-            return Optional.empty();
-        }
+    private JsonNode contentOf(String contentJson) {
+        return contentJson == null || contentJson.isBlank()
+                ? MissingNode.getInstance()
+                : objectMapper.readTree(contentJson);
     }
 
-    private Optional<Set<String>> extractEntityKeys(UUID plannerId, String category, JsonNode content) {
+    private Set<String> entityKeys(String category, JsonNode content) {
         if (content.isMissingNode()) {
-            return Optional.of(Set.of());
+            return Set.of();
         }
-        try {
-            Set<String> keys = new HashSet<>();
-            for (PlannerContentEntityExtractor.EntityRef ref
-                    : entityExtractor.extract(content, MDCategory.fromValue(category))) {
-                keys.add(ref.type().name() + ":" + ref.id());
-            }
-            return Optional.of(keys);
-        } catch (IllegalArgumentException e) {
-            log.warn("Unreadable content for planner {} during reconciliation: {}",
-                    plannerId, e.getMessage());
-            return Optional.empty();
+        Set<String> keys = new HashSet<>();
+        for (PlannerContentEntityExtractor.EntityRef ref
+                : entityExtractor.extract(content, MDCategory.fromValue(category))) {
+            keys.add(ref.type().name() + ":" + ref.id());
         }
-    }
-
-    private Optional<Set<String>> parseKeywords(UUID plannerId, String side, String keywordsJson) {
-        if (keywordsJson == null || keywordsJson.isBlank()) {
-            return Optional.of(Set.of());
-        }
-        try {
-            return Optional.of(
-                    PlannerKeywords.fromStorage(objectMapper.readValue(keywordsJson, STRING_LIST)).asSet());
-        } catch (JacksonException | IllegalArgumentException e) {
-            log.warn("Unreadable {} keywords for planner {} during reconciliation: {}",
-                    side, plannerId, e.getMessage());
-            return Optional.empty();
-        }
+        return keys;
     }
 
     private Map<UUID, Set<String>> actualEntityIndex() {
@@ -270,7 +248,7 @@ public class PlannerDriftReconciler {
                 .map(plannerId -> indexDrift(kind, plannerId,
                         expected.getOrDefault(plannerId, Set.of()),
                         actual.getOrDefault(plannerId, Set.of())))
-                .flatMap(Optional::stream)
+                .flatMap(Option::stream)
                 .toList();
     }
 
@@ -282,11 +260,11 @@ public class PlannerDriftReconciler {
         return plannerIds;
     }
 
-    private Optional<DriftRecord> indexDrift(String kind, UUID plannerId, Set<String> want,
+    private static Option<DriftRecord> indexDrift(String kind, UUID plannerId, Set<String> want,
             Set<String> have) {
         return want.equals(have)
-                ? Optional.empty()
-                : Optional.of(new DriftRecord(plannerId, kind, String.valueOf(want), String.valueOf(have)));
+                ? new Option.None<>()
+                : new Option.Some<>(new DriftRecord(plannerId, kind, String.valueOf(want), String.valueOf(have)));
     }
 
     private List<DriftRecord> auditRecommended() {

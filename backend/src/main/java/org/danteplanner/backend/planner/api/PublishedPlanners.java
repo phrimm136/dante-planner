@@ -1,11 +1,12 @@
 package org.danteplanner.backend.planner.api;
 
-import java.util.Optional;
 import java.util.UUID;
+
+import org.danteplanner.backend.shared.failure.Option;
 
 public interface PublishedPlanners {
 
-    boolean isPublished(UUID plannerId);
+    Visibility visibilityOf(UUID plannerId);
 
-    Optional<PlannerNotificationTarget> notificationTargetOf(UUID plannerId);
+    Option<PlannerNotificationTarget> notificationTargetOf(UUID plannerId);
 }

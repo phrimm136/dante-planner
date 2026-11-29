@@ -9,14 +9,12 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
-import java.util.Optional;
 import java.util.UUID;
 
 @Repository
 public interface PlannerSubscriptionRepository extends JpaRepository<PlannerSubscription, PlannerSubscriptionId> {
 
-    @Query("SELECT s.enabled FROM PlannerSubscription s WHERE s.userId = :userId AND s.plannerId = :plannerId")
-    Optional<Boolean> findEnabledOf(@Param("userId") Long userId, @Param("plannerId") UUID plannerId);
+    boolean existsByUserIdAndPlannerIdAndEnabledTrue(Long userId, UUID plannerId);
 
     @Modifying
     @Query(value = "INSERT INTO planner_subscriptions (user_id, planner_id, enabled, created_at) "

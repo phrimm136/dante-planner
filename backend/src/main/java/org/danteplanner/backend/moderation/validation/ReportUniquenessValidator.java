@@ -1,5 +1,6 @@
 package org.danteplanner.backend.moderation.validation;
 
+import org.danteplanner.backend.moderation.api.PriorReport;
 import org.danteplanner.backend.moderation.api.VisiblePlanner;
 import org.danteplanner.backend.moderation.exception.CommentReportAlreadyExistsException;
 import org.danteplanner.backend.moderation.exception.ReportAlreadyExistsException;
@@ -10,11 +11,6 @@ import java.util.UUID;
 
 @Component
 public class ReportUniquenessValidator {
-
-    public enum PriorReport {
-        NONE,
-        FILED
-    }
 
     @Parsed
     public record FirstCommentReport(Long commentId, Long reporterId) {

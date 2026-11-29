@@ -10,6 +10,7 @@ import org.danteplanner.backend.notification.api.NotificationOutcome;
 import org.danteplanner.backend.notification.api.Notifications;
 import org.danteplanner.backend.planner.api.PlannerNotificationTarget;
 import org.danteplanner.backend.planner.api.PublishedPlanners;
+import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
@@ -49,7 +50,7 @@ public class CommentReceivedEffect implements DomainEffectHandler {
     }
 
     private void announce(CommentRow comment, EffectPushQueue pushes) {
-        switch (Option.from(publishedPlanners.notificationTargetOf(comment.plannerId()))) {
+        switch (publishedPlanners.notificationTargetOf(comment.plannerId())) {
             case Option.None() -> log.info("Planner {} is gone before comment {} was announced",
                     comment.plannerId(), comment.id());
             case Option.Some(PlannerNotificationTarget target) -> {
@@ -74,10 +75,10 @@ public class CommentReceivedEffect implements DomainEffectHandler {
     }
 
     private void pushToThread(CommentRow comment, EffectPushQueue pushes) {
-        switch (Visibility.of(publishedPlanners.isPublished(comment.plannerId()))) {
+        switch (publishedPlanners.visibilityOf(comment.plannerId())) {
             case HIDDEN -> log.info("Planner {} left public view before comment {} was announced to its thread",
                     comment.plannerId(), comment.id());
-            case PUBLIC -> {
+            case SHOWN -> {
                 FreshnessDeclarations.declare(new FreshnessScope.Planner(comment.plannerId()));
                 pushes.commentEvent(comment.plannerId(), SseEventType.COMMENT_ADDED,
                         comment.publicId().toString(), comment.userId(),
@@ -119,18 +120,10 @@ public class CommentReceivedEffect implements DomainEffectHandler {
         }
 
         private static Recipient of(CommentRow comment, PlannerNotificationTarget target) {
-            return comment.userId().equals(target.ownerId()) || !target.ownerNotificationsEnabled()
+            return comment.userId().equals(target.ownerId())
+                    || target.ownerNotifications() == NotificationSetting.OFF
                     ? new Nobody()
                     : new Member(target.ownerId());
-        }
-    }
-
-    enum Visibility {
-        PUBLIC,
-        HIDDEN;
-
-        static Visibility of(boolean published) {
-            return published ? PUBLIC : HIDDEN;
         }
     }
 }

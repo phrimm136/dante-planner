@@ -258,7 +258,7 @@ class PublishedPlannerQueryServiceTest {
         private void mockUserContext(UUID plannerId) {
             when(plannerVoteRepository.findByUserIdAndPlannerId(testUser.getId(), plannerId))
                     .thenReturn(Optional.of(new PlannerVote(testUser.getId(), plannerId, VoteType.UP)));
-            when(subscriptionRepository.findEnabledOf(testUser.getId(), plannerId)).thenReturn(Optional.of(true));
+            when(subscriptionRepository.existsByUserIdAndPlannerIdAndEnabledTrue(testUser.getId(), plannerId)).thenReturn(true);
             when(reportRepository.existsByUserIdAndPlannerId(testUser.getId(), plannerId)).thenReturn(false);
         }
 

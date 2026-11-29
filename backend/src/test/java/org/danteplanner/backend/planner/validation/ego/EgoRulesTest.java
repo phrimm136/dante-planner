@@ -3,11 +3,11 @@ package org.danteplanner.backend.planner.validation.ego;
 import org.danteplanner.backend.planner.validation.ContentPath;
 import org.danteplanner.backend.planner.validation.ErrorCode;
 import org.danteplanner.backend.planner.validation.Violation;
+import org.danteplanner.backend.shared.failure.Option;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -26,8 +26,8 @@ class EgoRulesTest {
         }
 
         @Override
-        public Optional<Integer> maxThreadspin(String egoId) {
-            return Optional.ofNullable(ceilings.get(egoId));
+        public Option<Integer> maxThreadspin(String egoId) {
+            return Option.fromNullable(ceilings.get(egoId));
         }
     }
 

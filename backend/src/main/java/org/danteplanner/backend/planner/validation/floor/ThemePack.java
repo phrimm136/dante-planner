@@ -1,6 +1,6 @@
 package org.danteplanner.backend.planner.validation.floor;
 
-import java.util.Optional;
+import org.danteplanner.backend.shared.failure.Option;
 
 public sealed interface ThemePack permits ThemePack.None, ThemePack.Chosen {
 
@@ -12,13 +12,13 @@ public sealed interface ThemePack permits ThemePack.None, ThemePack.Chosen {
         return new Chosen(id);
     }
 
-    Optional<String> chosenId();
+    Option<String> chosenId();
 
     record None() implements ThemePack {
 
         @Override
-        public Optional<String> chosenId() {
-            return Optional.empty();
+        public Option<String> chosenId() {
+            return new Option.None<>();
         }
     }
 
@@ -31,8 +31,8 @@ public sealed interface ThemePack permits ThemePack.None, ThemePack.Chosen {
         }
 
         @Override
-        public Optional<String> chosenId() {
-            return Optional.of(id);
+        public Option<String> chosenId() {
+            return new Option.Some<>(id);
         }
     }
 }

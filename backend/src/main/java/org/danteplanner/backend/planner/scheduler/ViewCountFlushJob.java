@@ -47,8 +47,9 @@ public class ViewCountFlushJob {
         leftovers.forEach(this::replayLeftover);
 
         UUID batchId = UUID.randomUUID();
-        if (redisViewRecorder.claimBuffer(batchId)) {
-            applyAndDelete(batchId);
+        switch (redisViewRecorder.claimBuffer(batchId)) {
+            case CLAIMED -> applyAndDelete(batchId);
+            case NOTHING -> { }
         }
     }
 

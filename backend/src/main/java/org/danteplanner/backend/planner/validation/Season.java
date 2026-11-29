@@ -32,10 +32,7 @@ public final class Season implements StartBuffSeason, StartGiftSeason {
 
     @Override
     public Set<String> startGiftPool(String keyword) {
-        return switch (data.startGiftPool(version, keyword)) {
-            case GameDataRegistry.Lookup.Known<Set<String>> known -> known.value();
-            case GameDataRegistry.Lookup.Unknown<Set<String>> unknown -> throw new IllegalArgumentException(
-                    "season " + version + " has no start gift pool for " + keyword);
-        };
+        return data.startGiftPool(version, keyword).orElseThrow(() -> new IllegalArgumentException(
+                "season " + version + " has no start gift pool for " + keyword));
     }
 }

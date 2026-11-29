@@ -19,6 +19,7 @@ import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.planner.repository.StoredPlanner.StoredContent;
 import org.danteplanner.backend.planner.sync.JsonDocuments;
 import org.danteplanner.backend.planner.validation.floor.FloorRules;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
 import org.danteplanner.backend.user.api.AccountLifecycleParticipant;
@@ -28,7 +29,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -112,9 +112,9 @@ public class PlannerCatalogService implements AccountLifecycleParticipant {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void syncFilterRows(UUID plannerId) {
-        Optional<FloorScopeRow> scope = entityFilterRepository.floorScopeOf(plannerId);
+        Option<FloorScopeRow> scope = Option.from(entityFilterRepository.floorScopeOf(plannerId));
         if (plannerRepository.existsPublishedById(plannerId)) {
-            entityFilterRepository.rebuildPlannerFilters(plannerId, scope.map(this::floorCountOf).orElse(0));
+            entityFilterRepository.rebuildPlannerFilters(plannerId, scope.fold(this::floorCountOf, () -> 0));
         } else {
             entityFilterRepository.deleteByPlannerId(plannerId);
             keywordFilterRepository.deleteByPlannerId(plannerId);

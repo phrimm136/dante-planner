@@ -5,10 +5,10 @@ import tools.jackson.databind.node.BigIntegerNode;
 import tools.jackson.databind.node.IntNode;
 import tools.jackson.databind.node.LongNode;
 import tools.jackson.databind.node.ObjectNode;
+import org.danteplanner.backend.shared.failure.Option;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.util.Optional;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
@@ -22,12 +22,13 @@ public final class IdentityLevels {
     }
 
     public static JsonNode clip(JsonNode content, int cap) {
-        if (!content.isObject() || identities(content).noneMatch(identity -> rewritten(identity, cap).isPresent())) {
+        if (!content.isObject()
+                || identities(content).noneMatch(identity -> rewritten(identity, cap) instanceof Option.Some<JsonNode>)) {
             return content;
         }
         ObjectNode clipped = ((ObjectNode) content).deepCopy();
         identities(clipped).forEach(identity -> rewritten(identity, cap)
-                .ifPresent(level -> ((ObjectNode) identity).set(LEVEL, level)));
+                .ifSome(level -> ((ObjectNode) identity).set(LEVEL, level)));
         return clipped;
     }
 
@@ -41,19 +42,19 @@ public final class IdentityLevels {
                 .filter(JsonNode::isObject);
     }
 
-    private static Optional<JsonNode> rewritten(JsonNode identity, int cap) {
+    private static Option<JsonNode> rewritten(JsonNode identity, int cap) {
         JsonNode level = identity.path(LEVEL);
         if (!level.isNumber() || (level.isDouble() || level.isFloat()) && !Double.isFinite(level.doubleValue())) {
-            return Optional.empty();
+            return new Option.None<>();
         }
         BigDecimal value = level.decimalValue();
         if (value.stripTrailingZeros().scale() > 0) {
-            return Optional.empty();
+            return new Option.None<>();
         }
         if (value.compareTo(BigDecimal.valueOf(cap)) > 0) {
-            return Optional.of(IntNode.valueOf(cap));
+            return new Option.Some<>(IntNode.valueOf(cap));
         }
-        return level.isIntegralNumber() ? Optional.empty() : Optional.of(integer(value.toBigIntegerExact()));
+        return level.isIntegralNumber() ? new Option.None<>() : new Option.Some<>(integer(value.toBigIntegerExact()));
     }
 
     private static JsonNode integer(BigInteger value) {

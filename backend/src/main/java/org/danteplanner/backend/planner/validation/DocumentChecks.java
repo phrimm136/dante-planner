@@ -3,11 +3,11 @@ package org.danteplanner.backend.planner.validation;
 import tools.jackson.databind.JsonNode;
 import org.danteplanner.backend.planner.entity.PlannerKeywords;
 import org.danteplanner.backend.planner.gamedata.Stage;
+import org.danteplanner.backend.shared.failure.Option;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.stream.IntStream;
 
 record DocumentChecks(int maxContentSizeBytes, int maxNoteSizeBytes) {
@@ -16,36 +16,37 @@ record DocumentChecks(int maxContentSizeBytes, int maxNoteSizeBytes) {
     private static final String SECTION_NOTES = "sectionNotes";
     private static final ContentPath SELECTED_KEYWORDS_PATH = ContentPath.of(SELECTED_KEYWORDS);
 
-    static Optional<Violation> emptiness(String content) {
+    static Option<Violation> emptiness(String content) {
         return content == null || content.isBlank()
-                ? Optional.of(new Violation(ErrorCode.EMPTY_CONTENT, ContentPath.root(), "Content is empty or null"))
-                : Optional.empty();
+                ? new Option.Some<>(
+                        new Violation(ErrorCode.EMPTY_CONTENT, ContentPath.root(), "Content is empty or null"))
+                : new Option.None<>();
     }
 
     static Violation malformed(String detail) {
         return new Violation(ErrorCode.MALFORMED_JSON, ContentPath.root(), String.format("Malformed JSON: %s", detail));
     }
 
-    Optional<Violation> contentSize(JsonNode parsed) {
+    Option<Violation> contentSize(JsonNode parsed) {
         int size = canonicalSize(parsed);
         return size > maxContentSizeBytes
-                ? Optional.of(sizeExceeded(ContentPath.root(), "Content", size, maxContentSizeBytes))
-                : Optional.empty();
+                ? new Option.Some<>(sizeExceeded(ContentPath.root(), "Content", size, maxContentSizeBytes))
+                : new Option.None<>();
     }
 
-    static Optional<Violation> objectRoot(JsonNode parsed) {
+    static Option<Violation> objectRoot(JsonNode parsed) {
         return switch (parsed.getNodeType()) {
-            case OBJECT -> Optional.empty();
-            default -> Optional.of(malformed("root element is not an object"));
+            case OBJECT -> new Option.None<>();
+            default -> new Option.Some<>(malformed("root element is not an object"));
         };
     }
 
-    Optional<Violation> noteSize(Map<String, JsonNode> sectionNotes) {
-        return sectionNotes.entrySet().stream()
+    Option<Violation> noteSize(Map<String, JsonNode> sectionNotes) {
+        return Option.from(sectionNotes.entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
                 .map(note -> noteSize(note.getKey(), note.getValue()))
-                .flatMap(Optional::stream)
-                .findFirst();
+                .flatMap(Option::stream)
+                .findFirst());
     }
 
     static List<Violation> selectedKeywords(List<String> keywords, Stage stage) {
@@ -63,12 +64,12 @@ record DocumentChecks(int maxContentSizeBytes, int maxNoteSizeBytes) {
                 .toList();
     }
 
-    private Optional<Violation> noteSize(String sectionKey, JsonNode note) {
+    private Option<Violation> noteSize(String sectionKey, JsonNode note) {
         int size = canonicalSize(note);
         return size > maxNoteSizeBytes
-                ? Optional.of(sizeExceeded(ContentPath.of(SECTION_NOTES).key(sectionKey),
+                ? new Option.Some<>(sizeExceeded(ContentPath.of(SECTION_NOTES).key(sectionKey),
                         String.format("Note '%s'", sectionKey), size, maxNoteSizeBytes))
-                : Optional.empty();
+                : new Option.None<>();
     }
 
     private static Violation sizeExceeded(ContentPath path, String subject, int size, int limit) {

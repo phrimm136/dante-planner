@@ -1,6 +1,6 @@
 package org.danteplanner.backend.planner.validation.ego;
 
-import java.util.Optional;
+import org.danteplanner.backend.shared.failure.Option;
 
 public interface EgoReferenceData {
 
@@ -8,5 +8,5 @@ public interface EgoReferenceData {
 
     boolean belongsToSinner(String sinnerKey, String entityId);
 
-    Optional<Integer> maxThreadspin(String egoId);
+    Option<Integer> maxThreadspin(String egoId);
 }

@@ -5,6 +5,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.IntNode;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.StringNode;
+import org.danteplanner.backend.shared.failure.Option;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -13,7 +14,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -223,34 +223,34 @@ public record PlannerIdMigrations(Map<Kind, Map<String, String>> renames, Map<Ki
     private void normalizeGiftArray(JsonNode array) {
         rewriteArray(array, element -> {
             if (!element.isString()) {
-                return Optional.of(element);
+                return new Option.Some<>(element);
             }
             String giftId = element.asString();
             Matcher matcher = GameDataRegistry.GIFT_ENHANCEMENT_PATTERN.matcher(giftId);
             String base = matcher.matches() ? matcher.group(1) : giftId;
             String enhancement = giftId.substring(0, giftId.length() - base.length());
             if (isDropped(Kind.EGO_GIFT, base)) {
-                return Optional.empty();
+                return new Option.None<>();
             }
-            return Optional.of(StringNode.valueOf(enhancement + renamed(Kind.EGO_GIFT, base)));
+            return new Option.Some<>(StringNode.valueOf(enhancement + renamed(Kind.EGO_GIFT, base)));
         });
     }
 
     private void normalizeBuffArray(JsonNode array) {
         rewriteArray(array, element -> {
             if (!element.isIntegralNumber() || !element.canConvertToInt()) {
-                return Optional.of(element);
+                return new Option.Some<>(element);
             }
             String buffId = String.valueOf(element.asInt());
             if (isDropped(Kind.START_BUFF, buffId)) {
-                return Optional.empty();
+                return new Option.None<>();
             }
             String target = renamed(Kind.START_BUFF, buffId);
-            return Optional.of(target.equals(buffId) ? element : IntNode.valueOf(Integer.parseInt(target)));
+            return new Option.Some<>(target.equals(buffId) ? element : IntNode.valueOf(Integer.parseInt(target)));
         });
     }
 
-    private static void rewriteArray(JsonNode array, Function<JsonNode, Optional<JsonNode>> migrate) {
+    private static void rewriteArray(JsonNode array, Function<JsonNode, Option<JsonNode>> migrate) {
         if (!array.isArray()) {
             return;
         }
@@ -258,7 +258,7 @@ public record PlannerIdMigrations(Map<Kind, Map<String, String>> renames, Map<Ki
         List<JsonNode> migrated = new ArrayList<>();
         Set<JsonNode> renamedValues = new HashSet<>();
         for (JsonNode element : elements) {
-            migrate.apply(element).ifPresent(result -> {
+            migrate.apply(element).ifSome(result -> {
                 if (!result.equals(element)) {
                     renamedValues.add(result);
                 }

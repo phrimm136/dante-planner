@@ -3,12 +3,13 @@ package org.danteplanner.backend.support;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 import org.danteplanner.backend.planner.api.PlannerNotificationTarget;
 import org.danteplanner.backend.planner.api.PublishedPlanners;
+import org.danteplanner.backend.planner.api.Visibility;
+import org.danteplanner.backend.shared.failure.Option;
 
 public class FakePublishedPlanners implements PublishedPlanners {
 
@@ -25,12 +26,12 @@ public class FakePublishedPlanners implements PublishedPlanners {
     }
 
     @Override
-    public boolean isPublished(UUID plannerId) {
-        return published.contains(plannerId);
+    public Visibility visibilityOf(UUID plannerId) {
+        return published.contains(plannerId) ? Visibility.SHOWN : Visibility.HIDDEN;
     }
 
     @Override
-    public Optional<PlannerNotificationTarget> notificationTargetOf(UUID plannerId) {
-        return Optional.ofNullable(targets.get(plannerId));
+    public Option<PlannerNotificationTarget> notificationTargetOf(UUID plannerId) {
+        return Option.fromNullable(targets.get(plannerId));
     }
 }

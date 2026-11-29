@@ -8,6 +8,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.danteplanner.backend.comment.repository.PlannerCommentRepository;
 import org.danteplanner.backend.comment.service.CommentQueryService;
 import org.danteplanner.backend.planner.api.PlannerNotificationTarget;
+import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclaration;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
@@ -94,7 +95,7 @@ class CommentReceivedEffectTest {
     @Test
     void applyEffect_WhenTheOwnerIsEligible_NotifiesAndPushesBoth() {
         CommentRow comment = givenAComment(COMMENTER_ID);
-        givenAPlanner(true);
+        givenAPlanner(NotificationSetting.ON);
 
         applyAndFlush();
 
@@ -111,7 +112,7 @@ class CommentReceivedEffectTest {
     @Test
     void applyEffect_WhenTheCommenterOwnsThePlanner_NotifiesNobodyButStillPushesTheThread() {
         givenAComment(OWNER_ID);
-        givenAPlanner(true);
+        givenAPlanner(NotificationSetting.ON);
 
         applyAndFlush();
 
@@ -125,7 +126,7 @@ class CommentReceivedEffectTest {
     @Test
     void applyEffect_WhenTheOwnerDisabledNotifications_NotifiesNobodyButStillPushesTheThread() {
         givenAComment(COMMENTER_ID);
-        givenAPlanner(false);
+        givenAPlanner(NotificationSetting.OFF);
 
         applyAndFlush();
 
@@ -170,7 +171,7 @@ class CommentReceivedEffectTest {
     @Test
     void applyEffect_WhenItPushesTheThreadInsideAWindow_DeclaresThePlanner() {
         givenAComment(OWNER_ID);
-        givenAPlanner(true);
+        givenAPlanner(NotificationSetting.ON);
         FreshnessDeclarations.begin();
         try {
             applyAndFlush();
@@ -185,7 +186,7 @@ class CommentReceivedEffectTest {
     @Test
     void applyEffect_WhenTheNotificationIsSuppressed_PushesOnlyTheThread() {
         givenAComment(COMMENTER_ID);
-        givenAPlanner(true);
+        givenAPlanner(NotificationSetting.ON);
 
         applyAndFlush();
         applyAndFlush();
@@ -198,7 +199,7 @@ class CommentReceivedEffectTest {
     @Test
     void applyEffect_WhenItPushesTheThread_CarriesNoParent() {
         givenAComment(COMMENTER_ID);
-        givenAPlanner(true);
+        givenAPlanner(NotificationSetting.ON);
 
         applyAndFlush();
 
@@ -209,7 +210,7 @@ class CommentReceivedEffectTest {
     @Test
     void applyEffect_WhenThePlannerIsUnpublished_LogsThatTheThreadMissedIt() {
         givenAComment(COMMENTER_ID);
-        publishedPlanners.add(new PlannerNotificationTarget(PLANNER_ID, "Test Planner", OWNER_ID, true), false);
+        publishedPlanners.add(new PlannerNotificationTarget(PLANNER_ID, "Test Planner", OWNER_ID, NotificationSetting.ON), false);
 
         assertLogs("Planner " + PLANNER_ID + " left public view before comment 77 was announced to its thread");
     }
@@ -239,9 +240,9 @@ class CommentReceivedEffectTest {
         return CommentRows.live(COMMENT_ID, UUID.randomUUID(), PLANNER_ID, authorId, "A comment", null, 0);
     }
 
-    private void givenAPlanner(boolean ownerNotificationsEnabled) {
+    private void givenAPlanner(NotificationSetting ownerNotifications) {
         publishedPlanners.add(new PlannerNotificationTarget(PLANNER_ID, "Test Planner", OWNER_ID,
-                ownerNotificationsEnabled), true);
+                ownerNotifications), true);
     }
 
     private static DomainEvent event() {

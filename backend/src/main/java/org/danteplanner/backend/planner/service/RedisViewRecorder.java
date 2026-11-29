@@ -3,6 +3,7 @@ package org.danteplanner.backend.planner.service;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
+import org.danteplanner.backend.shared.failure.CommandOutcome;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -28,7 +29,7 @@ public class RedisViewRecorder {
 
     private static final String KEY_SEPARATOR = ":";
     private static final Duration SEEN_TTL = Duration.ofDays(1);
-    private static final Long CLAIMED = 1L;
+    private static final int CLAIMED_REPLY = 1;
 
     private static final String RECORD_SCRIPT = """
             -- KEYS = views:seen:<date>:<plannerId>:<hash>, views:buffer
@@ -84,8 +85,20 @@ public class RedisViewRecorder {
         }
     }
 
-    public boolean claimBuffer(UUID batchId) {
-        return CLAIMED.equals(authRedisTemplate.execute(
+    public enum ClaimOutcome implements CommandOutcome {
+        CLAIMED,
+        NOTHING;
+
+        static ClaimOutcome of(Long reply) {
+            return switch (reply.intValue()) {
+                case CLAIMED_REPLY -> CLAIMED;
+                default -> NOTHING;
+            };
+        }
+    }
+
+    public ClaimOutcome claimBuffer(UUID batchId) {
+        return ClaimOutcome.of(authRedisTemplate.execute(
                 claimScript, List.of(BUFFER_KEY, batchKey(batchId), BATCHES_KEY), batchId.toString()));
     }
 

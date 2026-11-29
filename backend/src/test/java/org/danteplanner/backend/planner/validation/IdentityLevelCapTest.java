@@ -29,7 +29,7 @@ class IdentityLevelCapTest {
         PlannerDocument document = parse(withLevel("60"), MD6);
 
         assertThat(document.json()).contains("\"level\":55").doesNotContain("\"level\":60");
-        assertThat(document.migrated()).isTrue();
+        assertThat(document.form()).isEqualTo(PlannerDocument.Form.MIGRATED);
         assertThat(document.content().identities().get("1").level()).isEqualTo(55L);
     }
 
@@ -41,9 +41,9 @@ class IdentityLevelCapTest {
         PlannerDocument second = parse(first.json(), MD7);
 
         assertThat(first.json()).isEqualTo(content);
-        assertThat(first.migrated()).isFalse();
+        assertThat(first.form()).isEqualTo(PlannerDocument.Form.AS_STORED);
         assertThat(second.json()).isEqualTo(content);
-        assertThat(second.migrated()).isFalse();
+        assertThat(second.form()).isEqualTo(PlannerDocument.Form.AS_STORED);
     }
 
     @ParameterizedTest
@@ -52,8 +52,8 @@ class IdentityLevelCapTest {
         PlannerDocument document = parse(withLevel(level), MD7);
 
         assertThat(document.json()).contains("\"level\":60");
-        assertThat(document.migrated()).isTrue();
-        assertThat(parse(document.json(), MD7).migrated()).isFalse();
+        assertThat(document.form()).isEqualTo(PlannerDocument.Form.MIGRATED);
+        assertThat(parse(document.json(), MD7).form()).isEqualTo(PlannerDocument.Form.AS_STORED);
     }
 
     @Test
@@ -77,7 +77,7 @@ class IdentityLevelCapTest {
         PlannerDocument document = validator.reparseForCategory(stored, MDCategory.F5, Stage.DRAFT);
 
         assertThat(document.json()).isEqualTo(stored);
-        assertThat(document.migrated()).isFalse();
+        assertThat(document.form()).isEqualTo(PlannerDocument.Form.AS_STORED);
     }
 
     private PlannerDocument parse(String content, int version) {
