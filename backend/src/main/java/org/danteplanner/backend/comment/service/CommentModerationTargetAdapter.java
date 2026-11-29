@@ -6,6 +6,7 @@ import org.danteplanner.backend.comment.validation.CommentRefusal;
 import org.danteplanner.backend.comment.validation.CommentStateValidator.LiveComment;
 import org.danteplanner.backend.moderation.api.CommentModerationTarget;
 import org.danteplanner.backend.moderation.api.ModeratedComment;
+import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.springframework.stereotype.Service;
 
 import java.util.UUID;
@@ -18,18 +19,13 @@ public class CommentModerationTargetAdapter implements CommentModerationTarget {
     private final CommentCommandService commentCommandService;
 
     @Override
-    public ModeratedComment requireById(Long commentId) {
-        return moderated(commentQueryService.requireById(commentId));
-    }
-
-    @Override
     public ModeratedComment requireByPublicId(UUID commentPublicId) {
         return moderated(commentQueryService.requireByPublicId(commentPublicId));
     }
 
     @Override
-    public void softDelete(Long commentId) {
-        commentCommandService.softDelete(commentQueryService.requireById(commentId));
+    public WriteOutcome softDelete(Long commentId) {
+        return commentCommandService.softDelete(commentQueryService.requireById(commentId));
     }
 
     @Override
@@ -41,7 +37,6 @@ public class CommentModerationTargetAdapter implements CommentModerationTarget {
     }
 
     private static ModeratedComment moderated(CommentRow comment) {
-        return new ModeratedComment(comment.id(), comment.publicId(),
-                comment.isDeleted() ? ModeratedComment.State.DELETED : ModeratedComment.State.LIVE);
+        return new ModeratedComment(comment.id(), comment.publicId());
     }
 }

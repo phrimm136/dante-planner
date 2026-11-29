@@ -127,43 +127,57 @@ public class TokenBlacklistService {
     }
 
     public void revokeLogoutSession(@NonNull Collection<LogoutRevocation> revocations) {
-        long now = clock.millis();
-
-        List<String> tokenKeys = new ArrayList<>();
-        List<String> tokenTtls = new ArrayList<>();
-        List<String> familyKeys = new ArrayList<>();
-        for (LogoutRevocation revocation : revocations) {
-            switch (revocation) {
-                case LogoutRevocation.TokenRevocation token -> {
-                    long remaining = remainingMillis(token.expiry(), now);
-                    if (remaining > 0) {
-                        tokenKeys.add(blacklistKey(token.token()));
-                        tokenTtls.add(Long.toString(remaining));
-                    }
-                }
-                case LogoutRevocation.FamilyRevocation family ->
-                        familyKeys.add(RefreshRotationService.familyKey(family.familyId()));
-            }
+        switch (LogoutWrite.of(revocations, clock.millis(), refreshTokenExpiry)) {
+            case LogoutWrite.Nothing nothing -> { }
+            case LogoutWrite.Script script -> authWrites.writeWithoutResult(
+                    store -> store.execute(logoutRevokeScript, script.keys(), script.args().toArray()));
         }
-
-        if (tokenKeys.isEmpty() && familyKeys.isEmpty()) {
-            return;
-        }
-
-        List<String> keys = new ArrayList<>(tokenKeys);
-        keys.addAll(familyKeys);
-
-        List<Object> args = new ArrayList<>();
-        args.add(encode(now));
-        args.add(Long.toString(tokenKeys.size()));
-        args.addAll(tokenTtls);
-        args.add(Long.toString(now));
-        args.add(Long.toString(refreshTokenExpiry));
-
-        authWrites.writeWithoutResult(store -> store.execute(logoutRevokeScript, keys, args.toArray()));
     }
 
-    private long remainingMillis(Date expiry, long now) {
+    sealed interface LogoutWrite {
+
+        record Nothing() implements LogoutWrite {
+        }
+
+        record Script(List<String> keys, List<Object> args) implements LogoutWrite {
+        }
+
+        static LogoutWrite of(Collection<LogoutRevocation> revocations, long now, long familyTtl) {
+            List<String> tokenKeys = new ArrayList<>();
+            List<String> tokenTtls = new ArrayList<>();
+            List<String> familyKeys = new ArrayList<>();
+            for (LogoutRevocation revocation : revocations) {
+                switch (revocation) {
+                    case LogoutRevocation.TokenRevocation token -> {
+                        long remaining = remainingMillis(token.expiry(), now);
+                        if (remaining > 0) {
+                            tokenKeys.add(blacklistKey(token.token()));
+                            tokenTtls.add(Long.toString(remaining));
+                        }
+                    }
+                    case LogoutRevocation.FamilyRevocation family ->
+                            familyKeys.add(RefreshRotationService.familyKey(family.familyId()));
+                }
+            }
+
+            if (tokenKeys.isEmpty() && familyKeys.isEmpty()) {
+                return new Nothing();
+            }
+
+            List<String> keys = new ArrayList<>(tokenKeys);
+            keys.addAll(familyKeys);
+
+            List<Object> args = new ArrayList<>();
+            args.add(encode(now));
+            args.add(Long.toString(tokenKeys.size()));
+            args.addAll(tokenTtls);
+            args.add(Long.toString(now));
+            args.add(Long.toString(familyTtl));
+            return new Script(keys, args);
+        }
+    }
+
+    private static long remainingMillis(Date expiry, long now) {
         return Math.max(expiry.getTime() - now, 0);
     }
 
@@ -225,7 +239,7 @@ public class TokenBlacklistService {
         return RevocationOutcome.SKIPPED;
     }
 
-    private String blacklistKey(String token) {
+    private static String blacklistKey(String token) {
         return BLACKLIST_KEY_PREFIX + hashToken(token);
     }
 
@@ -233,11 +247,11 @@ public class TokenBlacklistService {
         return USER_INVALIDATION_KEY_PREFIX + userId;
     }
 
-    private String encode(long blacklistedAt) {
+    private static String encode(long blacklistedAt) {
         return BLACKLIST_VALUE_PREFIX + blacklistedAt;
     }
 
-    private String hashToken(String token) {
+    private static String hashToken(String token) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hash = digest.digest(token.getBytes(StandardCharsets.UTF_8));

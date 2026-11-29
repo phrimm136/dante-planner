@@ -89,14 +89,15 @@ public class UserAccountLifecycleService {
         User user = userRepository.findWithLockById(userId)
                 .orElseThrow(() -> new UserNotFoundException(userId));
 
-        if (!user.isDeleted()) {
-            return;
+        switch (user.life()) {
+            case AccountLife.Live live -> { }
+            case AccountLife.Deactivated deactivated -> {
+                WrittenAccount written = WrittenAccount.of(userId,
+                        WriteOutcome.of(userRepository.reactivate(userId, clock.instant())));
+                FreshnessDeclarations.declare(new FreshnessScope.User(written.userId()));
+                participants.forEach(participant -> participant.accountReactivated(userId));
+            }
         }
-
-        WrittenAccount written = WrittenAccount.of(userId,
-                WriteOutcome.of(userRepository.reactivate(userId, clock.instant())));
-        FreshnessDeclarations.declare(new FreshnessScope.User(written.userId()));
-        participants.forEach(participant -> participant.accountReactivated(userId));
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)

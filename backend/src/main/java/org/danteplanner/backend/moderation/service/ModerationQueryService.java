@@ -64,9 +64,9 @@ public class ModerationQueryService {
         return new ScopedRead<>(actions.stream()
                 .map(action -> {
                     UserSummary actor = actorMap.get(action.getActorId());
-                    String epithet = actor != null ? actor.usernameEpithet() : "Unknown";
-                    String suffix = actor != null ? actor.usernameSuffix() : "";
-                    return ModerationActionResponse.fromEntity(action, epithet, suffix);
+                    return actor == null
+                            ? ModerationActionResponse.fromEntity(action, "Unknown", "")
+                            : ModerationActionResponse.fromEntity(action, actor.usernameEpithet(), actor.usernameSuffix());
                 })
                 .toList(), GLOBAL);
     }
