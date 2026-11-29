@@ -30,10 +30,6 @@ import com.sun.source.tree.CaseTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ConditionalExpressionTree;
-import com.sun.source.tree.ConstantCaseLabelTree;
-import com.sun.source.tree.CaseLabelTree;
-import com.sun.source.tree.DefaultCaseLabelTree;
-import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.IfTree;
 import com.sun.source.tree.ThrowTree;
@@ -46,7 +42,6 @@ import com.sun.source.tree.SwitchExpressionTree;
 import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TypeParameterTree;
-import com.sun.source.tree.UnaryTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.TreeScanner;
 import com.tngtech.archunit.core.domain.JavaClass;
@@ -227,50 +222,21 @@ final class SourceBranches {
         }
 
         @Override
-        public Void visitCase(CaseTree tree, Void unused) {
-            if (tree.getGuard() != null) {
-                branch();
-            }
-            return super.visitCase(tree, unused);
-        }
-
-        @Override
         public Void visitSwitch(SwitchTree tree, Void unused) {
-            branchOnLiteralLabels(tree.getCases());
+            branchOnArms(tree.getCases());
             return super.visitSwitch(tree, unused);
         }
 
         @Override
         public Void visitSwitchExpression(SwitchExpressionTree tree, Void unused) {
-            branchOnLiteralLabels(tree.getCases());
+            branchOnArms(tree.getCases());
             return super.visitSwitchExpression(tree, unused);
         }
 
-        private void branchOnLiteralLabels(List<? extends CaseTree> cases) {
-            boolean literal = cases.stream()
-                    .flatMap(one -> one.getLabels().stream())
-                    .filter(ConstantCaseLabelTree.class::isInstance)
-                    .map(label -> ((ConstantCaseLabelTree) label).getConstantExpression())
-                    .anyMatch(BranchScanner::isStringOrNumber);
-            boolean open = cases.stream()
-                    .flatMap(one -> one.getLabels().stream())
-                    .anyMatch(label -> label instanceof DefaultCaseLabelTree || isNullLabel(label));
-            if (literal || open) {
-                branch();
+        private void branchOnArms(List<? extends CaseTree> cases) {
+            if (branches != OUTSIDE_ANY_MEMBER) {
+                branches += Math.max(0, cases.size() - 1);
             }
-        }
-
-        private static boolean isNullLabel(CaseLabelTree label) {
-            return label instanceof ConstantCaseLabelTree constant
-                    && constant.getConstantExpression().getKind() == Tree.Kind.NULL_LITERAL;
-        }
-
-        private static boolean isStringOrNumber(ExpressionTree label) {
-            return switch (label.getKind()) {
-                case STRING_LITERAL, CHAR_LITERAL, INT_LITERAL -> true;
-                case UNARY_MINUS, UNARY_PLUS -> isStringOrNumber(((UnaryTree) label).getExpression());
-                default -> false;
-            };
         }
 
         private void branch() {

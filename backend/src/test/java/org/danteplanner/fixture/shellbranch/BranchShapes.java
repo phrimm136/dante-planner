@@ -89,6 +89,20 @@ public class BranchShapes<T extends Comparable<T>> {
         }
     }
 
+    public void twoEnumLabels(Level level) {
+        switch (level) {
+            case LOW -> port.a();
+            case HIGH -> port.b();
+        }
+    }
+
+    public void labelsInOneArm(Level level) {
+        port.send(switch (level) {
+            case LOW, HIGH -> true;
+            case null -> false;
+        });
+    }
+
     public boolean comparison(int a, int b) {
         port.send();
         return a == b;
