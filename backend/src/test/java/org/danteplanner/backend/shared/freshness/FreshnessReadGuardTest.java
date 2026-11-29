@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.sql.DataSource;
 
+import ch.qos.logback.classic.Level;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
@@ -22,7 +23,9 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.danteplanner.backend.shared.config.ChosenReadSource;
 import org.danteplanner.backend.shared.config.ReadSourceProperties;
 import org.danteplanner.backend.shared.config.ReadSourceSelector;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.freshness.MarkerStore.MarkerView;
+import org.danteplanner.backend.support.LogCapture;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,7 +59,7 @@ class FreshnessReadGuardTest {
     private final List<Collection<FreshnessScope>> markerReads = new ArrayList<>();
     private final List<String> waits = new ArrayList<>();
     private final Map<FreshnessScope, MarkerView> views = new LinkedHashMap<>();
-    private boolean waitApplies;
+    private FreshnessReadGuard.GtidProgress waitApplies;
     private ReadSourceSelector.Source seoul;
     private ReadSourceSelector.Source primary;
     private ReadSourceSelector selector;
@@ -94,7 +97,7 @@ class FreshnessReadGuardTest {
     }
 
     private String loadOnCurrentSource(List<String> loads) {
-        ReadSourceSelector.Source source = selector.current().orElseThrow();
+        ReadSourceSelector.Source source = selector.current().orElseThrow(AssertionError::new);
         ChosenReadSource.record(source);
         loads.add(source.name());
         return source.name();
@@ -128,17 +131,17 @@ class FreshnessReadGuardTest {
                 .isEqualTo(new FreshnessReadGuard.SettleOutcome.Serve());
         assertThat(markerReads).containsExactly(List.of(PLANNER, USER));
         assertThat(waits).isEmpty();
-        assertThat(selector.current()).contains(seoul);
+        assertThat(selector.current()).isEqualTo(new Option.Some<>(seoul));
     }
 
     @Test
     void settle_WhenTheMarkerWasAppliedBeforeTheLoadBegan_IssuesNoWait() {
         views.put(PLANNER, new MarkerView.At(APPLIED_TEN));
-        waitApplies = true;
+        waitApplies = FreshnessReadGuard.GtidProgress.APPLIED;
         guard.settle(List.of(PLANNER), seoul, Map.of(), Set.of());
         Map<String, String> appliedAtLoadStart = guard.applied();
         views.put(PLANNER, new MarkerView.At(APPLIED_FIVE));
-        waitApplies = false;
+        waitApplies = FreshnessReadGuard.GtidProgress.NOT_YET_APPLIED;
 
         assertThat(guard.settle(List.of(PLANNER), seoul, appliedAtLoadStart, Set.of()))
                 .isEqualTo(new FreshnessReadGuard.SettleOutcome.Serve());
@@ -149,24 +152,24 @@ class FreshnessReadGuardTest {
     void settle_WhenWaitApplies_ReloadsAndRemembersTheSet() {
         views.put(PLANNER, new MarkerView.At(APPLIED_FIVE));
         views.put(USER, new MarkerView.At(APPLIED_TEN));
-        waitApplies = true;
+        waitApplies = FreshnessReadGuard.GtidProgress.APPLIED;
 
         assertThat(guard.settle(List.of(PLANNER, USER), seoul, Map.of(), Set.of()))
                 .isEqualTo(new FreshnessReadGuard.SettleOutcome.Reload());
-        waitApplies = false;
+        waitApplies = FreshnessReadGuard.GtidProgress.NOT_YET_APPLIED;
         assertThat(guard.settle(List.of(PLANNER, USER), seoul, guard.applied(), Set.of()))
                 .isEqualTo(new FreshnessReadGuard.SettleOutcome.Serve());
 
         assertThat(waits).containsExactly(SEOUL + "|" + UUID_A + ":1-10|" + WAIT_BOUND);
         assertThat(waitSamples(FreshnessReadGuard.APPLIED)).isEqualTo(1);
         assertThat(waitSamples(FreshnessReadGuard.TIMEOUT)).isZero();
-        assertThat(selector.current()).contains(seoul);
+        assertThat(selector.current()).isEqualTo(new Option.Some<>(seoul));
     }
 
     @Test
     void settle_WhenTheSetWasRememberedOnlyAfterTheLoadBegan_WaitsAndReloads() {
         views.put(PLANNER, new MarkerView.At(APPLIED_FIVE));
-        waitApplies = true;
+        waitApplies = FreshnessReadGuard.GtidProgress.APPLIED;
         Map<String, String> appliedAtLoadStart = guard.applied();
         guard.settle(List.of(PLANNER), seoul, Map.of(), Set.of());
 
@@ -178,38 +181,41 @@ class FreshnessReadGuardTest {
     @Test
     void settle_WhenWaitTimesOut_SkipsTheSource() {
         views.put(PLANNER, new MarkerView.At(APPLIED_FIVE));
-        waitApplies = false;
+        waitApplies = FreshnessReadGuard.GtidProgress.NOT_YET_APPLIED;
 
         assertThat(guard.settle(List.of(PLANNER), seoul, Map.of(), Set.of()))
                 .isEqualTo(new FreshnessReadGuard.SettleOutcome.Skip(seoul));
         assertThat(waitSamples(FreshnessReadGuard.TIMEOUT)).isEqualTo(1);
         assertThat(waitSamples(FreshnessReadGuard.APPLIED)).isZero();
-        assertThat(selector.current()).contains(primary);
+        assertThat(selector.current()).isEqualTo(new Option.Some<>(primary));
     }
 
     @Test
     void settle_WhenTheWaitConnectionFails_SkipsTheSourceWithoutThrowing() throws SQLException {
         when(seoulPool.getConnection()).thenThrow(new SQLException("Communications link failure", "08S01"));
-        FreshnessReadGuard realWait = guardWaiting(ReplicaGtidWait::isApplied);
+        FreshnessReadGuard realWait = guardWaiting(ReplicaGtidWait.overJdbc());
         views.put(PLANNER, new MarkerView.At(APPLIED_FIVE));
 
-        assertThat(realWait.settle(List.of(PLANNER), seoul, Map.of(), Set.of()))
-                .isEqualTo(new FreshnessReadGuard.SettleOutcome.Skip(seoul));
+        try (LogCapture logs = LogCapture.onThisThread(FreshnessReadGuard.class)) {
+            assertThat(realWait.settle(List.of(PLANNER), seoul, Map.of(), Set.of()))
+                    .isEqualTo(new FreshnessReadGuard.SettleOutcome.Skip(seoul));
+            assertThat(logs.at(Level.WARN)).hasSize(1);
+        }
         assertThat(waitSamples(FreshnessReadGuard.TIMEOUT)).isEqualTo(1);
         assertThat(seoul.breaker().getMetrics().getNumberOfFailedCalls()).isZero();
-        assertThat(selector.current()).contains(primary);
+        assertThat(selector.current()).isEqualTo(new Option.Some<>(primary));
     }
 
     @Test
     void settle_WhenAnyViewIsUnknown_SkipsTheSource() {
         views.put(PLANNER, new MarkerView.At(APPLIED_FIVE));
         views.put(USER, new MarkerView.Unknown());
-        waitApplies = true;
+        waitApplies = FreshnessReadGuard.GtidProgress.APPLIED;
 
         assertThat(guard.settle(List.of(PLANNER, USER), seoul, Map.of(), Set.of()))
                 .isEqualTo(new FreshnessReadGuard.SettleOutcome.Skip(seoul));
         assertThat(waits).isEmpty();
-        assertThat(selector.current()).contains(primary);
+        assertThat(selector.current()).isEqualTo(new Option.Some<>(primary));
     }
 
     @Test
@@ -238,12 +244,12 @@ class FreshnessReadGuardTest {
     @Test
     void read_WhenMarkersWereAppliedBeforeTheLoadBegan_ReturnsTheFirstLoad() throws Throwable {
         views.put(PLANNER, new MarkerView.At(APPLIED_FIVE));
-        waitApplies = true;
+        waitApplies = FreshnessReadGuard.GtidProgress.APPLIED;
         guard.read(() -> scopedLoad(new ArrayList<>(), Set.of(PLANNER)));
         List<String> loads = new ArrayList<>();
         markerReads.clear();
         waits.clear();
-        waitApplies = false;
+        waitApplies = FreshnessReadGuard.GtidProgress.NOT_YET_APPLIED;
 
         ScopedRead<?> served = guard.read(() -> scopedLoad(loads, Set.of(PLANNER)));
 
@@ -257,7 +263,7 @@ class FreshnessReadGuardTest {
     void read_WhenTheMarkerIsAppliedDuringTheWait_LoadsAgainAndServesTheSecondLoad() throws Throwable {
         AtomicInteger loads = new AtomicInteger();
         views.put(PLANNER, new MarkerView.At(APPLIED_FIVE));
-        waitApplies = true;
+        waitApplies = FreshnessReadGuard.GtidProgress.APPLIED;
 
         ScopedRead<?> served = guard.read(() -> {
             loadOnCurrentSource(new ArrayList<>());
@@ -267,14 +273,14 @@ class FreshnessReadGuardTest {
         assertThat(served.value()).isEqualTo(2);
         assertThat(waits).containsExactly(SEOUL + "|" + APPLIED_FIVE + "|" + WAIT_BOUND);
         assertThat(markerReads).containsExactly(List.of(PLANNER), List.of(PLANNER));
-        assertThat(selector.current()).contains(seoul);
+        assertThat(selector.current()).isEqualTo(new Option.Some<>(seoul));
     }
 
     @Test
     void read_WhenAnotherWaitRecordsTheSetDuringTheLoad_LoadsAgainAndServesTheSecondLoad() throws Throwable {
         AtomicInteger loads = new AtomicInteger();
         views.put(PLANNER, new MarkerView.At(APPLIED_FIVE));
-        waitApplies = true;
+        waitApplies = FreshnessReadGuard.GtidProgress.APPLIED;
 
         ScopedRead<?> served = guard.read(() -> {
             loadOnCurrentSource(new ArrayList<>());
@@ -293,7 +299,7 @@ class FreshnessReadGuardTest {
     void read_WhenANewerMarkerIsUnappliedAfterAReload_SkipsTheSourceWithoutASecondWait() throws Throwable {
         List<String> loads = new ArrayList<>();
         views.put(PLANNER, new MarkerView.At(APPLIED_FIVE));
-        waitApplies = true;
+        waitApplies = FreshnessReadGuard.GtidProgress.APPLIED;
 
         ScopedRead<?> served = guard.read(() -> {
             ScopedRead<String> read = scopedLoad(loads, Set.of(PLANNER));
@@ -306,25 +312,25 @@ class FreshnessReadGuardTest {
         assertThat(served.value()).isEqualTo(ReadSourceProperties.PRIMARY);
         assertThat(loads).containsExactly(SEOUL, SEOUL, ReadSourceProperties.PRIMARY);
         assertThat(waits).containsExactly(SEOUL + "|" + APPLIED_FIVE + "|" + WAIT_BOUND);
-        assertThat(selector.current()).contains(primary);
+        assertThat(selector.current()).isEqualTo(new Option.Some<>(primary));
     }
 
     @Test
     void settle_WhenTheSourceMayNotReloadAgain_SkipsWithoutWaiting() {
         views.put(PLANNER, new MarkerView.At(APPLIED_FIVE));
-        waitApplies = true;
+        waitApplies = FreshnessReadGuard.GtidProgress.APPLIED;
 
         assertThat(guard.settle(List.of(PLANNER), seoul, Map.of(), Set.of(seoul.name())))
                 .isEqualTo(new FreshnessReadGuard.SettleOutcome.Skip(seoul));
         assertThat(waits).isEmpty();
-        assertThat(selector.current()).contains(primary);
+        assertThat(selector.current()).isEqualTo(new Option.Some<>(primary));
     }
 
     @Test
     void read_WhenAMissMarkerIsAppliedDuringTheWait_LoadsAgainAndServesTheSecondLoad() throws Throwable {
         List<String> loads = new ArrayList<>();
         views.put(PLANNER, new MarkerView.At(APPLIED_FIVE));
-        waitApplies = true;
+        waitApplies = FreshnessReadGuard.GtidProgress.APPLIED;
 
         ScopedRead<?> served = guard.read(() -> {
             ScopedRead<String> read = scopedLoad(loads, Set.of(PLANNER));
@@ -343,7 +349,7 @@ class FreshnessReadGuardTest {
     void read_WhenTheSourceIsSkipped_LoadsAgainOnTheNextSource() throws Throwable {
         List<String> loads = new ArrayList<>();
         views.put(PLANNER, new MarkerView.At(APPLIED_FIVE));
-        waitApplies = false;
+        waitApplies = FreshnessReadGuard.GtidProgress.NOT_YET_APPLIED;
 
         ScopedRead<?> served = guard.read(() -> scopedLoad(loads, Set.of(PLANNER)));
 
@@ -365,14 +371,14 @@ class FreshnessReadGuardTest {
         assertThat(loads).containsExactly(SEOUL);
         assertThat(markerReads).containsExactly(List.of(PLANNER));
         assertThat(waits).isEmpty();
-        assertThat(selector.current()).contains(seoul);
+        assertThat(selector.current()).isEqualTo(new Option.Some<>(seoul));
     }
 
     @Test
     void read_WhenAMissHasAnUnappliedMarker_LoadsAgain() throws Throwable {
         List<String> loads = new ArrayList<>();
         views.put(PLANNER, new MarkerView.At(APPLIED_FIVE));
-        waitApplies = false;
+        waitApplies = FreshnessReadGuard.GtidProgress.NOT_YET_APPLIED;
 
         ScopedRead<?> served = guard.read(() -> {
             ScopedRead<String> read = scopedLoad(loads, Set.of(PLANNER));
@@ -404,13 +410,13 @@ class FreshnessReadGuardTest {
     void read_WhenTheLoadIssuedNoStatement_DecidesAgainstTheCurrentSource() throws Throwable {
         AtomicInteger loads = new AtomicInteger();
         views.put(PLANNER, new MarkerView.At(APPLIED_FIVE));
-        waitApplies = false;
+        waitApplies = FreshnessReadGuard.GtidProgress.NOT_YET_APPLIED;
 
         ScopedRead<?> served = guard.read(() -> new ScopedRead<>(loads.incrementAndGet(), Set.of(PLANNER)));
 
         assertThat(served.value()).isEqualTo(2);
         assertThat(waits).containsExactly(SEOUL + "|" + APPLIED_FIVE + "|" + WAIT_BOUND);
-        assertThat(selector.current()).contains(primary);
+        assertThat(selector.current()).isEqualTo(new Option.Some<>(primary));
     }
 
     @Test

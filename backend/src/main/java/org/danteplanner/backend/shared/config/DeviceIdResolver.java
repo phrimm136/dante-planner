@@ -27,7 +27,7 @@ public class DeviceIdResolver {
             return memoised;
         }
 
-        UUID deviceId = Option.from(cookieUtils.getCookieValue(request, CookieConstants.DEVICE_ID))
+        UUID deviceId = cookieUtils.getCookieValue(request, CookieConstants.DEVICE_ID)
                 .flatMap(DeviceIdResolver::parseUuid)
                 .fold(Function.identity(), () -> {
                     UUID minted = UUID.randomUUID();

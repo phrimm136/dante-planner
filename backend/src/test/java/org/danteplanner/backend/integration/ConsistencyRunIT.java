@@ -273,7 +273,7 @@ class ConsistencyRunIT extends ReplicaRoutingHarnessSupport {
         FreshnessDeclarations.begin();
         try {
             lifecycleService.reactivateAccount(author.getId());
-            String gtid = writeCapture.takeCapture().orElseThrow().gtidSet();
+            String gtid = ((GtidWriteCapture.CaptureOutcome.Taken) writeCapture.takeCapture()).capture().gtidSet();
             markerStore.raise(FreshnessDeclarations.declared(), gtid);
         } finally {
             writeCapture.clear();

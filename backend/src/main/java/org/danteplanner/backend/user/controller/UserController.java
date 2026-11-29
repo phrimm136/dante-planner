@@ -130,9 +130,9 @@ public class UserController {
     private List<SessionToken> sessionTokens(HttpServletRequest request) {
         List<SessionToken> tokens = new ArrayList<>();
         cookieUtils.getCookieValue(request, CookieConstants.ACCESS_TOKEN)
-                .ifPresent(token -> tokens.add(new SessionToken.Access(token)));
+                .ifSome(token -> tokens.add(new SessionToken.Access(token)));
         cookieUtils.getCookieValue(request, CookieConstants.REFRESH_TOKEN)
-                .ifPresent(token -> tokens.add(new SessionToken.Refresh(token)));
+                .ifSome(token -> tokens.add(new SessionToken.Refresh(token)));
         return List.copyOf(tokens);
     }
 }

@@ -87,7 +87,7 @@ public class PlannerValidationException extends DomainException {
                 USER_FACING_ERROR_CODES.contains(errorCode) ? message : GENERIC_DETAIL);
         this.originalCode = errorCode;
         this.originalMessage = message;
-        this.subErrors = sub;
+        this.subErrors = List.copyOf(sub);
     }
 
     @Override

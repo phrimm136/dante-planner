@@ -23,6 +23,7 @@ org.danteplanner.backend.auth.token.TokenBlacklistService.revokeLogoutSession(ja
 org.danteplanner.backend.comment.effect.CommentReceivedEffect.announce(org.danteplanner.backend.comment.repository.CommentRow, org.danteplanner.backend.shared.outbox.service.EffectPushQueue) # 1
 org.danteplanner.backend.comment.effect.CommentReceivedEffect.applyEffect(org.danteplanner.backend.shared.outbox.entity.DomainEvent, org.danteplanner.backend.shared.outbox.service.EffectPushQueue) # 2
 org.danteplanner.backend.comment.effect.CommentReceivedEffect.notifyOwner(org.danteplanner.backend.comment.repository.CommentRow, org.danteplanner.backend.planner.api.PlannerNotificationTarget, org.danteplanner.backend.shared.outbox.service.EffectPushQueue) # 1
+org.danteplanner.backend.comment.effect.CommentReceivedEffect.pushIfDelivered(org.danteplanner.backend.notification.api.NotificationOutcome, org.danteplanner.backend.shared.outbox.service.EffectPushQueue) # 1
 org.danteplanner.backend.comment.effect.CommentReceivedEffect.pushToThread(org.danteplanner.backend.comment.repository.CommentRow, org.danteplanner.backend.shared.outbox.service.EffectPushQueue) # 1
 org.danteplanner.backend.comment.effect.ReplyReceivedEffect.announce(org.danteplanner.backend.comment.repository.CommentRow, org.danteplanner.backend.shared.outbox.service.EffectPushQueue) # 1
 org.danteplanner.backend.comment.effect.ReplyReceivedEffect.announceOn(org.danteplanner.backend.planner.api.PlannerNotificationTarget, org.danteplanner.backend.comment.repository.CommentRow, org.danteplanner.backend.shared.outbox.service.EffectPushQueue) # 1
@@ -138,12 +139,13 @@ org.danteplanner.backend.shared.freshness.FreshnessDeclarations.declaration() # 
 org.danteplanner.backend.shared.freshness.FreshnessDeclarations.declare([Lorg.danteplanner.backend.shared.freshness.FreshnessScope;) # 1
 org.danteplanner.backend.shared.freshness.FreshnessDeclarations.declareNone(java.lang.String) # 1
 org.danteplanner.backend.shared.freshness.FreshnessReadAspect.read(org.aspectj.lang.ProceedingJoinPoint, org.springframework.transaction.annotation.Transactional) # 3
-org.danteplanner.backend.shared.freshness.FreshnessReadGuard.await(org.danteplanner.backend.shared.config.ReadSourceSelector$Source, java.lang.String) # 2
+org.danteplanner.backend.shared.freshness.FreshnessReadGuard.await(org.danteplanner.backend.shared.config.ReadSourceSelector$Source, java.lang.String) # 1
 org.danteplanner.backend.shared.freshness.FreshnessReadGuard.read(org.danteplanner.backend.shared.freshness.FreshnessReadGuard$Attempt) # 1
-org.danteplanner.backend.shared.freshness.FreshnessReadGuard.settle(java.util.Collection, org.danteplanner.backend.shared.config.ReadSourceSelector$Source, java.util.Map, java.util.Set) # 3
+org.danteplanner.backend.shared.freshness.FreshnessReadGuard.settle(java.util.Collection, org.danteplanner.backend.shared.config.ReadSourceSelector$Source, java.util.Map, java.util.Set) # 2
 org.danteplanner.backend.shared.freshness.FreshnessReadGuard.settleOnce(java.util.Collection, java.util.Map, java.util.Set) # 2
 org.danteplanner.backend.shared.freshness.FreshnessReadGuard.viewsFor(java.util.Collection, org.danteplanner.backend.shared.config.ReadSourceSelector$Source) # 1
 org.danteplanner.backend.shared.freshness.MarkerStamp.judgeUndeclared(org.danteplanner.backend.shared.gtid.GtidWriteCapture$Capture) # 2
+org.danteplanner.backend.shared.freshness.MarkerStamp.stamp() # 1
 org.danteplanner.backend.shared.freshness.MarkerStamp.stamp(org.danteplanner.backend.shared.gtid.GtidWriteCapture$Capture) # 2
 org.danteplanner.backend.shared.freshness.MarkerStore.raise(java.util.Collection, java.lang.String) # 1
 org.danteplanner.backend.shared.freshness.MarkerStore.read(java.util.Collection) # 2
@@ -156,15 +158,15 @@ org.danteplanner.backend.shared.freshness.RaiseBatcher.linked(long) # 2
 org.danteplanner.backend.shared.freshness.RaiseBatcher.pipeline(io.lettuce.core.api.async.RedisAsyncCommands, java.lang.String, java.util.List, long) # 3
 org.danteplanner.backend.shared.freshness.RaiseBatcher.raise([Ljava.lang.String;, [Ljava.lang.String;) # 1
 org.danteplanner.backend.shared.freshness.RaiseBatcher.relink(long) # 1
-org.danteplanner.backend.shared.freshness.RaiseBatcher.send(java.util.List) # 1
-org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.captureCommittedGtid(java.sql.Connection) # 4
+org.danteplanner.backend.shared.freshness.RaiseBatcher.replicate(java.util.List, long) # 1
+org.danteplanner.backend.shared.freshness.ReplicaGtidWait.progress(org.springframework.jdbc.core.JdbcTemplate, java.lang.String, java.time.Duration) # 1
+org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.captureCommittedGtid(java.sql.Connection) # 3
 org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.invoke(java.sql.Connection, java.lang.reflect.Method, [Ljava.lang.Object;) # 3
 org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.isWrapperFor(java.lang.Class) # 1
+org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.probeTrackerOnceThenRecordGlobalUnlessTracked(java.sql.Connection) # 2
 org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.readGlobalGtidExecuted(java.sql.Connection) # 1
 org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.readOwnGtid(java.sql.Connection) # 2
-org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.trackerActive(java.sql.Connection) # 2
 org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.unwrap(java.lang.Class) # 1
-org.danteplanner.backend.shared.gtid.GtidWriteCapture.pollCapturedGtid() # 2
 org.danteplanner.backend.shared.gtid.GtidWriteCapture.recordCommit(java.lang.String, org.danteplanner.backend.shared.gtid.GtidOrigin) # 3
 org.danteplanner.backend.shared.gtid.GtidWriteCapture.takeCapture() # 1
 org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher.alarmIfSpent(long, int, java.lang.RuntimeException) # 1
@@ -186,12 +188,12 @@ org.danteplanner.backend.shared.redis.HeldConnection.close() # 2
 org.danteplanner.backend.shared.redis.HeldConnection.discard() # 2
 org.danteplanner.backend.shared.redis.HeldConnection.discardUnlessConnecting() # 3
 org.danteplanner.backend.shared.redis.HeldConnection.isUsable(java.util.concurrent.CompletableFuture) # 2
-org.danteplanner.backend.shared.redis.HeldConnection.ping() # 4
+org.danteplanner.backend.shared.redis.HeldConnection.ping() # 3
 org.danteplanner.backend.shared.redis.HeldConnection.pingFailedOn(java.util.concurrent.CompletableFuture) # 3
 org.danteplanner.backend.shared.redis.HeldConnection.pingOn(java.util.concurrent.CompletableFuture) # 1
 org.danteplanner.backend.shared.redis.RedisRoleProbe$RoleProbe.apply(org.danteplanner.backend.shared.redis.ProbeStreak$Transition) # 2
 org.danteplanner.backend.shared.redis.RedisRoleProbe.connectionOf(java.util.Map, org.danteplanner.backend.shared.redis.RedisRole) # 1
-org.danteplanner.backend.shared.redis.RedisRoleProbe.probeEveryRole(org.danteplanner.backend.shared.redis.ProbePhase) # 3
+org.danteplanner.backend.shared.redis.RedisRoleProbe.probeEveryRole(org.danteplanner.backend.shared.redis.ProbePhase) # 4
 org.danteplanner.backend.shared.redis.RedisRoleProbe.probeUri(org.danteplanner.backend.shared.config.RedisConnectionConfig$Endpoints$Endpoint, org.danteplanner.backend.shared.redis.RedisRoleProbe$Timeouts) # 1
 org.danteplanner.backend.shared.redis.RoleGated.call(java.util.function.Function, java.util.function.Supplier) # 1
 org.danteplanner.backend.shared.restriction.RestrictionTransactionHook.afterBegin(org.springframework.transaction.TransactionExecution, java.lang.Throwable) # 1

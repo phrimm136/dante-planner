@@ -4,7 +4,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -100,15 +99,15 @@ class MarkerDispatchStampTest {
     @Test
     void around_WhenSkipsAreRecordedBeforeAndInside_SeesNoEarlierSkipAndLeavesNoInnerSkip() {
         ReadSourceSelector.skip(seoul);
-        List<Optional<String>> currentInside = new ArrayList<>();
+        List<Option<String>> currentInside = new ArrayList<>();
 
         stamp.around(() -> {
             currentInside.add(selector.current().map(ReadSourceSelector.Source::name));
             ReadSourceSelector.skip(seoul);
         });
 
-        assertThat(currentInside).containsExactly(Optional.of(SEOUL));
-        assertThat(selector.current()).map(ReadSourceSelector.Source::name).contains(SEOUL);
+        assertThat(currentInside).containsExactly(new Option.Some<>(SEOUL));
+        assertThat(selector.current().map(ReadSourceSelector.Source::name)).isEqualTo(new Option.Some<>(SEOUL));
     }
 
     @Test

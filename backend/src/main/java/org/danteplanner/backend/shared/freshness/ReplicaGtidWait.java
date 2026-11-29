@@ -3,14 +3,10 @@ package org.danteplanner.backend.shared.freshness;
 import java.time.Duration;
 import java.util.Objects;
 
-import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import lombok.extern.slf4j.Slf4j;
+import org.danteplanner.backend.shared.freshness.FreshnessReadGuard.GtidProgress;
 
-import org.danteplanner.backend.shared.config.ReadSourceSelector;
-
-@Slf4j
 public final class ReplicaGtidWait {
 
     private static final String WAIT_GTID_SQL = "SELECT WAIT_FOR_EXECUTED_GTID_SET(?, ?)";
@@ -20,13 +16,14 @@ public final class ReplicaGtidWait {
     private ReplicaGtidWait() {
     }
 
-    public static boolean isApplied(ReadSourceSelector.Source source, String gtidSet, Duration bound) {
-        try {
-            return Objects.equals(new JdbcTemplate(source.dataSource())
-                    .queryForObject(WAIT_GTID_SQL, Integer.class, gtidSet, bound.toNanos() / NANOS_PER_SECOND), APPLIED);
-        } catch (DataAccessException e) {
-            log.warn("GTID wait failed on {} for gtid={}, counting it as not applied", source.name(), gtidSet, e);
-            return false;
-        }
+    public static FreshnessReadGuard.GtidWait overJdbc() {
+        return (source, gtidSet, bound) -> progress(new JdbcTemplate(source.dataSource()), gtidSet, bound);
+    }
+
+    public static GtidProgress progress(JdbcTemplate replica, String gtidSet, Duration bound) {
+        return Objects.equals(replica.queryForObject(WAIT_GTID_SQL, Integer.class, gtidSet,
+                bound.toNanos() / NANOS_PER_SECOND), APPLIED)
+                ? GtidProgress.APPLIED
+                : GtidProgress.NOT_YET_APPLIED;
     }
 }

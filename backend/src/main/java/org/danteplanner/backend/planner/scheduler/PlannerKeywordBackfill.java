@@ -6,6 +6,7 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.danteplanner.backend.planner.service.PlannerKeywordBackfillService.BackfillCursor;
 import org.danteplanner.backend.planner.service.PlannerKeywordBackfillService;
 import org.danteplanner.backend.planner.service.PlannerKeywordBackfillService.BackfillPage;
+import org.danteplanner.backend.shared.MutableState;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -26,6 +27,7 @@ public class PlannerKeywordBackfill {
         CLOSING
     }
 
+    @MutableState
     private volatile Context context = Context.OPEN;
 
     @Scheduled(initialDelayString = "${planner.keyword-backfill.initial-delay-ms:60000}")

@@ -3,6 +3,7 @@ package org.danteplanner.backend.planner.gamedata;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.planner.gamedata.PlannerIdMigrations.Kind;
+import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.failure.Option;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -160,6 +161,7 @@ public class GameDataRegistry {
         this.dataPath = dataPath;
     }
 
+    @MutableState
     private volatile Held held = new Held.Unloaded();
 
     @PostConstruct

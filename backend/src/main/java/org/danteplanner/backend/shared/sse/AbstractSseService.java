@@ -1,6 +1,7 @@
 package org.danteplanner.backend.shared.sse;
 
 import lombok.extern.slf4j.Slf4j;
+import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.security.Viewer;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.event.ContextClosedEvent;
@@ -19,10 +20,12 @@ public abstract class AbstractSseService<K> implements ApplicationListener<Conte
 
     protected static final long CLEANUP_INTERVAL_MS = 60_000L;
 
+    @MutableState
     protected final ConcurrentHashMap<K, CopyOnWriteArrayList<EmitterEntry>> emitters = new ConcurrentHashMap<>();
 
     private final TaskExecutor heartbeatWorker;
 
+    @MutableState
     private volatile Phase phase = Phase.SERVING;
 
     protected AbstractSseService(TaskExecutor heartbeatWorker) {

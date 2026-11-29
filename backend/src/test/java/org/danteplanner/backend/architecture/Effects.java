@@ -7,34 +7,23 @@ import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaField;
 import com.tngtech.archunit.core.domain.JavaFieldAccess;
 import com.tngtech.archunit.core.domain.JavaModifier;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.ClassReader;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.ClassVisitor;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.MethodVisitor;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.Opcodes;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
-import java.lang.reflect.Field;
+import org.danteplanner.backend.shared.MutableState;
+
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.time.Clock;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeSet;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 final class Effects {
@@ -80,18 +69,9 @@ final class Effects {
             "java.lang.ThreadLocal.set", "java.lang.ThreadLocal.remove", "java.lang.ThreadLocal.get",
             "java.lang.Thread.sleep", "java.lang.System.nanoTime", "java.lang.System.currentTimeMillis");
 
-    private static final List<Class<?>> COLLECTIONS = List.of(Map.class, Collection.class, Iterator.class);
-
-    private static final Pattern MUTATOR =
-            Pattern.compile("(put|add|remove|compute|replace|poll|push|pop|offer).*|clear|merge|retainAll|set|sort");
-
-    private static final Pattern IMMUTABLE_COLLECTION =
-            Pattern.compile("java\\.util\\.(ImmutableCollections\\$|Collections\\$(Unmodifiable|Empty|Singleton)).*");
-
-    private static final Set<String> UNREADABLE = ConcurrentHashMap.newKeySet();
-
-    private static final Set<Integer> ARRAY_STORES = Set.of(Opcodes.IASTORE, Opcodes.LASTORE, Opcodes.FASTORE,
-            Opcodes.DASTORE, Opcodes.AASTORE, Opcodes.BASTORE, Opcodes.CASTORE, Opcodes.SASTORE);
+    private static final List<String> STATELESS_BY_CONTRACT = List.of(
+            "jakarta.persistence.Entity", "jakarta.persistence.Embeddable", "jakarta.persistence.MappedSuperclass",
+            "org.springframework.boot.context.properties.ConfigurationProperties", "lombok.Generated");
 
     private static final String CONCURRENT_PACKAGE = "java.util.concurrent";
 
@@ -126,7 +106,7 @@ final class Effects {
         while (!pending.isEmpty()) {
             JavaCodeUnit unit = pending.pop();
             List<String> chain = chainTo.get(name(unit));
-            collectFieldEffects(unit, within, chain, effects);
+            collectFieldEffects(unit, within, chain, effects, permitted);
 
             for (JavaAccess<?> call : callsFrom(unit)) {
                 if (permitted.test(call)) {
@@ -179,10 +159,10 @@ final class Effects {
     }
 
     private static void collectFieldEffects(JavaCodeUnit unit, String within, List<String> chain,
-            Map<String, List<String>> effects) {
+            Map<String, List<String>> effects, Predicate<JavaAccess<?>> permitted) {
         for (JavaFieldAccess access : unit.getFieldAccesses()) {
             JavaClass fieldOwner = access.getTargetOwner();
-            if (!fieldOwner.getFullName().startsWith(within)) {
+            if (!fieldOwner.getFullName().startsWith(within) || permitted.test(access)) {
                 continue;
             }
             Optional<JavaField> field = access.getTarget().resolveMember();
@@ -196,8 +176,8 @@ final class Effects {
                 effects.putIfAbsent("field-write " + member, chain);
             } else if (isStatic && !isSettled) {
                 effects.putIfAbsent("static-field " + member, chain);
-            } else if (!isStatic && !isSettled && isSingleton(fieldOwner)) {
-                effects.putIfAbsent("bean-field " + member, chain);
+            } else if (!isStatic && !isSettled && isDeclaringState(fieldOwner)) {
+                effects.putIfAbsent((isSingleton(fieldOwner) ? "bean-field " : "instance-field ") + member, chain);
             }
         }
     }
@@ -265,78 +245,7 @@ final class Effects {
     }
 
     private static boolean isSettled(JavaField field) {
-        JavaClass type = field.getRawType();
-        return field.getModifiers().contains(JavaModifier.FINAL)
-                && !type.isAssignableTo(ThreadLocal.class)
-                && !type.getPackageName().startsWith(CONCURRENT_PACKAGE)
-                && !((type.isArray() || isCollection(type)) && isMutatedAfterConstruction(field)
-                        && !holdsAnImmutableCollection(field));
-    }
-
-    static Set<String> unreadableFields(String within) {
-        return UNREADABLE.stream().filter(field -> field.startsWith(within)).collect(Collectors.toCollection(TreeSet::new));
-    }
-
-    private static boolean holdsAnImmutableCollection(JavaField field) {
-        if (!field.getModifiers().contains(JavaModifier.STATIC) || field.getRawType().isArray()) {
-            return false;
-        }
-        try {
-            Field reflected = field.reflect();
-            reflected.setAccessible(true);
-            Object value = reflected.get(null);
-            return value != null && IMMUTABLE_COLLECTION.matcher(value.getClass().getName()).matches();
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            UNREADABLE.add(field.getFullName());
-            return false;
-        }
-    }
-
-    private static boolean isCollection(JavaClass type) {
-        return COLLECTIONS.stream().anyMatch(type::isAssignableTo);
-    }
-
-    private static boolean isMutatedAfterConstruction(JavaField field) {
-        return field.getAccessesToSelf().stream()
-                .filter(access -> access.getAccessType() == JavaFieldAccess.AccessType.GET)
-                .map(JavaFieldAccess::getOrigin)
-                .filter(reader -> !isInitializer(reader, field.getOwner()))
-                .anyMatch(reader -> field.getRawType().isArray() ? storesIntoAnArray(reader) : mutatesACollection(reader));
-    }
-
-    private static boolean isInitializer(JavaCodeUnit unit, JavaClass declaring) {
-        return unit.getOwner().equals(declaring)
-                && (unit.getName().equals(CONSTRUCTOR) || unit.getName().equals("<clinit>"));
-    }
-
-    private static boolean mutatesACollection(JavaCodeUnit unit) {
-        return callsFrom(unit).stream().anyMatch(call -> isCollection(call.getTargetOwner())
-                && MUTATOR.matcher(call.getName()).matches());
-    }
-
-    private static boolean storesIntoAnArray(JavaCodeUnit unit) {
-        boolean[] stores = {false};
-        String resource = "/" + unit.getOwner().getName().replace('.', '/') + ".class";
-        try (InputStream bytes = Effects.class.getResourceAsStream(resource)) {
-            new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
-                @Override
-                public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
-                        String[] exceptions) {
-                    if (!name.equals(unit.getName()) || !descriptor.equals(unit.getDescriptor())) {
-                        return null;
-                    }
-                    return new MethodVisitor(Opcodes.ASM9) {
-                        @Override
-                        public void visitInsn(int opcode) {
-                            stores[0] |= ARRAY_STORES.contains(opcode);
-                        }
-                    };
-                }
-            }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        return stores[0];
+        return field.getModifiers().contains(JavaModifier.FINAL) && !field.isAnnotatedWith(MutableState.class);
     }
 
     private static boolean isLocalFunction(JavaAccess<?> call) {
@@ -356,7 +265,15 @@ final class Effects {
         return current;
     }
 
-    private static boolean isSingleton(JavaClass owner) {
+    static boolean isDeclaringState(JavaClass owner) {
+        return !owner.isRecord() && STATELESS_BY_CONTRACT.stream().noneMatch(owner::isAnnotatedWith);
+    }
+
+    static boolean isSingleton(JavaClass owner) {
+        return isBean(owner) || owner.getAllSubclasses().stream().anyMatch(Effects::isBean);
+    }
+
+    private static boolean isBean(JavaClass owner) {
         return owner.isMetaAnnotatedWith("org.springframework.stereotype.Component")
                 || owner.getMethodsWithReturnTypeOfSelf().stream()
                         .anyMatch(factory -> factory.isAnnotatedWith("org.springframework.context.annotation.Bean"));

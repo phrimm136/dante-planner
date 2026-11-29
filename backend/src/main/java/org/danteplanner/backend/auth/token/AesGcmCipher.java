@@ -4,8 +4,8 @@ import org.springframework.stereotype.Component;
 
 import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
+import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Arrays;
@@ -25,7 +25,7 @@ public class AesGcmCipher {
 
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public byte[] encrypt(byte[] key, byte[] plaintext) throws GeneralSecurityException {
+    public byte[] encrypt(SecretKey key, byte[] plaintext) throws GeneralSecurityException {
         byte[] iv = new byte[IV_LENGTH];
         secureRandom.nextBytes(iv);
 
@@ -38,7 +38,7 @@ public class AesGcmCipher {
         return result;
     }
 
-    public byte[] decrypt(byte[] key, byte[] payload) throws GeneralSecurityException {
+    public byte[] decrypt(SecretKey key, byte[] payload) throws GeneralSecurityException {
         if (payload.length <= IV_LENGTH) {
             throw new AEADBadTagException("Ciphertext too short to contain IV and tag");
         }
@@ -49,9 +49,9 @@ public class AesGcmCipher {
         return cipher.doFinal(ciphertext);
     }
 
-    private Cipher createCipher(int mode, byte[] key, byte[] iv) throws GeneralSecurityException {
+    private Cipher createCipher(int mode, SecretKey key, byte[] iv) throws GeneralSecurityException {
         Cipher cipher = Cipher.getInstance(AES_ALGORITHM);
-        cipher.init(mode, new SecretKeySpec(key, "AES"), new GCMParameterSpec(GCM_TAG_LENGTH, iv));
+        cipher.init(mode, key, new GCMParameterSpec(GCM_TAG_LENGTH, iv));
         return cipher;
     }
 }

@@ -1,12 +1,12 @@
 package org.danteplanner.backend.shared.util;
 
-import java.util.Optional;
-
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+
+import org.danteplanner.backend.shared.failure.Option;
 
 /**
  * SameSite=Lax allows cookies on top-level navigation (clicking links) but blocks them for
@@ -64,15 +64,15 @@ public class CookieUtils {
         clearCookie(response, CookieConstants.REFRESH_TOKEN);
     }
 
-    public Optional<String> getCookieValue(HttpServletRequest request, String name) {
+    public Option<String> getCookieValue(HttpServletRequest request, String name) {
         Cookie[] cookies = request.getCookies();
         if (cookies != null) {
             for (Cookie cookie : cookies) {
                 if (name.equals(cookie.getName())) {
-                    return Optional.ofNullable(cookie.getValue());
+                    return Option.fromNullable(cookie.getValue());
                 }
             }
         }
-        return Optional.empty();
+        return new Option.None<>();
     }
 }

@@ -256,7 +256,7 @@ class ReadSourceSelectorTest {
     void current_WhenTheFirstBreakerIsOpen_IsTheNextClosedSource() {
         firstBreaker.transitionToOpenState();
 
-        assertThat(selector.current()).map(ReadSourceSelector.Source::name).contains(SECOND);
+        assertThat(selector.current().map(ReadSourceSelector.Source::name)).isEqualTo(new Option.Some<>(SECOND));
     }
 
     @Test
@@ -269,7 +269,7 @@ class ReadSourceSelectorTest {
         assertThat(thrown).isInstanceOf(SQLTransientConnectionException.class)
                 .hasCauseInstanceOf(ReadTemporarilyUnavailableException.class);
         assertThat(((SQLException) thrown).getSQLState()).isEqualTo(UNABLE_TO_CONNECT);
-        assertThat(selector.current()).isEmpty();
+        assertThat(selector.current()).isEqualTo(new Option.None<>());
         verify(firstPool, never()).getConnection();
         verify(secondPool, never()).getConnection();
     }
@@ -279,13 +279,13 @@ class ReadSourceSelectorTest {
         when(secondPool.getConnection()).thenReturn(secondConnection);
         ReadSourceSelector.skip(selector.sources().get(0));
 
-        assertThat(selector.current()).map(ReadSourceSelector.Source::name).contains(SECOND);
+        assertThat(selector.current().map(ReadSourceSelector.Source::name)).isEqualTo(new Option.Some<>(SECOND));
         assertThat(selector.getConnection()).isSameAs(secondConnection);
         verify(firstPool, never()).getConnection();
 
         ReadSourceSelector.clearSkips();
 
-        assertThat(selector.current()).map(ReadSourceSelector.Source::name).contains(FIRST);
+        assertThat(selector.current().map(ReadSourceSelector.Source::name)).isEqualTo(new Option.Some<>(FIRST));
     }
 
     private static final class SteppedClock extends Clock {

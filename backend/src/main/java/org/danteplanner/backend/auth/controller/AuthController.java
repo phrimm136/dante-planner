@@ -101,7 +101,7 @@ public class AuthController {
 
         try {
             OAuthStateCheck stateCheck = cookieUtils.getCookieValue(request, CookieConstants.OAUTH_TX)
-                    .map(oAuthStateService::open).orElseGet(OAuthStateCheck.Missing::new);
+                    .fold(oAuthStateService::open, OAuthStateCheck.Missing::new);
             return switch (Callback.of(code, state, error, stateCheck)) {
                 case Callback.ProviderRefused refused -> redirect(frontendProperties.getUrl() + LoginRedirect.ERROR);
                 case Callback.Unverified unverified -> rejectedCallback();
@@ -200,9 +200,9 @@ public class AuthController {
     private List<SessionToken> sessionTokens(HttpServletRequest request) {
         List<SessionToken> tokens = new ArrayList<>();
         cookieUtils.getCookieValue(request, CookieConstants.ACCESS_TOKEN)
-                .ifPresent(token -> tokens.add(new SessionToken.Access(token)));
+                .ifSome(token -> tokens.add(new SessionToken.Access(token)));
         cookieUtils.getCookieValue(request, CookieConstants.REFRESH_TOKEN)
-                .ifPresent(token -> tokens.add(new SessionToken.Refresh(token)));
+                .ifSome(token -> tokens.add(new SessionToken.Refresh(token)));
         return List.copyOf(tokens);
     }
 

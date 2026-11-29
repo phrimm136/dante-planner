@@ -13,7 +13,6 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
@@ -22,7 +21,9 @@ import javax.sql.DataSource;
 import org.springframework.jdbc.datasource.AbstractDataSource;
 
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.exception.ReadTemporarilyUnavailableException;
+import org.danteplanner.backend.shared.failure.Option;
 
 public class ReadSourceSelector extends AbstractDataSource {
 
@@ -43,12 +44,13 @@ public class ReadSourceSelector extends AbstractDataSource {
     public record Source(String name, Authority authority, DataSource dataSource, CircuitBreaker breaker) {
     }
 
+    @MutableState
     private static final ThreadLocal<Set<String>> SKIPPED = new ThreadLocal<>();
 
     private final List<Source> sources;
 
     public ReadSourceSelector(List<Source> sources) {
-        this.sources = withAnAuthority(List.copyOf(sources));
+        this.sources = List.copyOf(withAnAuthority(sources));
     }
 
     private static List<Source> withAnAuthority(List<Source> sources) {
@@ -62,8 +64,8 @@ public class ReadSourceSelector extends AbstractDataSource {
         return sources;
     }
 
-    public Optional<Source> current() {
-        return sources.stream().filter(ReadSourceSelector::isUsable).findFirst();
+    public Option<Source> current() {
+        return Option.from(sources.stream().filter(ReadSourceSelector::isUsable).findFirst());
     }
 
     public static void skip(Source source) {

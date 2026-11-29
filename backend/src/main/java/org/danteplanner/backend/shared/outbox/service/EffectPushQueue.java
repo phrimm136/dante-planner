@@ -1,6 +1,7 @@
 package org.danteplanner.backend.shared.outbox.service;
 
 import lombok.extern.slf4j.Slf4j;
+import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.sse.SsePublisher;
 
@@ -12,6 +13,7 @@ import java.util.UUID;
 public final class EffectPushQueue {
 
     private final SsePublisher ssePublisher;
+    @MutableState
     private final List<EffectPush> pushes = new ArrayList<>();
 
     public EffectPushQueue(SsePublisher ssePublisher) {

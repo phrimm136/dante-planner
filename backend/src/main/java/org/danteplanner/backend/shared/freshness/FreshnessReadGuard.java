@@ -11,18 +11,23 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.springframework.dao.DataAccessException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import lombok.extern.slf4j.Slf4j;
 
+import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.config.ChosenReadSource;
 import org.danteplanner.backend.shared.config.ReadSourceSelector;
 import org.danteplanner.backend.shared.exception.ReadTemporarilyUnavailableException;
 import org.danteplanner.backend.shared.failure.CommandOutcome;
+import org.danteplanner.backend.shared.failure.ReadResult;
 import org.danteplanner.backend.shared.freshness.MarkerStore.MarkerView;
 import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
 
+@Slf4j
 public class FreshnessReadGuard {
 
     public static final String READ_WAIT = "freshness.read.wait";
@@ -83,12 +88,15 @@ public class FreshnessReadGuard {
         }
     }
 
-    private enum Waited {
-        APPLIED,
-        TIMED_OUT;
+    @ReadResult
+    public enum GtidProgress {
+        APPLIED(FreshnessReadGuard.APPLIED),
+        NOT_YET_APPLIED(TIMEOUT);
 
-        static Waited of(boolean applied) {
-            return applied ? APPLIED : TIMED_OUT;
+        private final String tag;
+
+        GtidProgress(String tag) {
+            this.tag = tag;
         }
     }
 
@@ -104,7 +112,7 @@ public class FreshnessReadGuard {
 
     @FunctionalInterface
     public interface GtidWait {
-        boolean isApplied(ReadSourceSelector.Source source, String gtidSet, Duration bound);
+        GtidProgress progress(ReadSourceSelector.Source source, String gtidSet, Duration bound);
     }
 
     private final MarkerReads markers;
@@ -112,6 +120,7 @@ public class FreshnessReadGuard {
     private final Duration waitBound;
     private final MeterRegistry meterRegistry;
     private final ReadSourceSelector selector;
+    @MutableState
     private final Map<String, String> appliedBySource = new ConcurrentHashMap<>();
 
     public FreshnessReadGuard(MarkerReads markers, GtidWait gtidWait, FreshnessReadSettings settings,
@@ -174,10 +183,7 @@ public class FreshnessReadGuard {
         return switch (verdict(Required.of(viewsFor(scopes, source)), source, appliedAtStart, reloadedSources)) {
             case Verdict.Serve serve -> new SettleOutcome.Serve();
             case Verdict.NextSource next -> skip(source);
-            case Verdict.WaitFor wait -> switch (Waited.of(await(source, wait.gtids()))) {
-                case APPLIED -> new SettleOutcome.Reload();
-                case TIMED_OUT -> skip(source);
-            };
+            case Verdict.WaitFor wait -> await(source, wait.gtids());
         };
     }
 
@@ -207,19 +213,28 @@ public class FreshnessReadGuard {
         return union(applied, required).equals(applied);
     }
 
-    private boolean await(ReadSourceSelector.Source source, String required) {
+    private SettleOutcome await(ReadSourceSelector.Source source, String required) {
         long start = System.nanoTime();
-        boolean applied = gtidWait.isApplied(source, required, waitBound);
+        GtidProgress progress;
+        try {
+            progress = gtidWait.progress(source, required, waitBound);
+        } catch (DataAccessException e) {
+            log.warn("GTID wait failed on {} for gtid={}, counting it as not applied", source.name(), required, e);
+            progress = GtidProgress.NOT_YET_APPLIED;
+        }
         Timer.builder(READ_WAIT)
                 .tag(SOURCE_TAG, source.name())
-                .tag(OUTCOME_TAG, applied ? APPLIED : TIMEOUT)
+                .tag(OUTCOME_TAG, progress.tag)
                 .publishPercentileHistogram()
                 .register(meterRegistry)
                 .record(Duration.ofNanos(System.nanoTime() - start));
-        if (applied) {
-            appliedBySource.merge(source.name(), required, FreshnessReadGuard::union);
-        }
-        return applied;
+        return switch (progress) {
+            case APPLIED -> {
+                appliedBySource.merge(source.name(), required, FreshnessReadGuard::union);
+                yield new SettleOutcome.Reload();
+            }
+            case NOT_YET_APPLIED -> skip(source);
+        };
     }
 
     private static SettleOutcome skip(ReadSourceSelector.Source source) {

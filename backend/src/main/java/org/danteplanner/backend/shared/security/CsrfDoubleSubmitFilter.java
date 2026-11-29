@@ -93,8 +93,7 @@ public class CsrfDoubleSubmitFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
         TokenOutcome cookie = cookieUtils.getCookieValue(request, CookieConstants.CSRF)
-                .map(csrfTokenService::parse)
-                .orElseGet(TokenOutcome.Absent::new);
+                .fold(csrfTokenService::parse, TokenOutcome.Absent::new);
         switch (cookie) {
             case TokenOutcome.ServerIssued issued -> { }
             case TokenOutcome.Unrecognized unrecognized -> issueCookie(response);

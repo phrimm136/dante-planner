@@ -3,6 +3,8 @@ package org.danteplanner.backend.shared.freshness;
 import java.util.Arrays;
 import java.util.Set;
 
+import org.danteplanner.backend.shared.MutableState;
+
 public final class FreshnessDeclarations {
 
     private sealed interface Window {
@@ -14,6 +16,7 @@ public final class FreshnessDeclarations {
         }
     }
 
+    @MutableState
     private static final ThreadLocal<Window> DECLARED = ThreadLocal.withInitial(Window.Closed::new);
 
     private FreshnessDeclarations() {

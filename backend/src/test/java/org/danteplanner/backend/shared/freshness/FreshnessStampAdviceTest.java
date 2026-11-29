@@ -1,6 +1,5 @@
 package org.danteplanner.backend.shared.freshness;
 
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -12,6 +11,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 
 import org.danteplanner.backend.shared.failure.OnUndeclared;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.gtid.GtidOrigin;
 import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
 
@@ -24,25 +24,25 @@ class FreshnessStampAdviceTest {
 
     private static final class SingleTakeCapture extends GtidWriteCapture {
 
-        private Optional<Capture> pending = Optional.of(new Capture(GTID, GtidOrigin.TRACKER));
+        private Option<Capture> pending = new Option.Some<>(new Capture(GTID, GtidOrigin.TRACKER));
 
         private SingleTakeCapture() {
             super(new SimpleMeterRegistry());
         }
 
         @Override
-        public Optional<String> pollCapturedGtid() {
+        public Option<String> pollCapturedGtid() {
             return takeOnce().map(Capture::gtidSet);
         }
 
         @Override
-        public Optional<Capture> takeCapture() {
-            return takeOnce();
+        public CaptureOutcome takeCapture() {
+            return takeOnce().<CaptureOutcome>fold(CaptureOutcome.Taken::new, CaptureOutcome.NothingCaptured::new);
         }
 
-        private Optional<Capture> takeOnce() {
-            Optional<Capture> capture = pending;
-            pending = Optional.empty();
+        private Option<Capture> takeOnce() {
+            Option<Capture> capture = pending;
+            pending = new Option.None<>();
             return capture;
         }
     }

@@ -16,7 +16,7 @@ public class OAuthProviderRegistry {
 
     public OAuthProviderRegistry(List<OAuthProvider> providerList) {
         this.providers = providerList.stream()
-                .collect(Collectors.toMap(
+                .collect(Collectors.toUnmodifiableMap(
                         OAuthProvider::getProviderName,
                         Function.identity()
                 ));

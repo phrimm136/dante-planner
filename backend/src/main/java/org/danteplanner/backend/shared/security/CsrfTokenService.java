@@ -7,6 +7,7 @@ import org.danteplanner.backend.shared.failure.Parsed;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.Mac;
+import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -32,13 +33,13 @@ public class CsrfTokenService {
 
     static final long CLOCK_SKEW_MS = 60_000L;
 
-    private final byte[] signingKey;
+    private final SecretKey signingKey;
     private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
     private final Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
 
     public CsrfTokenService(JwtProperties jwtProperties, Clock clock) {
-        this.signingKey = expand(jwtProperties.getEncryptionKeyBytes());
+        this.signingKey = new SecretKeySpec(expand(jwtProperties.getEncryptionKey().getEncoded()), MAC_ALGORITHM);
         this.clock = clock;
     }
 
@@ -128,7 +129,7 @@ public class CsrfTokenService {
     private byte[] mac(String payload) {
         try {
             Mac hmac = Mac.getInstance(MAC_ALGORITHM);
-            hmac.init(new SecretKeySpec(signingKey, MAC_ALGORITHM));
+            hmac.init(signingKey);
             return hmac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException("HmacSHA256 unavailable", e);

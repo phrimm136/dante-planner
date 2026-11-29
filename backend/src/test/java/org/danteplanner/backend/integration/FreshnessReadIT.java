@@ -46,6 +46,7 @@ import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessReadGuard;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
 import org.danteplanner.backend.shared.freshness.MarkerStore;
+import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
 import org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher;
 import org.danteplanner.backend.shared.util.CookieConstants;
 import org.danteplanner.backend.shared.util.ViewerHashUtil;
@@ -876,7 +877,7 @@ class FreshnessReadIT extends ReplicaRoutingHarnessSupport {
         FreshnessDeclarations.begin();
         try {
             User created = userService.findOrCreateUser("google", "freshness-read-describe-" + UUID.randomUUID(), email);
-            String gtid = writeCapture.takeCapture().orElseThrow().gtidSet();
+            String gtid = ((GtidWriteCapture.CaptureOutcome.Taken) writeCapture.takeCapture()).capture().gtidSet();
             markerStore.raise(FreshnessDeclarations.declared(), gtid);
             return created;
         } finally {
@@ -890,7 +891,7 @@ class FreshnessReadIT extends ReplicaRoutingHarnessSupport {
         FreshnessDeclarations.begin();
         try {
             lifecycleService.reactivateAccount(userId);
-            String gtid = writeCapture.takeCapture().orElseThrow().gtidSet();
+            String gtid = ((GtidWriteCapture.CaptureOutcome.Taken) writeCapture.takeCapture()).capture().gtidSet();
             markerStore.raise(FreshnessDeclarations.declared(), gtid);
         } finally {
             writeCapture.clear();

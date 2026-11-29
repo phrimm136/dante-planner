@@ -6,6 +6,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 
+import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.redis.RedisRole;
 import org.danteplanner.backend.shared.redis.RoleConnector;
 
@@ -17,6 +18,7 @@ public final class SseSubscription implements RoleConnector, AutoCloseable {
     private final Runnable resubscribe;
     private final Executor attempts;
     private final ReentrantLock attemptLock = new ReentrantLock();
+    @MutableState
     private State state = new State.Idle();
 
     public SseSubscription(BooleanSupplier listening, Runnable resubscribe, Executor attempts) {

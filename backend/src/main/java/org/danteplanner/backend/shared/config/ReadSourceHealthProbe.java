@@ -11,6 +11,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import lombok.extern.slf4j.Slf4j;
 
+import org.danteplanner.backend.shared.MutableState;
+
 @Slf4j
 public class ReadSourceHealthProbe {
 
@@ -40,6 +42,7 @@ public class ReadSourceHealthProbe {
     private final class SourceProbe {
 
         private final Target target;
+        @MutableState
         private int consecutiveFailures;
 
         private SourceProbe(Target target) {

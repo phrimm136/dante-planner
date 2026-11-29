@@ -22,6 +22,7 @@ import io.lettuce.core.codec.ByteArrayCodec;
 import io.lettuce.core.resource.ClientResources;
 import java.util.List;
 
+import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.config.BoundedRedisConnections;
 import org.danteplanner.backend.shared.config.TimeoutHierarchy;
 import org.danteplanner.backend.shared.redis.RedisRole;
@@ -35,6 +36,7 @@ public class RateLimitStore implements ProxyManager<byte[]>, RoleConnector, Auto
     private final RedisURI uri;
     private final Duration bucketTtl;
     private final ReentrantLock attemptLock = new ReentrantLock();
+    @MutableState
     private volatile State state = new State.Disconnected();
 
     public RateLimitStore(ClientResources clientResources, String host, int port, Duration bucketTtl) {

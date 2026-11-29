@@ -28,6 +28,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.danteplanner.backend.support.Rejections.assertRejected;
 import java.nio.charset.StandardCharsets;
 
+import javax.crypto.spec.SecretKeySpec;
+
 /**
  * Unit tests for JwtTokenService.
  *
@@ -56,7 +58,7 @@ class JwtTokenServiceTest {
 
         // Setup JWT properties
         jwtProperties = new JwtProperties(SHARED_KEYS.getPrivateKey(), SHARED_KEYS.getPublicKey(),
-                testAesKey, ACCESS_TOKEN_EXPIRY, REFRESH_TOKEN_EXPIRY);
+                new SecretKeySpec(testAesKey, "AES"), ACCESS_TOKEN_EXPIRY, REFRESH_TOKEN_EXPIRY);
 
         tokenService = new JwtTokenService(jwtProperties, Clock.systemUTC());
     }
@@ -249,7 +251,7 @@ class JwtTokenServiceTest {
         void givenInvalidSignature_WhenValidate_ThenThrowsInvalidTokenException() throws Exception {
             // Arrange - create token with different RSA keypair
             JwtProperties differentKeyProps = new JwtProperties(DIFFERENT_KEY_PAIR.getPrivate(), DIFFERENT_KEY_PAIR.getPublic(),
-                    testAesKey, ACCESS_TOKEN_EXPIRY, REFRESH_TOKEN_EXPIRY);
+                    new SecretKeySpec(testAesKey, "AES"), ACCESS_TOKEN_EXPIRY, REFRESH_TOKEN_EXPIRY);
             JwtTokenService differentService = new JwtTokenService(differentKeyProps, Clock.systemUTC());
 
             String tokenWithDifferentSignature = differentService.generateAccessToken(123L, UserRole.NORMAL);

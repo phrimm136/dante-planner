@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -86,8 +87,9 @@ public class FloorRules {
 
     FloorRules(FloorRuleTable table) {
         this.table = table;
-        this.requiredRules = Arrays.stream(Stage.values()).collect(Collectors.toMap(Function.identity(),
-                stage -> requiredAt(table, stage), (first, later) -> first, () -> new EnumMap<>(Stage.class)));
+        this.requiredRules = Collections.unmodifiableMap(Arrays.stream(Stage.values()).collect(Collectors.toMap(
+                Function.identity(), stage -> requiredAt(table, stage), (first, later) -> first,
+                () -> new EnumMap<>(Stage.class))));
     }
 
     public int floorCount(MDCategory category) {

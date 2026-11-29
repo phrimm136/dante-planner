@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CsrfTokenServiceTest {
 
     private static final JwtProperties PROPERTIES =
-            new JwtProperties(null, null, new byte[32], 900000L, 604800000L);
+            new JwtProperties(null, null, new SecretKeySpec(new byte[32], "AES"), 900000L, 604800000L);
 
     @ParameterizedTest
     @CsvSource({
