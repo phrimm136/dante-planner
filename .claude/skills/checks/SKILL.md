@@ -19,7 +19,7 @@ in `flock`: it takes the lock itself.
 
 | Command | Use |
 |---------|-----|
-| `changed` | Before a commit: the checks the change set reaches (ADR 515). The change set is every path that differs from the merge-base with `origin/main`, in the working tree and untracked. PR Gate runs the rest on the pull request |
+| `changed` | Before a commit: the checks the change set reaches (ADR 515). The change set is every path that differs from the merge-base with `origin/main`, in the working tree and untracked. A frontend/src source, an oxlint input (`.oxlintrc.json`, `frontend/lint/`), `tsconfig.app.json`, `package.json` or `yarn.lock` runs `fe lint`, an oxlint input also runs the vitest files under `frontend/src` that call `node_modules/.bin/oxlint`, the validation config (`.oxlintrc.validation.json`), `package.json`, `yarn.lock` or a source under `frontend/src/pages/planner/lib/` runs `fe lint-validation`, an ast-grep input (`frontend/sgconfig.yml`, its rule and test directories) runs `fe rules`, and a typed frontend file or an ast-grep input runs `fe fp`. PR Gate runs the rest on the pull request |
 | `doctor` | First, before any run: lock holder, static link, node_modules against each lockfile, oxlint/oxfmt/vitest/playwright versions, Docker, JDK; each problem names its fix |
 | `list` | Every command with its purpose |
 | `fe <check>` | `typecheck`, `lint`, `lint-validation`, `fmt [path...]`, `fmt-check`, `fp`, `rules`, `bailouts`, `build`, `budget`, `test [vitest args]` |

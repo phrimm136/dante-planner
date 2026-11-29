@@ -636,7 +636,132 @@ def test_a_frontend_source_runs_typecheck_and_the_vitest_files_it_reaches():
     assert changed_rows("frontend/src/lib/deck.ts") == [
         ("fe typecheck", ("yarn", "typecheck"), "frontend/src/lib/deck.ts changed"),
         ("fe test", ("test", "run", "--changed", "abc123"),
-         "frontend/src/lib/deck.ts changed; vitest runs the files its import graph reaches")]
+         "frontend/src/lib/deck.ts changed; vitest runs the files its import graph reaches"),
+        ("fe lint", ("yarn", "lint"), "frontend/src/lib/deck.ts changed"),
+        ("fe fp", ("yarn", "check:fp"), "frontend/src/lib/deck.ts changed")]
+
+
+def linter_tree(tree_root, test_texts):
+    for relative_path, test_text in test_texts.items():
+        test_file = tree_root / "frontend" / "src" / relative_path
+        test_file.parent.mkdir(parents=True, exist_ok=True)
+        test_file.write_bytes(test_text)
+    return checks_cli.RepoPaths(tree_root, tree_root)
+
+
+def tree_rows(repo_paths, *changed_paths):
+    return [(run_plan.step_label, run_plan.command_argv[3:], reason_text) for run_plan, reason_text
+            in checks_cli.changed_plans(repo_paths, set(changed_paths), "abc123")]
+
+
+LINTER_TEXTS = {"a.test.ts": b"execFileSync(join(cwd, 'node_modules/.bin/oxlint'))\n",
+                "b.test.tsx": b"const OXLINT_BIN = 'node_modules/.bin/oxlint'\n",
+                "c.test.ts": b"it('adds', () => {})\n",
+                "d.test.ts": b"// oxlint-disable-next-line typescript/no-explicit-any\nconst x: any = 1\n"}
+
+
+def test_an_oxlint_config_change_runs_the_lint_and_the_linter_driving_tests(tmp_path):
+    assert tree_rows(linter_tree(tmp_path, LINTER_TEXTS), "frontend/.oxlintrc.json") == [
+        ("fe test", ("--changed", "abc123"),
+         "frontend/.oxlintrc.json changed; vitest runs the files its import graph reaches"),
+        ("fe lint", (), "frontend/.oxlintrc.json changed"),
+        ("fe test", ("src/a.test.ts", "src/b.test.tsx"),
+         "frontend/.oxlintrc.json changed; these vitest files run the linter")]
+
+
+def test_a_lint_fixture_change_reaches_the_lint_and_the_linter_driving_tests(tmp_path):
+    fixture_rows = tree_rows(linter_tree(tmp_path, LINTER_TEXTS),
+                             "frontend/lint/__fixtures__/pages/good/lib/goodEntity.ts")
+    assert [one_row[0] for one_row in fixture_rows] == ["fe typecheck", "fe test", "fe lint", "fe fp", "fe test"]
+    assert fixture_rows[-1][1] == ("src/a.test.ts", "src/b.test.tsx")
+
+
+def test_a_frontend_source_runs_lint_and_the_scan_but_not_the_linter_driving_tests(tmp_path):
+    assert [one_row[0] for one_row in tree_rows(linter_tree(tmp_path, LINTER_TEXTS),
+                                                "frontend/src/shared/sse/lib/streamMachine.ts")] == [
+        "fe typecheck", "fe test", "fe lint", "fe fp"]
+
+
+def test_an_ast_grep_rule_change_runs_the_rule_tests_and_the_scan():
+    assert [one_row[0] for one_row in changed_rows("frontend/scripts/ast-grep-rules/no-let-in-sse.yml")] == [
+        "fe test", "fe rules", "fe fp"]
+
+
+@pytest.mark.parametrize("test_texts", [
+    {"c.test.ts": b"it('adds', () => {})\n", "oxlint.ts": b"node_modules/.bin/oxlint\n",
+     "x.spec.ts": b"node_modules/.bin/oxlint\n", "node_modules/pkg/d.test.ts": b"node_modules/.bin/oxlint\n",
+     "e.test.ts": b"\xff\xfe it('adds')\n", "f.test.ts": b"// oxlint-disable-next-line no-console\n"},
+    {}])
+def test_without_a_linter_driving_test_an_oxlint_change_adds_only_the_lint(tmp_path, test_texts):
+    assert [one_row[0] for one_row in tree_rows(linter_tree(tmp_path, test_texts),
+                                                "frontend/.oxlintrc.json")] == ["fe test", "fe lint"]
+
+
+def test_a_sparse_checkout_without_frontend_src_adds_only_the_lint(tmp_path):
+    assert [one_row[0] for one_row in tree_rows(checks_cli.RepoPaths(tmp_path, tmp_path),
+                                                "frontend/.oxlintrc.json")] == ["fe test", "fe lint"]
+
+
+def test_a_deleted_linter_driving_test_is_not_passed_to_vitest(tmp_path):
+    rows = tree_rows(linter_tree(tmp_path, LINTER_TEXTS), "frontend/.oxlintrc.json", "frontend/src/gone.test.ts")
+    assert [one_row[0] for one_row in rows] == ["fe typecheck", "fe test", "fe lint", "fe fp", "fe test"]
+    assert rows[-1][1] == ("src/a.test.ts", "src/b.test.tsx")
+
+
+def test_a_whole_vitest_run_is_not_doubled_by_the_linter_driving_tests(tmp_path):
+    assert tree_rows(linter_tree(tmp_path, LINTER_TEXTS), "frontend/package.json", "frontend/.oxlintrc.json") == [
+        ("fe test", (), "frontend/package.json changed, which every vitest file reads"),
+        ("fe lint", (), "frontend/.oxlintrc.json changed"),
+        ("fe lint-validation", (), "frontend/package.json changed")]
+
+
+@pytest.mark.parametrize("changed_path", ["frontend/package.json", "frontend/yarn.lock"])
+def test_the_package_files_run_both_lints_and_every_vitest_file(tmp_path, changed_path):
+    assert tree_rows(linter_tree(tmp_path, LINTER_TEXTS), changed_path) == [
+        ("fe test", (), f"{changed_path} changed, which every vitest file reads"),
+        ("fe lint", (), f"{changed_path} changed"),
+        ("fe lint-validation", (), f"{changed_path} changed")]
+
+
+def test_the_lint_tsconfig_runs_the_lint_but_not_the_linter_driving_tests(tmp_path):
+    assert tree_rows(linter_tree(tmp_path, LINTER_TEXTS), "frontend/tsconfig.app.json") == [
+        ("fe test", ("--changed", "abc123"),
+         "frontend/tsconfig.app.json changed; vitest runs the files its import graph reaches"),
+        ("fe lint", (), "frontend/tsconfig.app.json changed")]
+
+
+def test_a_typed_file_outside_src_runs_the_scan_but_not_the_lint():
+    assert [one_row[0] for one_row in changed_rows("frontend/scripts/generate-sitemap.ts")] == [
+        "fe typecheck", "fe test", "fe fp"]
+
+
+def test_each_frontend_lint_row_appears_once(tmp_path):
+    step_labels = [one_row[0] for one_row in tree_rows(
+        linter_tree(tmp_path, LINTER_TEXTS), "frontend/src/a.ts", "frontend/src/b.tsx",
+        "frontend/.oxlintrc.json", "frontend/lint/entity-plugin.js")]
+    assert step_labels == ["fe typecheck", "fe test", "fe lint", "fe fp", "fe test"]
+
+
+def test_the_validation_config_alone_runs_only_the_validation_lint(tmp_path):
+    assert tree_rows(linter_tree(tmp_path, LINTER_TEXTS), "frontend/.oxlintrc.validation.json") == [
+        ("fe test", ("--changed", "abc123"),
+         "frontend/.oxlintrc.validation.json changed; vitest runs the files its import graph reaches"),
+        ("fe lint-validation", (), "frontend/.oxlintrc.validation.json changed")]
+
+
+def test_a_source_under_the_validation_directory_runs_both_lints_and_the_scan():
+    assert [one_row[0] for one_row in changed_rows("frontend/src/pages/planner/lib/floorGiftBucketing.ts")] == [
+        "fe typecheck", "fe test", "fe lint", "fe lint-validation", "fe fp"]
+
+
+def test_a_config_file_name_is_matched_whole():
+    assert [one_row[0] for one_row in changed_rows("frontend/.oxlintrc.json.bak")] == ["fe test"]
+
+
+def test_other_frontend_files_run_only_the_vitest_files_they_reach():
+    assert changed_rows("frontend/public/robots.txt") == [
+        ("fe test", ("test", "run", "--changed", "abc123"),
+         "frontend/public/robots.txt changed; vitest runs the files its import graph reaches")]
 
 
 def test_a_frontend_file_that_is_not_typed_runs_only_the_vitest_files_it_reaches():
