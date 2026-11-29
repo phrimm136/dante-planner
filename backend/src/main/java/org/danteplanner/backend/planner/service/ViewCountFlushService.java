@@ -3,6 +3,7 @@ package org.danteplanner.backend.planner.service;
 import lombok.RequiredArgsConstructor;
 import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
 import org.danteplanner.backend.planner.repository.ViewFlushBatchRepository;
+import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,9 +23,9 @@ public class ViewCountFlushService {
 
     @Transactional
     public void applyBatch(UUID batchId, Map<UUID, Integer> incrementsByPlanner) {
-        if (viewFlushBatchRepository.insertBatch(batchId) == 0) {
-            return;
+        switch (WriteOutcome.of(viewFlushBatchRepository.insertBatch(batchId))) {
+            case APPLIED -> new TreeMap<>(incrementsByPlanner).forEach(plannerStatsRepository::incrementViewCountBy);
+            case NOTHING -> { }
         }
-        new TreeMap<>(incrementsByPlanner).forEach(plannerStatsRepository::incrementViewCountBy);
     }
 }

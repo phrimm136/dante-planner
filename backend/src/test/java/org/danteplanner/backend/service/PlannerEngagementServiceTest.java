@@ -230,6 +230,22 @@ class PlannerEngagementServiceTest {
 
             verifyNoInteractions(domainEventRepository);
         }
+
+        @Test
+        void castVote_WhenAboveTheThreshold_RecordsNothing() {
+            StoredPlanner planner = createPublishedPlanner();
+            UUID plannerId = planner.id();
+
+            when(plannerRepository.findAggregateWithAuthor(plannerId))
+                    .thenReturn(Optional.of(new PublishedPlannerRow(planner, TestDataFactory.profileOf(testUser), Visibility.SHOWN)));
+            when(plannerVoteRepository.insertIgnore(testUser.getId(), plannerId, "UP", NOW)).thenReturn(1);
+            when(statsRepository.upvotesOf(plannerId)).thenReturn(RECOMMENDED_THRESHOLD + 1);
+
+            engagementService.castVote(testUser.getId(), plannerId, VoteType.UP);
+
+            verify(catalogRepository, never()).refreshRecommended(plannerId, RECOMMENDED_THRESHOLD);
+            verify(statsRepository, never()).trySetRecommendedNotified(plannerId, RECOMMENDED_THRESHOLD);
+        }
     }
 
     @Test

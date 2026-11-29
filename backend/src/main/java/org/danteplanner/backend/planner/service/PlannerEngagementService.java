@@ -73,16 +73,17 @@ public class PlannerEngagementService {
         int upvotesAfter = plannerStatsService.upvotesOf(plannerId);
         int upvotesBefore = upvotesAfter - 1;
 
-        if (upvotesBefore < recommendedThreshold && upvotesAfter >= recommendedThreshold) {
+        if (upvotesAfter == recommendedThreshold) {
             plannerCatalogService.refreshRecommended(plannerId);
-            int rowsUpdated = plannerStatsService.trySetRecommendedNotified(plannerId, recommendedThreshold);
-            if (rowsUpdated > 0) {
-                domainEventRecorder.recordDomainEvent(DomainEventType.PLANNER_RECOMMENDED, plannerId,
-                        Map.of("ownerId", planner.userId()));
-                log.debug("Planner {} crossed threshold ({}→{}), notification recorded",
-                        plannerId, upvotesBefore, upvotesAfter);
-            } else {
-                log.debug("Planner {} crossed threshold but notification already sent by another thread",
+            switch (plannerStatsService.trySetRecommendedNotified(plannerId, recommendedThreshold)) {
+                case APPLIED -> {
+                    domainEventRecorder.recordDomainEvent(DomainEventType.PLANNER_RECOMMENDED, plannerId,
+                            Map.of("ownerId", planner.userId()));
+                    log.debug("Planner {} crossed threshold ({}→{}), notification recorded",
+                            plannerId, upvotesBefore, upvotesAfter);
+                }
+                case NOTHING -> log.debug(
+                        "Planner {} crossed threshold but notification already sent by another thread",
                         plannerId);
             }
         }

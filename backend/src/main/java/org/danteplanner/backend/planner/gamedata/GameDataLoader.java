@@ -170,10 +170,6 @@ public class GameDataLoader {
         Map<String, Integer> maxThreadspinMap = new HashMap<>();
 
         forEachField(filePath, (egoId, egoNode) -> {
-            if (!egoNode.isObject()) {
-                return;
-            }
-
             JsonNode maxNode = egoNode.path("maxThreadspin");
             if (maxNode.isInt()) {
                 maxThreadspinMap.put(egoId, maxNode.asInt());
@@ -195,10 +191,6 @@ public class GameDataLoader {
             root = objectMapper.readTree(Files.readString(filePath));
         } catch (IOException | JacksonException e) {
             throw new GameDataLoadException(filePath, e);
-        }
-
-        if (!root.isObject()) {
-            return;
         }
 
         for (Map.Entry<String, JsonNode> field : root.properties()) {

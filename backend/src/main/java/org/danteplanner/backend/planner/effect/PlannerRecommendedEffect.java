@@ -39,12 +39,10 @@ public class PlannerRecommendedEffect implements DomainEffectHandler {
             case Option.Some<PublishedPlannerRow>(PublishedPlannerRow found) -> {
                 StoredPlanner planner = found.planner();
                 long ownerId = payloads.requireId(event, "ownerId");
-                NotificationOutcome outcome = notifications.notifyPlannerRecommended(
-                        planner.id(), planner.content().title(), ownerId);
-
-                if (outcome instanceof NotificationOutcome.Delivered delivered) {
-                    pushes.userEvent(delivered.userId(), SseEventType.NOTIFY_RECOMMENDED,
-                            delivered.payload().id(), delivered.payload());
+                switch (notifications.notifyPlannerRecommended(planner.id(), planner.content().title(), ownerId)) {
+                    case NotificationOutcome.Delivered delivered -> pushes.userEvent(delivered.userId(),
+                            SseEventType.NOTIFY_RECOMMENDED, delivered.payload().id(), delivered.payload());
+                    case NotificationOutcome.Suppressed suppressed -> { }
                 }
             }
         }
