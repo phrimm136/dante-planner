@@ -2,13 +2,13 @@ package org.danteplanner.backend.moderation.api;
 
 import java.util.UUID;
 
-public interface CommentModerationTarget {
+import org.danteplanner.backend.shared.failure.WriteOutcome;
 
-    ModeratedComment requireById(Long commentId);
+public interface CommentModerationTarget {
 
     ModeratedComment requireByPublicId(UUID commentPublicId);
 
-    void softDelete(Long commentId);
+    WriteOutcome softDelete(Long commentId);
 
     Long requireReportable(UUID commentPublicId);
 }

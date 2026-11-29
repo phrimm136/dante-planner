@@ -76,7 +76,7 @@ class ModerationAuditMatrixIT extends SharedMySqlContainerSupport {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    private record Scene(User actor, User moderator, User member, UUID plannerId, Long commentId) {
+    private record Scene(User actor, User moderator, User member, UUID plannerId, UUID commentPublicId) {
     }
 
     /** Each entry drives one operation and names the record it must leave behind. */
@@ -95,7 +95,8 @@ class ModerationAuditMatrixIT extends SharedMySqlContainerSupport {
         producers.put(ModerationActionType.UNPUBLISH_PLANNER, scene ->
                 plannerModerationService.unpublishPlanner(scene.actor().getId(), scene.plannerId()));
         producers.put(ModerationActionType.DELETE_COMMENT, scene ->
-                commentModerationService.deleteComment(scene.actor().getId(), scene.commentId()));
+                commentModerationService.deleteCommentByPublicId(
+                        scene.actor().getId(), scene.commentPublicId(), "off topic"));
         producers.put(ModerationActionType.HIDE_FROM_RECOMMENDED, scene ->
                 plannerModerationService.hideFromRecommended(scene.plannerId(), scene.actor().getId(),
                         new HidePlannerRequest("misleading")));
@@ -114,7 +115,7 @@ class ModerationAuditMatrixIT extends SharedMySqlContainerSupport {
         User member = TestDataFactory.createTestUser(userRepository, "audit-matrix-member@example.com");
         UUID plannerId = TestDataFactory.createTestPlanner(plannerRepository, member, true).id();
         PlannerComment comment = StoredComments.save(commentRepository, jdbcTemplate, new PlannerComment(plannerId, member.getId(), null, 0), "text");
-        return new Scene(actor, moderator, member, plannerId, comment.getId());
+        return new Scene(actor, moderator, member, plannerId, comment.getPublicId());
     }
 
     private List<String> auditedActionsOf(User actor) {

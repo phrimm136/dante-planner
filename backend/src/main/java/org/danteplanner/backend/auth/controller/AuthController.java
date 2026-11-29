@@ -102,38 +102,26 @@ public class AuthController {
         try {
             OAuthStateCheck stateCheck = cookieUtils.getCookieValue(request, CookieConstants.OAUTH_TX)
                     .map(oAuthStateService::open).orElseGet(OAuthStateCheck.Missing::new);
-            switch (ProviderAnswer.of(code, state, error)) {
-                case ProviderAnswer.Refused refused -> {
-                    return redirect(frontendProperties.getUrl() + LoginRedirect.ERROR);
+            return switch (Callback.of(code, state, error, stateCheck)) {
+                case Callback.ProviderRefused refused -> redirect(frontendProperties.getUrl() + LoginRedirect.ERROR);
+                case Callback.Unverified unverified -> rejectedCallback();
+                case Callback.UnreadableTransaction(OAuthStateCheck.Rejected rejected) -> {
+                    log.warn("oauth_tx open rejected [{}]: {}", rejected.failure(), rejected.detail());
+                    yield rejectedCallback();
                 }
-                case ProviderAnswer.Granted granted -> {
-                    OAuthTransaction transaction;
-                    switch (stateCheck) {
-                        case OAuthStateCheck.Opened opened -> transaction = opened.transaction();
-                        case OAuthStateCheck.Missing missing -> {
-                            return rejectedCallback();
-                        }
-                        case OAuthStateCheck.Rejected rejected -> {
-                            log.warn("oauth_tx open rejected [{}]: {}", rejected.failure(), rejected.detail());
-                            return rejectedCallback();
-                        }
-                    }
-                    if (!statesMatch(transaction.state(), granted.state())) {
-                        return rejectedCallback();
-                    }
-
+                case Callback.SignIn(String grantedCode, OAuthTransaction transaction) -> {
                     AuthResult result = authService.authenticateWithOAuth(
                             "google",
-                            granted.code(),
+                            grantedCode,
                             oAuthProperties.google().redirectUri(),
                             transaction.codeVerifier()
                     );
 
                     setAuthCookies(response, result);
 
-                    return redirect(transaction.returnTo());
+                    yield redirect(transaction.returnTo());
                 }
-            }
+            };
         } catch (Exception e) {
             io.sentry.Sentry.captureException(e);
             log.warn("OAuth callback failed: {}", e.getMessage());
@@ -180,18 +168,32 @@ public class AuthController {
         return ResponseEntity.noContent().build();
     }
 
-    private sealed interface ProviderAnswer {
+    sealed interface Callback {
 
-        record Granted(String code, String state) implements ProviderAnswer {
+        record SignIn(String code, OAuthTransaction transaction) implements Callback {
         }
 
-        record Refused() implements ProviderAnswer {
+        record ProviderRefused() implements Callback {
         }
 
-        static ProviderAnswer of(@Nullable String code, @Nullable String state, @Nullable String error) {
-            return error != null || code == null || code.isBlank() || state == null
-                    ? new Refused()
-                    : new Granted(code, state);
+        record Unverified() implements Callback {
+        }
+
+        record UnreadableTransaction(OAuthStateCheck.Rejected rejected) implements Callback {
+        }
+
+        static Callback of(@Nullable String code, @Nullable String state, @Nullable String error,
+                OAuthStateCheck stateCheck) {
+            if (error != null || code == null || code.isBlank() || state == null) {
+                return new ProviderRefused();
+            }
+            return switch (stateCheck) {
+                case OAuthStateCheck.Opened opened -> statesMatch(opened.transaction().state(), state)
+                        ? new SignIn(code, opened.transaction())
+                        : new Unverified();
+                case OAuthStateCheck.Missing missing -> new Unverified();
+                case OAuthStateCheck.Rejected rejected -> new UnreadableTransaction(rejected);
+            };
         }
     }
 
@@ -212,7 +214,7 @@ public class AuthController {
     /**
      * Constant-time comparison of the {@code oauth_tx} state against the query state.
      */
-    private boolean statesMatch(String txState, String queryState) {
+    private static boolean statesMatch(String txState, String queryState) {
         return MessageDigest.isEqual(
                 txState.getBytes(StandardCharsets.UTF_8),
                 queryState.getBytes(StandardCharsets.UTF_8)

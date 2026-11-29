@@ -9,6 +9,7 @@ import org.danteplanner.backend.notification.api.Notifications;
 import org.danteplanner.backend.notification.dto.NotificationEventPayloads;
 import org.danteplanner.backend.notification.entity.Notification;
 import org.danteplanner.backend.notification.repository.NotificationRepository;
+import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
 import org.springframework.stereotype.Service;
@@ -62,33 +63,18 @@ public class NotificationDispatchService implements Notifications {
     public void notifyPlannerPublished(Long authorId, UUID plannerId, String plannerTitle) {
         int inserted = notificationRepository.insertPublishedFanout(
                 authorId, plannerId.toString(), plannerTitle);
-        if (inserted > 0) {
-            FreshnessDeclarations.declare(new FreshnessScope.Global());
+        switch (WriteOutcome.of(inserted)) {
+            case APPLIED -> FreshnessDeclarations.declare(new FreshnessScope.Global());
+            case NOTHING -> { }
         }
         log.info("Fanned out {} PLANNER_PUBLISHED notifications for planner {} by author {}",
                 inserted, plannerId, authorId);
     }
 
-    sealed interface Insertion {
-
-        record Duplicate() implements Insertion {
-        }
-
-        record Inserted() implements Insertion {
-        }
-
-        static Insertion of(int written) {
-            if (written == 0) {
-                return new Duplicate();
-            }
-            return new Inserted();
-        }
-    }
-
     private NotificationOutcome raise(Notification notification) {
-        return switch (Insertion.of(insert(notification))) {
-            case Insertion.Duplicate duplicate -> suppressed(notification);
-            case Insertion.Inserted inserted -> delivered(notification);
+        return switch (WriteOutcome.of(insert(notification))) {
+            case NOTHING -> suppressed(notification);
+            case APPLIED -> delivered(notification);
         };
     }
 

@@ -789,10 +789,10 @@ guards the parse but likewise skips the schema gate.
   edited, swap the stub to `TextSkeleton` (for text) or a `CardSlot` (for a card box).
   re-check: `rg -q '<Skeleton[^>]*className="[^"]*\b(w|h)-' frontend/src --glob '*.tsx' --glob '!*Skeleton*.tsx' --glob '!**/__tests__/**' --glob '!plannerSkeletons.tsx' --glob '!RoutePendingFallback.tsx'`
 
-- `CommentModerationService.deleteCommentByPublicId` writes the audit row before it checks whether
-  the comment is already deleted, so a repeated delete leaves a second DELETE_COMMENT record;
-  `deleteComment` by id does not. Worth fixing when the moderation audit trail is read as a count.
-  re-check: `rg -qU 'deleteCommentByPublicId\([^{]*\{[^}]*auditService\.record[^}]*if \(comment\.deleted\(\)\)' backend/src/main/java/org/danteplanner/backend/moderation/service/CommentModerationService.java`
+- `CommentModerationService.deleteCommentByPublicId` writes the audit row before the soft delete
+  reports its outcome, so a repeated delete leaves a second DELETE_COMMENT record although the
+  delete matched nothing. Worth fixing when the moderation audit trail is read as a count.
+  re-check: `rg -qU 'deleteCommentByPublicId\([^{]*\{[^}]*auditService\.record[^}]*commentTarget\.softDelete' backend/src/main/java/org/danteplanner/backend/moderation/service/CommentModerationService.java`
 - The MDCategory `Converter<String, MDCategory>` in `planner.config.PlannerWebConfig` has no MVC
   consumer: no request parameter or path variable of that type exists. Worth deleting the next
   time planner web config changes.
