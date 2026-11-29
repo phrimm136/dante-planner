@@ -53,7 +53,14 @@ logs:       <root>/.claude/reports/logs/checks-<lane>-<check>-<YYYYMMDD-HHMMSS>.
 changed:    the checks the change set reaches, before a commit. The change set is every path
             that differs from the merge-base with {CI_BASE}, in the working tree and untracked.
             A frontend change runs fe typecheck and the vitest files its import graph reaches
-            (vitest --changed), a static.lock change runs every vitest file, an e2e change runs
+            (vitest --changed), a static.lock change runs every vitest file, a frontend/src
+            source, an oxlint input (.oxlintrc.json, frontend/lint/), tsconfig.app.json,
+            package.json or yarn.lock runs fe lint, an oxlint input also runs the vitest files
+            under frontend/src that call node_modules/.bin/oxlint, the validation config
+            (.oxlintrc.validation.json), package.json, yarn.lock or a source under
+            frontend/src/pages/planner/lib/ runs fe lint-validation, an ast-grep input
+            (frontend/sgconfig.yml, its rule and test directories) runs fe rules, a typed
+            frontend file or an ast-grep input runs fe fp, an e2e change runs
             e2e typecheck, a Java source or its lint configuration runs be lint, a backend source
             runs the test classes named after it, a backend build or resource file runs every
             backend test, and a tooling or scripts/ops change, or a file the tooling tests read
@@ -424,6 +431,16 @@ def build_plan(repo_paths, lane_name, check_name, arg_words):
 E2E_VALUE_OPTIONS = ("--base-url", "--repeat", "--jobs", "--project")
 FRONTEND_TYPED = (".ts", ".tsx")
 FRONTEND_WHOLE = ("frontend/package.json", "frontend/yarn.lock", "static.lock")
+FRONTEND_PACKAGE_FILES = ("frontend/package.json", "frontend/yarn.lock")
+FRONTEND_LINT_TSCONFIG = ("frontend/tsconfig.app.json",)
+FRONTEND_OXLINT_FILES = ("frontend/.oxlintrc.json",)
+FRONTEND_OXLINT_DIRS = ("frontend/lint/",)
+FRONTEND_VALIDATION_FILES = ("frontend/.oxlintrc.validation.json",)
+FRONTEND_VALIDATION_DIR = "frontend/src/pages/planner/lib/"
+FRONTEND_ASTGREP_FILES = ("frontend/sgconfig.yml",)
+FRONTEND_ASTGREP_DIRS = ("frontend/scripts/ast-grep-rules/", "frontend/scripts/ast-grep-tests/")
+LINTER_TEST_SUFFIXES = (".test.ts", ".test.tsx")
+LINTER_TEST_MARK = "node_modules/.bin/oxlint"
 BACKEND_SOURCES = ("backend/src/main/java/", "backend/src/test/java/")
 BACKEND_LINT_CONFIG = ("backend/config/checkstyle/", "backend/config/ast-grep/", "backend/sgconfig.yml",
                        "backend/build.gradle.kts")
@@ -480,6 +497,28 @@ def backend_pattern(source_path):
     return f"*{class_name}Test*"
 
 
+def frontend_typed(one_path):
+    return one_path.startswith("frontend/") and one_path.endswith(FRONTEND_TYPED)
+
+
+def frontend_source(one_path):
+    return one_path.startswith("frontend/src/") and one_path.endswith(FRONTEND_TYPED)
+
+
+def input_path(one_path, file_paths, dir_paths):
+    return one_path in file_paths or one_path.startswith(dir_paths)
+
+
+def linter_tests(frontend_dir):
+    """The vitest files under frontend/src that run oxlint, as paths relative to frontend/."""
+    return sorted(relative_path.as_posix()
+                  for relative_path in (test_path.relative_to(frontend_dir)
+                                        for test_path in (frontend_dir / "src").rglob("*.test.ts*"))
+                  if relative_path.name.endswith(LINTER_TEST_SUFFIXES) and "node_modules" not in relative_path.parts
+                  and (frontend_dir / relative_path).is_file()
+                  and LINTER_TEST_MARK in (frontend_dir / relative_path).read_text(encoding="utf-8", errors="replace"))
+
+
 def changed_plans(repo_paths, changed_paths, base_commit):
     """[(RunPlan, reason)] for the checks a change set reaches, in a fixed order."""
     sorted_paths = sorted(one_path for one_path in changed_paths if not one_path.endswith(".md"))
@@ -488,8 +527,7 @@ def changed_plans(repo_paths, changed_paths, base_commit):
     def first_path(path_test):
         return next((one_path for one_path in sorted_paths if path_test(one_path)), None)
 
-    typed_path = first_path(lambda one_path: one_path.startswith("frontend/")
-                            and one_path.endswith(FRONTEND_TYPED))
+    typed_path = first_path(frontend_typed)
     if typed_path:
         plan_rows.append((build_plan(repo_paths, "fe", "typecheck", []), f"{typed_path} changed"))
     whole_path = first_path(lambda one_path: one_path in FRONTEND_WHOLE)
@@ -500,6 +538,27 @@ def changed_plans(repo_paths, changed_paths, base_commit):
     elif frontend_path:
         plan_rows.append((build_plan(repo_paths, "fe", "test", ["--changed", base_commit]),
                           f"{frontend_path} changed; vitest runs the files its import graph reaches"))
+    oxlint_path = first_path(lambda one_path: input_path(one_path, FRONTEND_OXLINT_FILES, FRONTEND_OXLINT_DIRS))
+    astgrep_path = first_path(lambda one_path: input_path(one_path, FRONTEND_ASTGREP_FILES, FRONTEND_ASTGREP_DIRS))
+    fe_lint_path = first_path(lambda one_path: frontend_source(one_path)
+                              or one_path in FRONTEND_PACKAGE_FILES + FRONTEND_LINT_TSCONFIG
+                              or input_path(one_path, FRONTEND_OXLINT_FILES, FRONTEND_OXLINT_DIRS))
+    if fe_lint_path:
+        plan_rows.append((build_plan(repo_paths, "fe", "lint", []), f"{fe_lint_path} changed"))
+    validation_path = first_path(lambda one_path: one_path in FRONTEND_VALIDATION_FILES + FRONTEND_PACKAGE_FILES or (
+        frontend_source(one_path) and one_path.startswith(FRONTEND_VALIDATION_DIR)))
+    if validation_path:
+        plan_rows.append((build_plan(repo_paths, "fe", "lint-validation", []), f"{validation_path} changed"))
+    if astgrep_path:
+        plan_rows.append((build_plan(repo_paths, "fe", "rules", []), f"{astgrep_path} changed"))
+    fe_fp_path = first_path(lambda one_path: frontend_typed(one_path)
+                            or input_path(one_path, FRONTEND_ASTGREP_FILES, FRONTEND_ASTGREP_DIRS))
+    if fe_fp_path:
+        plan_rows.append((build_plan(repo_paths, "fe", "fp", []), f"{fe_fp_path} changed"))
+    driving_tests = linter_tests(repo_paths.repo_root / "frontend") if oxlint_path and not whole_path else []
+    if driving_tests:
+        plan_rows.append((build_plan(repo_paths, "fe", "test", driving_tests),
+                          f"{oxlint_path} changed; these vitest files run the linter"))
     e2e_path = first_path(lambda one_path: one_path.startswith("e2e/"))
     if e2e_path:
         plan_rows.append((build_plan(repo_paths, "e2e", "typecheck", []), f"{e2e_path} changed"))
