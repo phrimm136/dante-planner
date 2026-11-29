@@ -114,6 +114,16 @@ class SseFanoutIT extends CausalHarnessSupport {
         }
     }
 
+    @Test
+    void subscribe_WhenAMemberOpensTheUserStream_NamesTheirAccountInTheConnectedFrame() {
+        User user = user("sse-connected-account");
+
+        try (SseStream stream = SseStream.user(port, session(user))) {
+            assertThat(json(stream.connected()))
+                    .isEqualTo(objectMapper.createObjectNode().put("account", user.getUsernameSuffix()));
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "\"excludeDeviceId\":null",

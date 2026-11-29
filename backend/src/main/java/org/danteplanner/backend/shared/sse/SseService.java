@@ -30,14 +30,20 @@ public class SseService extends AbstractSseService<Long> {
 
     private final ObjectMapper objectMapper;
     private final NotificationPreferenceProvider preferenceProvider;
+    private final StreamAccountProvider accountProvider;
 
     public SseService(
             ObjectMapper objectMapper,
             NotificationPreferenceProvider preferenceProvider,
+            StreamAccountProvider accountProvider,
             @Qualifier(SseHeartbeatWorkerConfig.SSE_HEARTBEAT_WORKER) TaskExecutor heartbeatWorker) {
         super(heartbeatWorker);
         this.objectMapper = objectMapper;
         this.preferenceProvider = preferenceProvider;
+        this.accountProvider = accountProvider;
+    }
+
+    private record ConnectedPayload(String account) {
     }
 
     private final Cache<Long, NotificationPreferenceProvider.Preferences> settingsCache = Caffeine.newBuilder()
@@ -143,6 +149,12 @@ public class SseService extends AbstractSseService<Long> {
         if (removed > 0) {
             log.debug("Cleanup removed {} zombie SSE connections", removed);
         }
+    }
+
+    @Override
+    protected String connectedPayload(Long userId) {
+        String account = accountProvider.accountOf(userId);
+        return objectMapper.writeValueAsString(new ConnectedPayload(account));
     }
 
     @Override

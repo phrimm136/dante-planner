@@ -89,7 +89,8 @@ class SseSubscribeDrainRaceTest {
             }
             return PREFERENCES;
         };
-        holder[0] = new SseService(JsonMapper.builder().build(), drainingLookup, new SyncTaskExecutor());
+        holder[0] = new SseService(JsonMapper.builder().build(), drainingLookup, id -> "ab12c",
+                new SyncTaskExecutor());
         return holder[0];
     }
 

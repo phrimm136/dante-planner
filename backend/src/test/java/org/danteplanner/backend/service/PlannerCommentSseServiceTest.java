@@ -12,6 +12,7 @@ import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.service.PlannerAccessGuard;
 import org.danteplanner.backend.shared.sse.SseCapacityExceededException;
 import org.danteplanner.backend.shared.sse.SseEnvelope;
+import org.danteplanner.backend.support.SseStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -86,6 +87,13 @@ class PlannerCommentSseServiceTest {
             service.subscribe(plannerId, UUID.randomUUID(), GUEST);
 
             assertThat(service.getSubscriberCount(plannerId)).isEqualTo(1);
+        }
+
+        @Test
+        void subscribe_WhenAViewerJoins_SendsAnEmptyConnectedFrameFirst() throws Exception {
+            SseEmitter emitter = service.subscribe(plannerId, UUID.randomUUID(), GUEST);
+
+            assertThat(SseStream.framesOf(emitter)).first().isEqualTo(new SseStream.Frame("connected", "{}"));
         }
 
         @Test
