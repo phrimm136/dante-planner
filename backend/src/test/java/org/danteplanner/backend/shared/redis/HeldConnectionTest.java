@@ -164,9 +164,12 @@ class HeldConnectionTest {
             assertThat(Hang.get(connecting.ping(), "the first PING")).isEqualTo("PONG");
             redis.delayNextPingReply();
             CompletableFuture<String> late = connecting.ping();
+            Hang.get(redis.delayedPingArrived(), "the late PING reaching the fake before its connection is replaced");
             connecting.discardUnlessConnecting();
             assertThat(Hang.get(connecting.ping(), "the PING on the replacement")).isEqualTo("PONG");
-            Hang.get(late.handle((pong, failure) -> failure), "the late PING failing with its closed connection");
+            Throwable lateFailure = Hang.get(late.handle((pong, failure) -> failure),
+                    "the late PING failing with its closed connection");
+            assertThat(lateFailure).isNotNull();
 
             assertThat(Hang.get(connecting.ping(), "the next round's PING")).isEqualTo("PONG");
 

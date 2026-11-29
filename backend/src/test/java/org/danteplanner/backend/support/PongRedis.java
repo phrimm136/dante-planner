@@ -30,9 +30,8 @@ public final class PongRedis implements AutoCloseable {
     private final AtomicInteger closedByClients = new AtomicInteger();
     private final AtomicInteger blackholedClosedByClients = new AtomicInteger();
     private volatile CompletableFuture<Void> newConnectionsServed = CompletableFuture.completedFuture(null);
-    private final AtomicBoolean nextPingReplyDelayed = new AtomicBoolean();
     private volatile CompletableFuture<Void> delayedPingReplySent = CompletableFuture.completedFuture(null);
-    private final AtomicBoolean nextPingRefused = new AtomicBoolean();
+    private volatile CompletableFuture<Void> delayedPingArrived = new CompletableFuture<>();
     private volatile String requiredPassword;
     private volatile String pingStatus = PONG;
 
@@ -75,13 +74,26 @@ public final class PongRedis implements AutoCloseable {
         newConnectionsServed.complete(null);
     }
 
+    /**
+     * Arms the connections that exist now: a connection opened afterwards sends a PING of its own
+     * in its handshake, and which handler thread runs first must not decide where the switch lands.
+     */
     public void delayNextPingReply() {
         delayedPingReplySent = new CompletableFuture<>();
-        nextPingReplyDelayed.set(true);
+        delayedPingArrived = new CompletableFuture<>();
+        for (Client client : clients) {
+            client.nextPingReplyDelayed.set(true);
+        }
+    }
+
+    public CompletableFuture<Void> delayedPingArrived() {
+        return delayedPingArrived;
     }
 
     public void refuseNextPing() {
-        nextPingRefused.set(true);
+        for (Client client : clients) {
+            client.nextPingRefused.set(true);
+        }
     }
 
     public void requirePassword(String password) {
@@ -153,7 +165,7 @@ public final class PongRedis implements AutoCloseable {
                 OutputStream out = client.socket.getOutputStream()) {
             List<String> command = readCommand(in);
             while (command != null) {
-                awaitDelayedReply(command.getFirst());
+                awaitDelayedReply(client, command.getFirst());
                 if (!client.blackholed) {
                     recordThenReply(out, client, command);
                 }
@@ -164,8 +176,9 @@ public final class PongRedis implements AutoCloseable {
         }
     }
 
-    private void awaitDelayedReply(String command) {
-        if (PING.equalsIgnoreCase(command) && nextPingReplyDelayed.compareAndSet(true, false)) {
+    private void awaitDelayedReply(Client client, String command) {
+        if (PING.equalsIgnoreCase(command) && client.nextPingReplyDelayed.compareAndSet(true, false)) {
+            delayedPingArrived.complete(null);
             delayedPingReplySent.join();
         }
     }
@@ -175,7 +188,7 @@ public final class PongRedis implements AutoCloseable {
         if (PING.equalsIgnoreCase(name)) {
             answeredPings.incrementAndGet();
         }
-        boolean refused = PING.equalsIgnoreCase(name) && nextPingRefused.compareAndSet(true, false);
+        boolean refused = PING.equalsIgnoreCase(name) && client.nextPingRefused.compareAndSet(true, false);
         out.write((refused ? "-ERR ping refused\r\n" : replyTo(client, command)).getBytes(StandardCharsets.UTF_8));
         out.flush();
     }
@@ -234,6 +247,8 @@ public final class PongRedis implements AutoCloseable {
     private static final class Client {
 
         private final Socket socket;
+        private final AtomicBoolean nextPingReplyDelayed = new AtomicBoolean();
+        private final AtomicBoolean nextPingRefused = new AtomicBoolean();
         private volatile boolean blackholed;
         private volatile boolean droppedByServer;
         private volatile boolean authenticated;
