@@ -2,7 +2,7 @@ package org.danteplanner.backend.repository;
 
 import java.time.Instant;
 
-import org.danteplanner.backend.planner.entity.Listing;
+import org.danteplanner.backend.moderation.api.Listing;
 import org.danteplanner.backend.planner.repository.RecommendedSql;
 import org.junit.jupiter.api.Test;
 

@@ -27,6 +27,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.danteplanner.backend.shared.dto.NotificationSetting.ON;
+import static org.danteplanner.backend.shared.dto.NotificationSetting.OFF;
 
 /**
  * Characterization tests pinning the observable emitter-lifecycle behavior of
@@ -68,7 +70,7 @@ class SseServiceTest {
     }
 
     private Preferences allEnabledSettings() {
-        return new Preferences(true, true, true);
+        return new Preferences(ON, ON, ON);
     }
 
     @Nested
@@ -131,7 +133,7 @@ class SseServiceTest {
 
         @Test
         void sendToUser_WhenCommentNotificationsOff_DoesNotSend() throws IOException {
-            preferenceProvider.set(USER_ID, new Preferences(false, true, true));
+            preferenceProvider.set(USER_ID, new Preferences(OFF, ON, ON));
             SseEmitter emitter = sseService.subscribe(USER_ID, UUID.randomUUID());
             emitter.complete();
 

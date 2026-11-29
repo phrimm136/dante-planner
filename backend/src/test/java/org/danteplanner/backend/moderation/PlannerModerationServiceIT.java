@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 
 import org.danteplanner.backend.config.TestConfig;
 import org.danteplanner.backend.integration.SharedMySqlContainerSupport;
-import org.danteplanner.backend.moderation.api.ModeratedPlanner;
 import org.danteplanner.backend.moderation.service.PlannerModerationService;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
@@ -66,9 +65,8 @@ class PlannerModerationServiceIT extends SharedMySqlContainerSupport {
     void unpublishPlanner_WhenModeratorUnpublishes_Succeeds() {
         StoredPlanner planner = TestDataFactory.createTestPlanner(plannerSeeds, owner, true);
 
-        ModeratedPlanner result = moderationService.unpublishPlanner(moderator.getId(), planner.id());
+        moderationService.unpublishPlanner(moderator.getId(), planner.id());
 
-        assertThat(result.published()).isFalse();
         StoredPlanner persisted = persisted(planner.id());
         assertThat(persisted.id()).isEqualTo(planner.id());
         assertThat(persisted.publication().isPublished()).isFalse();
@@ -78,9 +76,8 @@ class PlannerModerationServiceIT extends SharedMySqlContainerSupport {
     void unpublishPlanner_WhenAdminUnpublishes_Succeeds() {
         StoredPlanner planner = TestDataFactory.createTestPlanner(plannerSeeds, owner, true);
 
-        ModeratedPlanner result = moderationService.unpublishPlanner(admin.getId(), planner.id());
+        moderationService.unpublishPlanner(admin.getId(), planner.id());
 
-        assertThat(result.published()).isFalse();
         assertThat(persisted(planner.id()).publication().isPublished()).isFalse();
     }
 
@@ -88,9 +85,8 @@ class PlannerModerationServiceIT extends SharedMySqlContainerSupport {
     void unpublishPlanner_WhenAlreadyUnpublished_Succeeds() {
         StoredPlanner planner = TestDataFactory.createTestPlanner(plannerSeeds, owner, false);
 
-        ModeratedPlanner result = moderationService.unpublishPlanner(moderator.getId(), planner.id());
+        moderationService.unpublishPlanner(moderator.getId(), planner.id());
 
-        assertThat(result.published()).isFalse();
         assertThat(persisted(planner.id()).publication().isPublished()).isFalse();
     }
 

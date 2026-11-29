@@ -36,13 +36,12 @@ class ModerationResponseShapeTest {
     private ObjectMapper objectMapper;
 
     @Test
-    void unpublishPlanner_WhenModeratorUnpublishes_CarriesPlannerIdPublishedAndMessage() {
+    void unpublishPlanner_WhenModeratorUnpublishes_CarriesPlannerIdAndMessage() {
         Map<String, Object> json = serialize(new UnpublishPlannerResponse(
-                PLANNER_ID, false, "Planner unpublished successfully"));
+                PLANNER_ID, "Planner unpublished successfully"));
 
-        assertThat(json).containsOnlyKeys("plannerId", "published", "message");
+        assertThat(json).containsOnlyKeys("plannerId", "message");
         assertThat(json).containsEntry("plannerId", PLANNER_ID.toString());
-        assertThat(json).containsEntry("published", false);
         assertThat(json).containsEntry("message", "Planner unpublished successfully");
     }
 

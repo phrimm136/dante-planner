@@ -1,13 +1,15 @@
 package org.danteplanner.backend.shared.sse;
 
+import org.danteplanner.backend.shared.dto.NotificationSetting;
+
 public interface NotificationPreferenceProvider {
 
     Preferences preferencesOf(Long userId);
 
     record Preferences(
-            boolean notifyComments,
-            boolean notifyRecommendations,
-            boolean notifyNewPublications
+            NotificationSetting notifyComments,
+            NotificationSetting notifyRecommendations,
+            NotificationSetting notifyNewPublications
     ) {
     }
 }

@@ -9,6 +9,7 @@ import java.util.Optional;
 
 import org.danteplanner.backend.planner.repository.PlannerModerationRepository;
 import org.danteplanner.backend.planner.repository.PlannerPublicationRepository;
+import org.danteplanner.backend.moderation.api.Listing;
 import org.danteplanner.backend.moderation.api.ModeratedPlanner;
 import org.danteplanner.backend.planner.api.PlannerThread;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
@@ -122,7 +123,6 @@ class PlannerModerationTargetAdapterTest {
         verify(publicationRepository).unpublish(planner.id());
         assertThat(result.id()).isEqualTo(planner.id());
         assertThat(result.title()).isEqualTo("Moderated Planner");
-        assertThat(result.published()).isFalse();
     }
 
     @Test
@@ -135,7 +135,6 @@ class PlannerModerationTargetAdapterTest {
         verify(publicationRepository).unpublish(planner.id());
         assertThat(result.id()).isEqualTo(planner.id());
         assertThat(result.title()).isEqualTo("Moderated Planner");
-        assertThat(result.published()).isFalse();
     }
 
     private void withdrawalAppliesTo(StoredPlanner target) {
@@ -149,10 +148,7 @@ class PlannerModerationTargetAdapterTest {
 
         ModeratedPlanner result = adapter.hideFromRecommended(planner.id(), 7L, "spam");
 
-        assertThat(result.hiddenFromRecommended()).isTrue();
-        assertThat(result.hiddenByModeratorId()).isEqualTo(7L);
-        assertThat(result.hiddenReason()).isEqualTo("spam");
-        assertThat(result.hiddenAt()).isEqualTo(NOW);
+        assertThat(result.listing()).isEqualTo(new Listing.Hidden(7L, "spam", NOW));
     }
 
     @Test
@@ -163,7 +159,7 @@ class PlannerModerationTargetAdapterTest {
         ModeratedPlanner result = adapter.unhideFromRecommended(planner.id());
 
         assertThat(result.id()).isEqualTo(planner.id());
-        assertThat(result.hiddenFromRecommended()).isFalse();
+        assertThat(result.listing()).isEqualTo(new Listing.Listed());
     }
 
     @Test

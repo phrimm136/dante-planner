@@ -1,6 +1,6 @@
 package org.danteplanner.backend.planner.repository;
 
-import org.danteplanner.backend.planner.entity.Listing;
+import org.danteplanner.backend.moderation.api.Listing;
 
 public final class RecommendedSql {
 

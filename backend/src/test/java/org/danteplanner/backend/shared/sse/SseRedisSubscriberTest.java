@@ -16,6 +16,7 @@ import org.danteplanner.backend.support.TestJsonMappers;
 import org.junit.jupiter.api.Test;
 
 import org.danteplanner.backend.shared.entity.SseEventType;
+import static org.danteplanner.backend.shared.dto.NotificationSetting.ON;
 
 class SseRedisSubscriberTest {
 
@@ -73,7 +74,7 @@ class SseRedisSubscriberTest {
         private final List<UserSend> userSends = new ArrayList<>();
 
         RecordingSseService(ObjectMapper objectMapper) {
-            super(objectMapper, userId -> new NotificationPreferenceProvider.Preferences(true, true, true),
+            super(objectMapper, userId -> new NotificationPreferenceProvider.Preferences(ON, ON, ON),
                     new SyncTaskExecutor());
         }
 

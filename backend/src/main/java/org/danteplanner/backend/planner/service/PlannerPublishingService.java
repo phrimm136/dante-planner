@@ -7,7 +7,7 @@ import org.danteplanner.backend.planner.exception.PlannerValidationException;
 import org.danteplanner.backend.planner.dto.PlannerResponse;
 import org.danteplanner.backend.planner.dto.ToggleOwnerNotificationsResponse;
 import org.danteplanner.backend.planner.dto.UpsertPlannerRequest;
-import org.danteplanner.backend.planner.entity.Listing;
+import org.danteplanner.backend.moderation.api.Listing;
 import org.danteplanner.backend.planner.entity.MDCategory;
 import org.danteplanner.backend.planner.entity.Publication;
 import org.danteplanner.backend.planner.entity.PublishOutcome;
@@ -179,7 +179,7 @@ public class PlannerPublishingService {
                 FreshnessDeclarations.declare(new FreshnessScope.Planner(plannerId), new FreshnessScope.Global());
             }
         }
-        return moderated(planner, planner.publication().withdrawn(), planner.listing());
+        return new ModeratedPlanner(planner.id(), planner.content().title(), planner.listing());
     }
 
     private WithdrawalOutcome withdraw(StoredPlanner planner, ModeratorAction.Withdrawal action) {
@@ -203,7 +203,7 @@ public class PlannerPublishingService {
             }
             case NOTHING -> throw PlannerAccessGuard.absent(plannerId);
         }
-        return moderated(planner, planner.publication(), listing);
+        return new ModeratedPlanner(planner.id(), planner.content().title(), listing);
     }
 
     private WriteOutcome relist(UUID plannerId, Listing listing) {
@@ -211,15 +211,6 @@ public class PlannerPublishingService {
             case Listing.Listed listed -> WriteOutcome.of(moderationRepository.unhide(plannerId));
             case Listing.Hidden(Long by, String reason, Instant at) ->
                     WriteOutcome.of(moderationRepository.hide(plannerId, by, reason, at));
-        };
-    }
-
-    private static ModeratedPlanner moderated(StoredPlanner planner, Publication publication, Listing listing) {
-        return switch (listing) {
-            case Listing.Listed listed -> new ModeratedPlanner(planner.id(), planner.content().title(),
-                    publication.isPublished(), false, null, null, null);
-            case Listing.Hidden(Long by, String reason, Instant at) -> new ModeratedPlanner(planner.id(),
-                    planner.content().title(), publication.isPublished(), true, by, reason, at);
         };
     }
 

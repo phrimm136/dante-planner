@@ -3,7 +3,7 @@ package org.danteplanner.backend.planner.repository;
 import org.jspecify.annotations.Nullable;
 
 import org.danteplanner.backend.planner.entity.Device;
-import org.danteplanner.backend.planner.entity.Listing;
+import org.danteplanner.backend.moderation.api.Listing;
 import org.danteplanner.backend.planner.entity.PlannerStatus;
 import org.danteplanner.backend.planner.entity.PlannerType;
 import org.danteplanner.backend.planner.entity.Publication;

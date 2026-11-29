@@ -1,6 +1,6 @@
 package org.danteplanner.backend.moderation;
 
-import org.danteplanner.backend.planner.entity.Listing;
+import org.danteplanner.backend.moderation.api.Listing;
 import org.danteplanner.backend.planner.entity.Takedown;
 import javax.sql.DataSource;
 

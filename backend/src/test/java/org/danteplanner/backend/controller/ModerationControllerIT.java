@@ -253,7 +253,6 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
                             .cookie(moderatorCookie()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.plannerId").value(testPlanner.id().toString()))
-                    .andExpect(jsonPath("$.published").value(false))
                     .andExpect(jsonPath("$.message").value("Planner unpublished successfully"));
         }
 

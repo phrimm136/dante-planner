@@ -1,4 +1,4 @@
-package org.danteplanner.backend.planner.entity;
+package org.danteplanner.backend.moderation.api;
 
 import org.jspecify.annotations.Nullable;
 
