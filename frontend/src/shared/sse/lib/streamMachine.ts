@@ -1,5 +1,5 @@
 import { Duration, type Instant } from '@/lib/time'
-import { assertNever } from '@/lib/utils'
+import { assertNever } from '@/lib/assertNever'
 
 export type Phase =
   | { readonly kind: 'waiting'; readonly until: Instant }

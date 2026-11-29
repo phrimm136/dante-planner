@@ -17,7 +17,7 @@ import { useEGOGiftListSpec } from '@/shared/egoGift'
 import { EXPORT_FILE_EXTENSION, EXPORT_MAX_FILE_SIZE, SECTION_STYLES } from '@/lib/constants'
 import { downloadBlob } from '@/lib/downloadBlob'
 import { generateUUID } from '@/lib/uuid'
-import { assertNever } from '@/lib/utils'
+import { assertNever } from '@/lib/assertNever'
 import { ok, err } from '@/lib/result'
 import {
   IMPORT_OUTCOME_TOASTS,

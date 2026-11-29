@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { assertNever } from '@/lib/utils'
+import { assertNever } from '@/lib/assertNever'
 import { sseTransport, type FrameSignal, type TransportEvent } from '../sseStream'
 
 const encoder = new TextEncoder()

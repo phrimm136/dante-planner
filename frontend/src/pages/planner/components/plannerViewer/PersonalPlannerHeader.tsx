@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronsRight, Edit, Trash2, Upload } from 'lucide-react'
 
-import { assertNever } from '@/lib/utils'
+import { assertNever } from '@/lib/assertNever'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { I18N_LOCALE_MAP } from '@/lib/constants'

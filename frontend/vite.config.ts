@@ -140,6 +140,12 @@ function staticFile404Plugin(): Plugin {
   }
 }
 
+const HASHED_FILE_NAMES = {
+  entryFileNames: 'a/[hash:12].js',
+  chunkFileNames: 'a/[hash:12].js',
+  assetFileNames: 'a/[hash:12][extname]',
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
@@ -179,13 +185,14 @@ export default defineConfig({
     stringify: true,
   },
   publicDir: false,
+  worker: {
+    rolldownOptions: { output: HASHED_FILE_NAMES },
+  },
   build: {
     assetsInlineLimit: (filePath) => (FONT_ASSET.test(filePath) ? false : undefined),
     rolldownOptions: {
       output: {
-        entryFileNames: 'a/[hash:12].js',
-        chunkFileNames: 'a/[hash:12].js',
-        assetFileNames: 'a/[hash:12][extname]',
+        ...HASHED_FILE_NAMES,
         // Vendor splitter. Rolldown evaluates groups in order, first match wins —
         // mirrors the old manualChunks if-chain (react-vendor must precede the
         // react-i18next/react-router matchers; the `react` trailing slash keeps it

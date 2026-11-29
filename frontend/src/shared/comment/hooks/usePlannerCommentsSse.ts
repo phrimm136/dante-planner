@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 
 import { SSE_EVENTS } from '@/lib/constants'
 import { showErrorMessage } from '@/lib/errorPresentation'
-import { assertNever } from '@/lib/utils'
+import { assertNever } from '@/lib/assertNever'
 import {
   SseEnvelopeSchema,
   commentStreamPolicy,
@@ -81,6 +81,7 @@ export function usePlannerCommentsSse(plannerId: string) {
   }
 
   useSseEngine({
+    host: 'tab',
     shouldConnect: !!plannerId,
     url: `/api/planner/${plannerId}/comments/events`,
     policy: commentStreamPolicy(() => showErrorMessage('planner:sync.removedOnAnotherDevice')),

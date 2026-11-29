@@ -8,10 +8,6 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-export function assertNever(value: never): never {
-  throw new Error(`Unhandled union member: ${JSON.stringify(value)}`)
-}
-
 /**
  * Object.entries that keeps a branded/literal key type. Sound only for records
  * whose keys were validated to K at the boundary (e.g. zod record schemas) —

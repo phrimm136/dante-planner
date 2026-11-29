@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { SSE_EVENTS, type SseEventType } from '@/lib/constants'
+import { SSE_EVENTS, type SseEventType } from '@/lib/constants/api'
 import { err, ok, type Result } from '@/lib/result'
 
 export const SseEventTypeSchema = z.enum(SSE_EVENTS)
@@ -16,6 +16,8 @@ export const SseEnvelopeSchema = z.object({
   entityId: z.string().optional(),
   payload: z.unknown().optional(),
 })
+
+export const SseConnectedSchema = z.strictObject({ account: z.string() })
 
 /**
  * The bare payload of an `account_suspended` event.

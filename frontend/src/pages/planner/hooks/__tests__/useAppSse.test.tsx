@@ -92,7 +92,7 @@ const ALL_OFF = {
   notifyRecommendations: false,
   notifyNewPublications: false,
 }
-const USER = { id: 'u1' }
+const USER = { id: 'u1', usernameSuffix: 'ab12c' }
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -283,6 +283,7 @@ describe('useAppSse — event → effect map', () => {
     renderHook(() => useAppSse(), { wrapper })
     await flushConnectDelay()
     const stream = lastStream()
+    await emit(stream, SSE_EVENTS.CONNECTED, { account: USER.usernameSuffix })
     invalidateSpy.mockClear()
     setDataSpy.mockClear()
     return { stream, invalidateSpy, setDataSpy, queryClient }

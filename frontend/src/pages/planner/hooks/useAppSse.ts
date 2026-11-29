@@ -5,12 +5,12 @@ import i18n from '@/lib/i18n'
 import { COMMENT_ANCHOR_PREFIX, SSE_EVENTS } from '@/lib/constants'
 import { formatUsername } from '@/lib/formatUsername'
 import type { Result } from '@/lib/result'
-import { assertNever } from '@/lib/utils'
+import { assertNever } from '@/lib/assertNever'
 import {
-  APP_STREAM_POLICY,
   SseAccountSuspendedSchema,
   parseSsePayload,
   useSseEngine,
+  type SseEngineConfig,
   type SseEvent,
 } from '@/shared/sse'
 import {
@@ -26,7 +26,7 @@ import { useUserSettingsQuery, userSettingsKeys } from '@/shared/userSettings'
 
 import type { SseNotificationEvent, NotificationType } from '@/shared/notifications'
 
-const APP_SSE_PATH = '/api/sse/subscribe'
+const SSE_CLOSED: SseEngineConfig = { host: 'closed' }
 
 type NotificationTitle =
   | { readonly kind: 'shown'; readonly key: string }
@@ -98,8 +98,6 @@ export function useAppSse(): void {
 
   const { data: user } = useAuthQueryNonBlocking()
   const { data: settings, isLoading: isSettingsLoading } = useUserSettingsQuery()
-  const isAuthenticated = !!user
-
   const syncEnabled = !isSettingsLoading && settings?.syncEnabled === true
   const notificationsEnabled =
     !isSettingsLoading &&
@@ -107,7 +105,7 @@ export function useAppSse(): void {
       settings?.notifyRecommendations === true ||
       settings?.notifyNewPublications === true)
 
-  const shouldConnect = isAuthenticated && (syncEnabled || notificationsEnabled)
+  const wantsStream = syncEnabled || notificationsEnabled
 
   const handleNotification = (data: string) => {
     void queryClient.invalidateQueries({ queryKey: notificationQueryKeys.all })
@@ -175,11 +173,18 @@ export function useAppSse(): void {
     }
   }
 
-  useSseEngine({
-    shouldConnect,
-    url: APP_SSE_PATH,
-    policy: APP_STREAM_POLICY,
-    onEvent,
-    refetchOnReconnect: [notificationQueryKeys.all, authQueryKeys.me, userSettingsKeys.settings()],
-  })
+  useSseEngine(
+    user && wantsStream
+      ? {
+          host: 'browser',
+          account: user.usernameSuffix,
+          onEvent,
+          refetchOnReconnect: [
+            notificationQueryKeys.all,
+            authQueryKeys.me,
+            userSettingsKeys.settings(),
+          ],
+        }
+      : SSE_CLOSED,
+  )
 }
