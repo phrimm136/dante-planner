@@ -394,10 +394,8 @@ class PlannerPublishingServiceTest {
             StoredPlanner planner = testPlannerBuilder().published(false).build();
             when(plannerRepository.findAggregate(planner.id())).thenReturn(Optional.of(planner));
 
-            ModeratedPlanner result = publishingService.withdrawFromPublicView(
-                    planner.id(), new ModeratorAction.Unpublish());
+            publishingService.withdrawFromPublicView(planner.id(), new ModeratorAction.Unpublish());
 
-            assertThat(result.published()).isFalse();
             verify(catalogRepository, never()).deleteByPlannerId(any());
         }
 
@@ -410,7 +408,6 @@ class PlannerPublishingServiceTest {
                     planner.id(), new ModeratorAction.Unpublish());
 
             assertThat(result.id()).isEqualTo(planner.id());
-            assertThat(result.published()).isFalse();
             verify(catalogRepository).deleteByPlannerId(planner.id());
         }
 

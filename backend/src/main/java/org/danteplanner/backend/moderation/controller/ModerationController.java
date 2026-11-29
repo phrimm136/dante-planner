@@ -91,8 +91,7 @@ public class ModerationController {
         log.info("Moderator {} unpublishing planner {}", actor.userId(), plannerId);
 
         ModeratedPlanner planner = plannerModerationService.unpublishPlanner(actor.userId(), plannerId);
-        return ResponseEntity.ok(new UnpublishPlannerResponse(
-                planner.id(), planner.published(), "Planner unpublished successfully"));
+        return ResponseEntity.ok(new UnpublishPlannerResponse(planner.id(), "Planner unpublished successfully"));
     }
 
     @RestrictionExempt(reason = "privileged route: PrivilegedRouteRules checks the live actor")

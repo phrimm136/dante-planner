@@ -32,13 +32,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
+import static org.danteplanner.backend.shared.dto.NotificationSetting.ON;
+import static org.danteplanner.backend.shared.dto.NotificationSetting.OFF;
 
 class SseSubscribeDrainRaceTest {
 
     private static final Long USER_ID = 7L;
     private static final UUID DEVICE_ID = UUID.fromString("00000000-0000-0000-0000-0000000000d1");
     private static final NotificationPreferenceProvider.Preferences PREFERENCES =
-            new NotificationPreferenceProvider.Preferences(true, true, false);
+            new NotificationPreferenceProvider.Preferences(ON, ON, OFF);
 
     @Test
     void subscribe_WhenTheDrainLandsDuringThePreferenceLookup_DoesNotThrow() {

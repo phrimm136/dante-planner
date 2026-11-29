@@ -8,6 +8,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.junit.jupiter.api.Tag;
 
 import org.danteplanner.backend.config.TestConfig;
+import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.shared.sse.NotificationPreferenceProvider;
 import org.danteplanner.backend.shared.sse.NotificationPreferenceProvider.Preferences;
 import org.danteplanner.backend.support.NotificationPreferencesContract;
@@ -41,7 +42,8 @@ class NotificationPreferencesContractIT extends SharedMySqlContainerSupport impl
     @Override
     public void set(Long userId, Preferences userPreferences) {
         userSettingsService.updateSettings(userId, new UpdateUserSettingsRequest(null,
-                userPreferences.notifyComments(), userPreferences.notifyRecommendations(),
-                userPreferences.notifyNewPublications()));
+                userPreferences.notifyComments() == NotificationSetting.ON,
+                userPreferences.notifyRecommendations() == NotificationSetting.ON,
+                userPreferences.notifyNewPublications() == NotificationSetting.ON));
     }
 }

@@ -7,10 +7,12 @@ import org.danteplanner.backend.user.api.UserSummary;
 import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.sse.NotificationPreferenceProvider;
 import org.danteplanner.backend.user.api.UserNotFoundException;
+import static org.danteplanner.backend.shared.dto.NotificationSetting.ON;
+import static org.danteplanner.backend.shared.dto.NotificationSetting.OFF;
 
 public class FakeNotificationPreferences implements NotificationPreferenceProvider {
 
-    private static final Preferences DEFAULTS = new Preferences(true, true, false);
+    private static final Preferences DEFAULTS = new Preferences(ON, ON, OFF);
 
     private final FakeUsers users;
     private final Map<Long, Preferences> preferences = new HashMap<>();

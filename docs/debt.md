@@ -486,7 +486,7 @@ switch cannot poison dev credentials.
   delivers that type to its own settings cache. The two stream hooks carry an empty arm for it
   because the vocabulary is checked against the server's list as a whole. Worth doing when the
   vocabulary file can mark a type as server-only: drop the constant and the arms.
-  re-check: `rg -qF 'SETTINGS_INVALIDATED("settings:invalidated", false, UserDelivery.SETTINGS_CACHE)' backend/src/main/java/org/danteplanner/backend/shared/entity/SseEventType.java && rg -q 'SETTINGS_INVALIDATED' frontend/src/lib/constants/api.ts`
+  re-check: `rg -qF 'SETTINGS_INVALIDATED("settings:invalidated", PayloadDelivery.ENVELOPE, UserDelivery.SETTINGS_CACHE)' backend/src/main/java/org/danteplanner/backend/shared/entity/SseEventType.java && rg -q 'SETTINGS_INVALIDATED' frontend/src/lib/constants/api.ts`
 - 2026-08-16 — The pull pass counts purges it did not verify (`purgeLocalPlanners` discards
 `deleteLocal`'s Result) and a failed background sync marks the session synced with no
 retry and no indicator (`hasSyncedRef` set on error; the `isSyncing` consumer is a TODO in
@@ -1864,3 +1864,7 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   can run so (`controller.type: daemonset`, `alloy.mounts.varlog`). Worth deciding when a fault
   during a shutdown has to be explained and its log lines are missing.
   re-check: `rg -q 'loki.source.kubernetes' deploy/chart/templates/alloy-logs.yaml`
+- `moderation.api.Listing.Hidden` carries `@Nullable Long by` past the row that reads it, so a
+  hidden planner whose moderator is unknown is a null inside the code, not a case. Worth a case of
+  its own (a moderator, or none recorded) when the hide history is next read or written.
+  re-check: `rg -q 'record Hidden\(@Nullable Long by' backend/src/main/java/org/danteplanner/backend/moderation/api/Listing.java`

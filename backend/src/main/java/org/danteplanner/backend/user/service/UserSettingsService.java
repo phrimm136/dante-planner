@@ -4,6 +4,7 @@ import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.danteplanner.backend.user.dto.UpdateUserSettingsRequest;
 import org.danteplanner.backend.user.dto.UserSettingsResponse;
@@ -64,11 +65,14 @@ public class UserSettingsService implements NotificationPreferenceProvider {
     @Override
     @Transactional
     public Preferences preferencesOf(Long userId) {
-        UserSettings settings = getOrCreateEntity(userId);
+        return preferencesOf(getOrCreateEntity(userId));
+    }
+
+    private static Preferences preferencesOf(UserSettings settings) {
         return new Preferences(
-                settings.isNotifyComments(),
-                settings.isNotifyRecommendations(),
-                settings.isNotifyNewPublications());
+                settings.isNotifyComments() ? NotificationSetting.ON : NotificationSetting.OFF,
+                settings.isNotifyRecommendations() ? NotificationSetting.ON : NotificationSetting.OFF,
+                settings.isNotifyNewPublications() ? NotificationSetting.ON : NotificationSetting.OFF);
     }
 
     @Transactional

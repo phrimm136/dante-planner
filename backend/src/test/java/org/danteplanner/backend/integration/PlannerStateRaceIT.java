@@ -36,7 +36,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import org.danteplanner.backend.config.TestConfig;
-import org.danteplanner.backend.moderation.api.ModeratedPlanner;
 import org.danteplanner.backend.moderation.dto.HidePlannerRequest;
 import org.danteplanner.backend.moderation.service.PlannerModerationService;
 import org.danteplanner.backend.planner.entity.PlannerStats;
@@ -198,13 +197,12 @@ class PlannerStateRaceIT extends SharedMySqlContainerSupport {
         UUID unlisted = draft();
 
         for (UUID id : List.of(listed, unlisted)) {
-            ModeratedPlanner taken = moderationService.deletePlanner(moderator.getId(), id, "first");
-            assertThat(taken.published()).isFalse();
+            moderationService.deletePlanner(moderator.getId(), id, "first");
             assertAgrees(id, false);
             Instant stamp = moderation(id).getTakenDownAt();
             assertThat(stamp).isNotNull();
 
-            assertThat(moderationService.deletePlanner(moderator.getId(), id, "again").published()).isFalse();
+            moderationService.deletePlanner(moderator.getId(), id, "again");
             assertThat(moderation(id).getTakenDownAt()).isEqualTo(stamp);
         }
     }

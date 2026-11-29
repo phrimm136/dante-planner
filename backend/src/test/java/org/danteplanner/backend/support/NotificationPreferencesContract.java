@@ -9,6 +9,8 @@ import org.danteplanner.backend.user.entity.User;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.danteplanner.backend.shared.dto.NotificationSetting.ON;
+import static org.danteplanner.backend.shared.dto.NotificationSetting.OFF;
 
 public interface NotificationPreferencesContract {
 
@@ -24,13 +26,23 @@ public interface NotificationPreferencesContract {
     default void preferencesOf_WhenTheUserHasNoSettings_AnswersTheDefaults() {
         User user = persisted(UsersContract.newUser().build());
 
-        assertThat(preferences().preferencesOf(user.getId())).isEqualTo(new Preferences(true, true, false));
+        assertThat(preferences().preferencesOf(user.getId())).isEqualTo(new Preferences(ON, ON, OFF));
     }
 
     @Test
     default void preferencesOf_WhenTheUserSetThem_AnswersTheSetValues() {
         User user = persisted(UsersContract.newUser().build());
-        Preferences chosen = new Preferences(false, true, true);
+        Preferences chosen = new Preferences(OFF, ON, ON);
+
+        set(user.getId(), chosen);
+
+        assertThat(preferences().preferencesOf(user.getId())).isEqualTo(chosen);
+    }
+
+    @Test
+    default void preferencesOf_WhenTheUserTurnsRecommendationsOff_AnswersThemOff() {
+        User user = persisted(UsersContract.newUser().build());
+        Preferences chosen = new Preferences(ON, OFF, ON);
 
         set(user.getId(), chosen);
 

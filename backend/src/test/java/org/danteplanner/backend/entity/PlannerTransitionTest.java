@@ -1,6 +1,6 @@
 package org.danteplanner.backend.entity;
 
-import org.danteplanner.backend.planner.entity.Listing;
+import org.danteplanner.backend.moderation.api.Listing;
 import org.danteplanner.backend.planner.entity.Publication;
 import org.danteplanner.backend.planner.entity.Publication.Draft;
 import org.danteplanner.backend.planner.entity.Publication.Published;

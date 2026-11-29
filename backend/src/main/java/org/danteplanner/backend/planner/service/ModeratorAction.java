@@ -1,6 +1,6 @@
 package org.danteplanner.backend.planner.service;
 
-import org.danteplanner.backend.planner.entity.Listing;
+import org.danteplanner.backend.moderation.api.Listing;
 
 import java.time.Instant;
 

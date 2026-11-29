@@ -1,5 +1,6 @@
 package org.danteplanner.backend.shared.sse;
 
+import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.shared.security.Viewer;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -178,9 +179,9 @@ public class SseService extends AbstractSseService<Long> {
         NotificationPreferenceProvider.Preferences settings = cacheSettingsIfAbsent(userId);
 
         return switch (type) {
-            case NOTIFY_COMMENT -> settings.notifyComments();
-            case NOTIFY_RECOMMENDED -> settings.notifyRecommendations();
-            case NOTIFY_PUBLISHED -> settings.notifyNewPublications();
+            case NOTIFY_COMMENT -> settings.notifyComments() == NotificationSetting.ON;
+            case NOTIFY_RECOMMENDED -> settings.notifyRecommendations() == NotificationSetting.ON;
+            case NOTIFY_PUBLISHED -> settings.notifyNewPublications() == NotificationSetting.ON;
             case COMMENT_ADDED, SETTINGS_INVALIDATED, ACCOUNT_SUSPENDED -> true;
         };
     }

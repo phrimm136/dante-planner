@@ -1,7 +1,7 @@
 package org.danteplanner.backend.controller;
 
 import org.danteplanner.backend.planner.repository.PlannerModerationRepository;
-import org.danteplanner.backend.planner.entity.Listing;
+import org.danteplanner.backend.moderation.api.Listing;
 import org.danteplanner.backend.planner.entity.PlannerModeration;
 import jakarta.servlet.http.Cookie;
 import org.danteplanner.backend.moderation.api.PlannerModerationTarget;
