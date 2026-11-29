@@ -18,6 +18,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
+import jakarta.persistence.Entity;
+
+import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.failure.CommandOutcome;
 import org.danteplanner.backend.shared.failure.Result;
 
@@ -111,6 +114,7 @@ final class DecisionPurityFixtures {
 
     static final class WindowHolder {
 
+        @MutableState
         private static final ThreadLocal<Window> HOLDER = ThreadLocal.withInitial(Window.Closed::new);
 
         static Window window() {
@@ -160,6 +164,7 @@ final class DecisionPurityFixtures {
     static final class Ledger {
 
         private final Pricing pricing;
+        @MutableState
         private final ConcurrentHashMap<String, Integer> counts = new ConcurrentHashMap<>();
 
         Ledger(Pricing pricing) {
@@ -260,6 +265,7 @@ final class DecisionPurityFixtures {
 
     static final class Cache {
 
+        @MutableState
         private final ConcurrentHashMap<String, Integer> entries = new ConcurrentHashMap<>();
 
         Choice decide() {
@@ -306,6 +312,20 @@ final class DecisionPurityFixtures {
         }
     }
 
+    @Entity
+    static class PersistedRow {
+
+        private Status status = Status.DRAFT;
+
+        void publish() {
+            status = Status.LIVE;
+        }
+
+        Status getStatus() {
+            return status;
+        }
+    }
+
     static final class Ranks {
 
         private static final Map<String, Integer> BY_NAME = Map.of("left", 1);
@@ -317,6 +337,7 @@ final class DecisionPurityFixtures {
 
     static final class Seen {
 
+        @MutableState
         private static final Map<String, Integer> BY_NAME = new HashMap<>();
 
         static void remember(String name) {
@@ -330,6 +351,7 @@ final class DecisionPurityFixtures {
 
     static final class Slots {
 
+        @MutableState
         private static final int[] USED = new int[1];
 
         static void use() {
@@ -354,26 +376,12 @@ final class DecisionPurityFixtures {
 
     static final class Pool {
 
+        @MutableState
         private static final Set<String> NAMES = new HashSet<>();
 
         static Choice decide(Set<String> given) {
             Set<String> kept = new HashSet<>(given);
             NAMES.retainAll(kept);
-            return kept.isEmpty() ? new Choice.Left() : new Choice.Right();
-        }
-    }
-
-    static final class Broken {
-
-        private static final Set<String> NAMES = Set.of(unavailable());
-
-        private static String unavailable() {
-            throw new IllegalStateException("no value");
-        }
-
-        static Choice decide(Set<String> given) {
-            Set<String> kept = new HashSet<>(given);
-            kept.retainAll(NAMES);
             return kept.isEmpty() ? new Choice.Left() : new Choice.Right();
         }
     }

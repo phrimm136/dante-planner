@@ -175,7 +175,7 @@ public class JwtAuthenticationFilter extends ChainAuthenticationFilter {
     private SessionOutcome establishAuthentication(HttpServletRequest request, HttpServletResponse response)
             throws IOException {
         return switch (cookieUtils.getCookieValue(request, CookieConstants.ACCESS_TOKEN)
-                .<CookieToken>map(CookieToken.Presented::new).orElseGet(CookieToken.Absent::new)) {
+                .<CookieToken>fold(CookieToken.Presented::new, CookieToken.Absent::new)) {
             case CookieToken.Absent absent -> refreshOrReportOutage(request, response);
             case CookieToken.Presented access -> switch (accessTokenAuthenticator.authenticate(access.token(), request)) {
                 case AUTHENTICATED -> new SessionOutcome.Authenticated();
@@ -218,7 +218,7 @@ public class JwtAuthenticationFilter extends ChainAuthenticationFilter {
     private SessionOutcome attemptAutoRefresh(HttpServletRequest request, HttpServletResponse response) {
         try {
             return switch (cookieUtils.getCookieValue(request, CookieConstants.REFRESH_TOKEN)
-                    .<CookieToken>map(CookieToken.Presented::new).orElseGet(CookieToken.Absent::new)) {
+                    .<CookieToken>fold(CookieToken.Presented::new, CookieToken.Absent::new)) {
                 case CookieToken.Absent absent -> {
                     log.debug("No refresh token available for auto-refresh");
                     yield new SessionOutcome.Guest();

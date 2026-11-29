@@ -26,6 +26,9 @@ import io.lettuce.core.codec.StringCodec;
 import io.micrometer.core.instrument.Counter;
 import lombok.extern.slf4j.Slf4j;
 
+import org.danteplanner.backend.shared.MutableState;
+import org.danteplanner.backend.shared.failure.CommandOutcome;
+
 @Slf4j
 final class RaiseBatcher implements AutoCloseable {
 
@@ -50,7 +53,17 @@ final class RaiseBatcher implements AutoCloseable {
 
     private static final long NOT_ACKNOWLEDGED = 0;
 
-    private record RaiseRequest(String[] keys, String[] arguments, CompletableFuture<Boolean> raised) {
+    enum RaiseOutcome implements CommandOutcome {
+        RAISED,
+        FAILED
+    }
+
+    private enum EnqueueOutcome implements CommandOutcome {
+        QUEUED,
+        CLOSED
+    }
+
+    private record RaiseRequest(String[] keys, String[] arguments, CompletableFuture<RaiseOutcome> raised) {
     }
 
     private final Supplier<Endpoint> endpointFactory;
@@ -62,9 +75,13 @@ final class RaiseBatcher implements AutoCloseable {
     private final Counter waitTimeouts;
     private final Counter raiseAbandoned;
     private final LongSupplier clock;
+    @MutableState
     private final BlockingQueue<RaiseRequest> queue = new LinkedBlockingQueue<>();
+    @MutableState
     private WorkerState workerState = new WorkerState.Idle();
+    @MutableState
     private volatile Opened opened = new Opened.None();
+    @MutableState
     private Link link = new Link.Unlinked();
 
     RaiseBatcher(Supplier<Endpoint> endpointFactory, int waitReplicas, Duration waitBound, Duration margin,
@@ -80,23 +97,26 @@ final class RaiseBatcher implements AutoCloseable {
         this.clock = clock;
     }
 
-    boolean raise(String[] keys, String[] arguments) {
+    RaiseOutcome raise(String[] keys, String[] arguments) {
         RaiseRequest request = new RaiseRequest(keys, arguments, new CompletableFuture<>());
-        if (!enqueue(request)) {
-            log.warn("Freshness markers {} not raised: marker store closed", List.of(keys));
-            fail(List.of(request));
-            return false;
+        switch (enqueue(request)) {
+            case CLOSED -> {
+                log.warn("Freshness markers {} not raised: marker store closed", List.of(keys));
+                fail(List.of(request));
+                return RaiseOutcome.FAILED;
+            }
+            case QUEUED -> { }
         }
         try {
             return request.raised().get(bound.toNanos(), TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
             raiseAbandoned.increment();
-            return false;
+            return RaiseOutcome.FAILED;
         } catch (ExecutionException e) {
-            return false;
+            return RaiseOutcome.FAILED;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return false;
+            return RaiseOutcome.FAILED;
         }
     }
 
@@ -129,10 +149,10 @@ final class RaiseBatcher implements AutoCloseable {
         }
     }
 
-    private synchronized boolean enqueue(RaiseRequest request) {
+    private synchronized EnqueueOutcome enqueue(RaiseRequest request) {
         switch (workerState) {
             case WorkerState.Closed closed -> {
-                return false;
+                return EnqueueOutcome.CLOSED;
             }
             case WorkerState.Started started when started.thread().isAlive() -> {
             }
@@ -140,7 +160,7 @@ final class RaiseBatcher implements AutoCloseable {
             case WorkerState.Idle idle -> startWorker();
         }
         queue.add(request);
-        return true;
+        return EnqueueOutcome.QUEUED;
     }
 
     private void startWorker() {
@@ -166,17 +186,16 @@ final class RaiseBatcher implements AutoCloseable {
                 List<RaiseRequest> batch = new ArrayList<>();
                 batch.add(queue.take());
                 queue.drainTo(batch, MAX_BATCH - 1);
-                boolean sent;
+                RaiseOutcome sent;
                 try {
                     sent = send(batch);
                 } catch (VirtualMachineError e) {
                     fail(batch);
                     throw e;
                 }
-                if (sent) {
-                    batch.forEach(request -> request.raised().complete(true));
-                } else {
-                    fail(batch);
+                switch (sent) {
+                    case RAISED -> batch.forEach(request -> request.raised().complete(RaiseOutcome.RAISED));
+                    case FAILED -> fail(batch);
                 }
             }
         } catch (InterruptedException e) {
@@ -189,18 +208,15 @@ final class RaiseBatcher implements AutoCloseable {
     private void fail(List<RaiseRequest> requests) {
         requests.forEach(request -> {
             raiseFailures.increment();
-            request.raised().complete(false);
+            request.raised().complete(RaiseOutcome.FAILED);
         });
     }
 
-    private boolean send(List<RaiseRequest> batch) {
+    private RaiseOutcome send(List<RaiseRequest> batch) {
         long deadline = clock.getAsLong() + bound.toNanos();
         try {
-            long acknowledged = replicate(batch, deadline);
-            if (acknowledged < waitReplicas) {
-                waitTimeouts.increment();
-            }
-            return true;
+            replicate(batch, deadline);
+            return RaiseOutcome.RAISED;
         } catch (RedisException e) {
             log.warn("Freshness markers of {} requests not raised: marker store unavailable", batch.size(), e);
         } catch (VirtualMachineError e) {
@@ -209,18 +225,22 @@ final class RaiseBatcher implements AutoCloseable {
             log.error("Freshness markers of {} requests not raised: the raise failed", batch.size(), e);
         }
         closeConnection();
-        return false;
+        return RaiseOutcome.FAILED;
     }
 
-    private long replicate(List<RaiseRequest> batch, long deadline) {
+    private void replicate(List<RaiseRequest> batch, long deadline) {
         Link.Linked linked = linked(deadline);
+        long acknowledged;
         try {
-            return pipeline(linked.connection().async(), linked.scriptSha(), batch, deadline);
+            acknowledged = pipeline(linked.connection().async(), linked.scriptSha(), batch, deadline);
         } catch (RedisNoScriptException e) {
             Link.Linked reloaded = new Link.Linked(linked.connection(),
                     await(linked.connection().async().scriptLoad(RAISE_SCRIPT), deadline));
             link = reloaded;
-            return pipeline(reloaded.connection().async(), reloaded.scriptSha(), batch, deadline);
+            acknowledged = pipeline(reloaded.connection().async(), reloaded.scriptSha(), batch, deadline);
+        }
+        if (acknowledged < waitReplicas) {
+            waitTimeouts.increment();
         }
     }
 

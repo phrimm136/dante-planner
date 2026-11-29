@@ -27,7 +27,10 @@ public class MarkerStamp {
     }
 
     public void stamp() {
-        writeCapture.takeCapture().ifPresent(this::stamp);
+        switch (writeCapture.takeCapture()) {
+            case GtidWriteCapture.CaptureOutcome.Taken taken -> stamp(taken.capture());
+            case GtidWriteCapture.CaptureOutcome.NothingCaptured nothing -> { }
+        }
     }
 
     private void stamp(GtidWriteCapture.Capture capture) {

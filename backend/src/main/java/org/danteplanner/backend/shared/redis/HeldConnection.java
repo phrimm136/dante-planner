@@ -7,11 +7,14 @@ import io.lettuce.core.RedisException;
 import io.lettuce.core.api.StatefulRedisConnection;
 import java.util.List;
 
+import org.danteplanner.backend.shared.MutableState;
+
 final class HeldConnection {
 
     private static final CompletableFuture<Void> NOTHING_TO_CLOSE = CompletableFuture.completedFuture(null);
 
     private final Supplier<CompletableFuture<StatefulRedisConnection<String, String>>> connector;
+    @MutableState
     private State state = new State.Disconnected();
 
     HeldConnection(Supplier<CompletableFuture<StatefulRedisConnection<String, String>>> connector) {
@@ -21,7 +24,7 @@ final class HeldConnection {
     synchronized CompletableFuture<String> ping() {
         return switch (state) {
             case State.Closed closed -> CompletableFuture.failedFuture(new RedisException("Redis role probe closed"));
-            case State.Held held when !held.pingFailed() && isUsable(held.attempt()) -> pingOn(held.attempt());
+            case State.Live live when isUsable(live.attempt()) -> pingOn(live.attempt());
             case State.Held held -> pingOn(reconnect());
             case State.Disconnected disconnected -> pingOn(reconnect());
         };
@@ -39,7 +42,7 @@ final class HeldConnection {
     private CompletableFuture<StatefulRedisConnection<String, String>> reconnect() {
         var _ = discard();
         CompletableFuture<StatefulRedisConnection<String, String>> attempt = connector.get();
-        state = new State.Held(attempt, false);
+        state = new State.Live(attempt);
         return attempt;
     }
 
@@ -47,7 +50,7 @@ final class HeldConnection {
     @SuppressWarnings("ReferenceEquality")
     private synchronized void pingFailedOn(CompletableFuture<StatefulRedisConnection<String, String>> pinged) {
         switch (state) {
-            case State.Held held when held.attempt() == pinged -> state = new State.Held(pinged, true);
+            case State.Held held when held.attempt() == pinged -> state = new State.PingFailed(pinged);
             case State.Held held -> { }
             case State.Disconnected disconnected -> { }
             case State.Closed closed -> { }
@@ -100,8 +103,15 @@ final class HeldConnection {
         record Disconnected() implements State {
         }
 
-        record Held(CompletableFuture<StatefulRedisConnection<String, String>> attempt, boolean pingFailed)
-                implements State {
+        sealed interface Held extends State {
+
+            CompletableFuture<StatefulRedisConnection<String, String>> attempt();
+        }
+
+        record Live(CompletableFuture<StatefulRedisConnection<String, String>> attempt) implements Held {
+        }
+
+        record PingFailed(CompletableFuture<StatefulRedisConnection<String, String>> attempt) implements Held {
         }
 
         record Closed(List<CompletableFuture<StatefulRedisConnection<String, String>>> inFlight) implements State {

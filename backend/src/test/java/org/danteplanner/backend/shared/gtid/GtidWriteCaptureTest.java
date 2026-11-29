@@ -7,6 +7,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import org.danteplanner.backend.shared.failure.Option;
+import org.danteplanner.backend.shared.gtid.GtidWriteCapture.CaptureOutcome;
+
 /**
  * The capture is a per-request accumulator and nothing else: resolving a commit's GTID — tracker
  * first, primary's executed set as the fallback — belongs to {@link GtidCapturingDataSource}, which
@@ -35,7 +38,7 @@ class GtidWriteCaptureTest {
         capture.recordCommit(UUID_A + ":100", GtidOrigin.TRACKER);
         capture.recordCommit(UUID_A + ":101", GtidOrigin.TRACKER);
 
-        assertThat(capture.pollCapturedGtid()).contains(UUID_A + ":100-101");
+        assertThat(capture.pollCapturedGtid()).isEqualTo(new Option.Some<>(UUID_A + ":100-101"));
     }
 
     @Test
@@ -45,7 +48,7 @@ class GtidWriteCaptureTest {
 
         assertThat(capture.pollCapturedGtid())
                 .as("a union covering only part of the request would raise the marker below a commit")
-                .contains(GLOBAL_GTID);
+                .isEqualTo(new Option.Some<>(GLOBAL_GTID));
     }
 
     @Test
@@ -55,7 +58,7 @@ class GtidWriteCaptureTest {
 
         assertThat(capture.pollCapturedGtid())
                 .as("a commit on a thread serving no request must leave no state behind")
-                .isEmpty();
+                .isEqualTo(new Option.None<>());
     }
 
     @Test
@@ -64,12 +67,12 @@ class GtidWriteCaptureTest {
 
         assertThat(capture.pollCapturedGtid())
                 .as("an idempotent no-op leaves no trace, so it must raise no marker")
-                .isEmpty();
+                .isEqualTo(new Option.None<>());
     }
 
     @Test
     void redisOnlyWrite_WhenNoTxCommitted_ReturnsEmpty() {
-        assertThat(capture.pollCapturedGtid()).isEmpty();
+        assertThat(capture.pollCapturedGtid()).isEqualTo(new Option.None<>());
     }
 
     @Test
@@ -88,7 +91,7 @@ class GtidWriteCaptureTest {
     void takeCapture_WhenOnlyTheFallbackRecorded_IsUntracked() {
         capture.recordCommit(GLOBAL_GTID, GtidOrigin.FALLBACK);
 
-        assertThat(capture.takeCapture()).contains(new GtidWriteCapture.Capture(GLOBAL_GTID, GtidOrigin.FALLBACK));
+        assertThat(capture.takeCapture()).isEqualTo(new CaptureOutcome.Taken(new GtidWriteCapture.Capture(GLOBAL_GTID, GtidOrigin.FALLBACK)));
     }
 
     @Test
@@ -96,7 +99,7 @@ class GtidWriteCaptureTest {
         capture.recordCommit(GLOBAL_GTID, GtidOrigin.FALLBACK);
         capture.recordCommit(UUID_A + ":201", GtidOrigin.TRACKER);
 
-        assertThat(capture.takeCapture()).contains(new GtidWriteCapture.Capture(UUID_A + ":1-201", GtidOrigin.TRACKER));
+        assertThat(capture.takeCapture()).isEqualTo(new CaptureOutcome.Taken(new GtidWriteCapture.Capture(UUID_A + ":1-201", GtidOrigin.TRACKER)));
     }
 
     @Test
@@ -104,8 +107,8 @@ class GtidWriteCaptureTest {
         capture.recordCommit(UUID_A + ":100", GtidOrigin.TRACKER);
         capture.takeCapture();
 
-        assertThat(capture.takeCapture()).isEmpty();
+        assertThat(capture.takeCapture()).isEqualTo(new CaptureOutcome.NothingCaptured());
         capture.recordCommit(GLOBAL_GTID, GtidOrigin.FALLBACK);
-        assertThat(capture.takeCapture()).contains(new GtidWriteCapture.Capture(GLOBAL_GTID, GtidOrigin.FALLBACK));
+        assertThat(capture.takeCapture()).isEqualTo(new CaptureOutcome.Taken(new GtidWriteCapture.Capture(GLOBAL_GTID, GtidOrigin.FALLBACK)));
     }
 }

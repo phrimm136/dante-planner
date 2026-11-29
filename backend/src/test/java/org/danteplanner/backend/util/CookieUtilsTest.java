@@ -1,7 +1,7 @@
 package org.danteplanner.backend.util;
 import org.danteplanner.backend.shared.util.CookieUtils;
 
-import java.util.Optional;
+import org.danteplanner.backend.shared.failure.Option;
 
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -128,10 +128,10 @@ class CookieUtilsTest {
             when(request.getCookies()).thenReturn(cookies);
 
             // Act
-            Optional<String> result = cookieUtils.getCookieValue(request, expectedName);
+            Option<String> result = cookieUtils.getCookieValue(request, expectedName);
 
             // Assert
-            assertThat(result).isEqualTo(Optional.of(expectedValue));
+            assertThat(result).isEqualTo(new Option.Some<>(expectedValue));
         }
 
         @Test
@@ -144,10 +144,10 @@ class CookieUtilsTest {
             when(request.getCookies()).thenReturn(cookies);
 
             // Act
-            Optional<String> result = cookieUtils.getCookieValue(request, "nonExistentCookie");
+            Option<String> result = cookieUtils.getCookieValue(request, "nonExistentCookie");
 
             // Assert
-            assertThat(result).isEmpty();
+            assertThat(result).isEqualTo(new Option.None<>());
         }
 
         @Test
@@ -156,10 +156,10 @@ class CookieUtilsTest {
             when(request.getCookies()).thenReturn(null);
 
             // Act
-            Optional<String> result = cookieUtils.getCookieValue(request, "anyCookie");
+            Option<String> result = cookieUtils.getCookieValue(request, "anyCookie");
 
             // Assert
-            assertThat(result).isEmpty();
+            assertThat(result).isEqualTo(new Option.None<>());
         }
 
         @Test
@@ -168,10 +168,10 @@ class CookieUtilsTest {
             when(request.getCookies()).thenReturn(new Cookie[0]);
 
             // Act
-            Optional<String> result = cookieUtils.getCookieValue(request, "anyCookie");
+            Option<String> result = cookieUtils.getCookieValue(request, "anyCookie");
 
             // Assert
-            assertThat(result).isEmpty();
+            assertThat(result).isEqualTo(new Option.None<>());
         }
 
         @Test
@@ -181,10 +181,10 @@ class CookieUtilsTest {
             when(request.getCookies()).thenReturn(cookies);
 
             // Act
-            Optional<String> result = cookieUtils.getCookieValue(request, "accessToken");
+            Option<String> result = cookieUtils.getCookieValue(request, "accessToken");
 
             // Assert - different case should not match
-            assertThat(result).isEmpty();
+            assertThat(result).isEqualTo(new Option.None<>());
         }
     }
 

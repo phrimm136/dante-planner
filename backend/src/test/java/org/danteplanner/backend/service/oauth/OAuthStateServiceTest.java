@@ -21,6 +21,9 @@ import java.time.Clock;
 import java.util.Base64;
 import java.util.Date;
 
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -40,15 +43,16 @@ class OAuthStateServiceTest {
     private OAuthStateService stateService;
     private AesGcmCipher aesGcmCipher;
     private ObjectMapper objectMapper;
-    private byte[] aesKey;
+    private SecretKey aesKey;
     private PrivateKey signingKey;
 
     @BeforeEach
     void setUp() throws Exception {
         signingKey = SHARED_KEYS.getPrivateKey();
 
-        aesKey = new byte[32];
-        new SecureRandom().nextBytes(aesKey);
+        byte[] aesKeyBytes = new byte[32];
+        new SecureRandom().nextBytes(aesKeyBytes);
+        aesKey = new SecretKeySpec(aesKeyBytes, "AES");
 
         JwtProperties jwtProperties = new JwtProperties(SHARED_KEYS.getPrivateKey(), SHARED_KEYS.getPublicKey(),
                 aesKey, 900000L, 604800000L);

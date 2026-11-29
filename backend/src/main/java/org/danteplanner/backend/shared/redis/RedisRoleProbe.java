@@ -9,7 +9,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -27,6 +26,7 @@ import io.lettuce.core.codec.StringCodec;
 import io.lettuce.core.resource.ClientResources;
 import lombok.extern.slf4j.Slf4j;
 
+import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.config.BoundedRedisConnections;
 import org.danteplanner.backend.shared.config.RedisConnectionConfig;
 
@@ -78,7 +78,7 @@ public class RedisRoleProbe implements AutoCloseable {
         CompletableFuture<?>[] closing =
                 probes.stream().map(probe -> probe.held().close()).toArray(CompletableFuture[]::new);
         completesBy(CompletableFuture.allOf(closing), System.nanoTime() + timeouts.runtime().toNanos(),
-                closed -> true);
+                closed -> ReplyOutcome.ANSWERED);
         client.shutdown();
     }
 
@@ -92,10 +92,14 @@ public class RedisRoleProbe implements AutoCloseable {
         List<CompletableFuture<Void>> connections = probes.stream().map(probe -> probe.connection().get()).toList();
         for (int i = 0; i < probes.size(); i++) {
             RoleProbe probe = probes.get(i);
-            boolean ponged = completesBy(pongs.get(i), deadline, PONG::equals);
-            boolean answered = ponged && completesBy(connections.get(i), deadline, connected -> true);
-            probe.advance(phase, answered);
-            if (!ponged && probe.isOpen()) {
+            ReplyOutcome pong = completesBy(pongs.get(i), deadline,
+                    reply -> PONG.equals(reply) ? ReplyOutcome.ANSWERED : ReplyOutcome.SILENT);
+            ReplyOutcome reply = switch (pong) {
+                case ANSWERED -> completesBy(connections.get(i), deadline, connected -> ReplyOutcome.ANSWERED);
+                case SILENT -> ReplyOutcome.SILENT;
+            };
+            probe.advance(phase, reply);
+            if (pong == ReplyOutcome.SILENT && probe.isOpen()) {
                 var _ = probe.held().discardUnlessConnecting();
             }
         }
@@ -111,14 +115,15 @@ public class RedisRoleProbe implements AutoCloseable {
         return connector == null ? () -> NO_CONNECTION_OF_ITS_OWN : connector::connect;
     }
 
-    private static <T> boolean completesBy(CompletableFuture<T> future, long deadline, Predicate<T> accepted) {
+    private static <T> ReplyOutcome completesBy(CompletableFuture<T> future, long deadline,
+            Function<T, ReplyOutcome> reply) {
         try {
-            return accepted.test(future.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS));
+            return reply.apply(future.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS));
         } catch (ExecutionException | TimeoutException e) {
-            return false;
+            return ReplyOutcome.SILENT;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return false;
+            return ReplyOutcome.SILENT;
         }
     }
 
@@ -144,6 +149,7 @@ public class RedisRoleProbe implements AutoCloseable {
         private final HeldConnection held;
         private final CircuitBreaker breaker;
         private final Supplier<CompletableFuture<Void>> connection;
+        @MutableState
         private ProbeStreak streak = new ProbeStreak(FAILURE_THRESHOLD);
 
         private RoleProbe(RedisRole role, HeldConnection held, CircuitBreaker breaker,
@@ -162,8 +168,8 @@ public class RedisRoleProbe implements AutoCloseable {
             return connection;
         }
 
-        private void advance(ProbePhase phase, boolean answered) {
-            ProbeStreak.Step step = phase.decide(streak, answered);
+        private void advance(ProbePhase phase, ReplyOutcome reply) {
+            ProbeStreak.Step step = phase.decide(streak, reply);
             streak = step.next();
             apply(step.transition());
         }

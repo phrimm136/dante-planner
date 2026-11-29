@@ -35,7 +35,6 @@ public class SecurityConfig {
     private final MdcLoggingFilter mdcLoggingFilter;
     private final CustomAuthenticationEntryPoint authenticationEntryPoint;
     private final ProblemAccessDeniedHandler accessDeniedHandler;
-    private final List<SecurityRuleProvider> ruleContributions;
 
     @Bean
     public static JwtProperties jwtProperties(JwtSettings settings) {
@@ -70,7 +69,8 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, List<SecurityRuleProvider> ruleContributions)
+            throws Exception {
         http
             .csrf(AbstractHttpConfigurer::disable)
 

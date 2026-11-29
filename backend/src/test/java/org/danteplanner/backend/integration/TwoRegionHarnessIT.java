@@ -36,6 +36,7 @@ import org.danteplanner.backend.planner.dto.UpsertPlannerRequest;
 import org.danteplanner.backend.shared.config.ReadSourceProperties;
 import org.danteplanner.backend.shared.config.ReadSourceSelector;
 import org.danteplanner.backend.shared.config.ReadSourcesConfig;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.freshness.FreshnessReadGuard;
 import org.danteplanner.backend.support.AuthCookies;
 import org.danteplanner.backend.support.Hang;
@@ -207,7 +208,7 @@ class TwoRegionHarnessIT extends ReplicaRoutingHarnessSupport {
         try {
             assertThat(readSourceSelector.current())
                     .as("the probe must see a skip when one is set")
-                    .contains(readSourceSelector.sources().getLast());
+                    .isEqualTo(new Option.Some<>(readSourceSelector.sources().getLast()));
         } finally {
             ReadSourceSelector.clearSkips();
         }
@@ -223,7 +224,7 @@ class TwoRegionHarnessIT extends ReplicaRoutingHarnessSupport {
 
             assertThat(readSourceSelector.current())
                     .as("no skip survives the Seoul request")
-                    .contains(replica);
+                    .isEqualTo(new Option.Some<>(replica));
             oregon().mockMvc().perform(get(plannerPath(plannerId)).cookie(session.auth(), session.device()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.title", is(PRIMARY_ONLY_TITLE)));

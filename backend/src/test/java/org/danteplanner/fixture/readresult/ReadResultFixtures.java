@@ -1,11 +1,20 @@
 package org.danteplanner.fixture.readresult;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
 
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+
+import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.failure.ReadResult;
 
@@ -325,6 +334,111 @@ public final class ReadResultFixtures {
 
         public UnmarkedPresence lookup(String name) {
             return repository.existsByName(name) ? UnmarkedPresence.FOUND : UnmarkedPresence.MISSING;
+        }
+    }
+
+    public static final class CookieReader {
+
+        public Option<String> lookup(HttpServletRequest request, String name) {
+            Cookie[] cookies = request.getCookies();
+            if (cookies != null) {
+                for (Cookie cookie : cookies) {
+                    if (name.equals(cookie.getName())) {
+                        return Option.fromNullable(cookie.getValue());
+                    }
+                }
+            }
+            return new Option.None<>();
+        }
+    }
+
+    public static final class UnmarkedCookieReader {
+
+        public Unmarked lookup(HttpServletRequest request) {
+            Cookie[] cookies = request.getCookies();
+            return cookies == null ? new Unmarked.Missing() : new Unmarked.Found(cookies[0].getValue());
+        }
+    }
+
+    public static final class SessionOpener {
+
+        public Option<String> lookup(HttpServletRequest request) {
+            request.getSession();
+            return Option.fromNullable(request.getHeader("X-Name"));
+        }
+    }
+
+    public static final class ResponseWriter {
+
+        public Option<String> lookup(HttpServletRequest request, HttpServletResponse response) {
+            response.setHeader("X-Looked-Up", request.getRequestURI());
+            return Option.fromNullable(request.getHeader("X-Name"));
+        }
+    }
+
+    public static final class ThreadLocalReader {
+
+        private static final ThreadLocal<String> CURRENT = new ThreadLocal<>();
+
+        public Option<String> lookup() {
+            return Option.fromNullable(CURRENT.get());
+        }
+    }
+
+    public static final class ThreadLocalWriter {
+
+        private static final ThreadLocal<String> CURRENT = new ThreadLocal<>();
+
+        public Option<String> lookup() {
+            Option<String> current = Option.fromNullable(CURRENT.get());
+            CURRENT.set("seen");
+            return current;
+        }
+    }
+
+    public static final class BreakerReader {
+
+        public Option<String> lookup(CircuitBreaker breaker) {
+            return breaker.getState() == CircuitBreaker.State.CLOSED
+                    ? new Option.Some<>(breaker.getName())
+                    : new Option.None<>();
+        }
+    }
+
+    public static final class BreakerTripper {
+
+        public Option<String> lookup(CircuitBreaker breaker) {
+            breaker.transitionToOpenState();
+            return new Option.Some<>(breaker.getName());
+        }
+    }
+
+    @Component
+    public static final class DeclaredReader {
+
+        @MutableState
+        private final List<String> names = new ArrayList<>();
+
+        public Option<String> lookup(String prefix) {
+            return Option.from(names.stream().filter(name -> name.startsWith(prefix)).findFirst());
+        }
+
+        public void collect(String name) {
+            names.add(name);
+        }
+    }
+
+    @Component
+    public static final class CopiedReader {
+
+        private final List<String> names;
+
+        public CopiedReader(List<String> names) {
+            this.names = List.copyOf(names);
+        }
+
+        public Option<String> lookup(String prefix) {
+            return Option.from(names.stream().filter(name -> name.startsWith(prefix)).findFirst());
         }
     }
 }

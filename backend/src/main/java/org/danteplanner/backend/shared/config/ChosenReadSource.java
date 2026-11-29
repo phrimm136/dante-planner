@@ -2,10 +2,12 @@ package org.danteplanner.backend.shared.config;
 
 import java.util.function.Function;
 
+import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.failure.Option;
 
 public final class ChosenReadSource {
 
+    @MutableState
     private static final ThreadLocal<Option<ReadSourceSelector.Source>> CHOSEN =
             ThreadLocal.withInitial(Option.None::new);
 

@@ -30,6 +30,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 
+import javax.crypto.spec.SecretKeySpec;
+
 import org.danteplanner.backend.user.api.UserRole;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -83,7 +85,7 @@ class RefreshRotationServiceIT {
         new SecureRandom().nextBytes(aesKey);
 
         jwtProperties = new JwtProperties(sharedKeys.getPrivateKey(), sharedKeys.getPublicKey(),
-                aesKey, 900000L, REFRESH_TOKEN_EXPIRY);
+                new SecretKeySpec(aesKey, "AES"), 900000L, REFRESH_TOKEN_EXPIRY);
 
         tokenService = new JwtTokenService(jwtProperties, Clock.systemUTC());
         meterRegistry = new SimpleMeterRegistry();

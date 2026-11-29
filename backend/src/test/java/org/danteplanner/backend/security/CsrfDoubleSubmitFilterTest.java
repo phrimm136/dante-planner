@@ -29,6 +29,8 @@ import ch.qos.logback.classic.Level;
 import java.time.Clock;
 import java.time.Duration;
 
+import javax.crypto.spec.SecretKeySpec;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -45,7 +47,7 @@ class CsrfDoubleSubmitFilterTest {
     void setUp() {
         byte[] key = new byte[32];
         new java.security.SecureRandom().nextBytes(key);
-        JwtProperties jwtProperties = new JwtProperties(null, null, key, 900000L, 604800000L);
+        JwtProperties jwtProperties = new JwtProperties(null, null, new SecretKeySpec(key, "AES"), 900000L, 604800000L);
         CsrfTokenService csrfTokenService = new CsrfTokenService(jwtProperties, Clock.systemUTC());
         token = csrfTokenService.mint();
         expiredMinter = new CsrfTokenService(jwtProperties,

@@ -37,6 +37,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.danteplanner.backend.shared.config.ChosenReadSource;
 import org.danteplanner.backend.shared.config.ReadSourceProperties;
 import org.danteplanner.backend.shared.config.ReadSourceSelector;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.freshness.MarkerStore.MarkerView;
 
 import org.junit.jupiter.api.AfterEach;
@@ -74,7 +75,7 @@ class FreshnessReadAspectTest {
     private final List<Collection<FreshnessScope>> markerReads = new ArrayList<>();
     private final List<Boolean> transactionActiveAtMarkerRead = new ArrayList<>();
     private final Map<FreshnessScope, MarkerView> views = new LinkedHashMap<>();
-    private boolean waitApplies;
+    private FreshnessReadGuard.GtidProgress waitApplies = FreshnessReadGuard.GtidProgress.NOT_YET_APPLIED;
     private ReadSourceSelector.Source seoul;
     private ReadSourceSelector selector;
     private AnnotationConfigApplicationContext context;
@@ -186,7 +187,7 @@ class FreshnessReadAspectTest {
 
     private void unappliedMarker() {
         views.put(ENTITY, new MarkerView.At(APPLIED_FIVE));
-        waitApplies = false;
+        waitApplies = FreshnessReadGuard.GtidProgress.NOT_YET_APPLIED;
     }
 
     @Test
@@ -250,7 +251,7 @@ class FreshnessReadAspectTest {
         reads.scoped();
 
         assertThat(attemptSources()).containsExactly(SEOUL, ReadSourceProperties.PRIMARY);
-        assertThat(selector.current()).contains(seoul);
+        assertThat(selector.current()).isEqualTo(new Option.Some<>(seoul));
     }
 
     @Test
@@ -261,7 +262,7 @@ class FreshnessReadAspectTest {
         reads.scoped();
 
         assertThat(attemptSources()).containsExactly(SEOUL, ReadSourceProperties.PRIMARY);
-        assertThat(selector.current()).map(ReadSourceSelector.Source::name).contains(ReadSourceProperties.PRIMARY);
+        assertThat(selector.current().map(ReadSourceSelector.Source::name)).isEqualTo(new Option.Some<>(ReadSourceProperties.PRIMARY));
     }
 
     @Test
@@ -272,7 +273,7 @@ class FreshnessReadAspectTest {
         reads.scoped();
 
         assertThat(attemptSources()).containsExactly(SEOUL, ReadSourceProperties.PRIMARY);
-        assertThat(selector.current()).contains(seoul);
+        assertThat(selector.current()).isEqualTo(new Option.Some<>(seoul));
     }
 
     @Test

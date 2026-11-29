@@ -35,7 +35,9 @@ public final class PlannerKeywords {
             "ChargeLoad", "EmergencyChargeForceField"
     );
 
-    private static final Map<String, String> FILTER_RENAME_MAP = caseInsensitive(RENAME_MAP);
+    private static final Map<String, String> FILTER_RENAME_MAP = Collections.unmodifiableMap(RENAME_MAP.entrySet().stream()
+            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (kept, duplicate) -> kept,
+                    () -> new TreeMap<>(String.CASE_INSENSITIVE_ORDER))));
 
     private static final String CONTENT_FIELD = "selectedKeywords";
 
@@ -45,8 +47,8 @@ public final class PlannerKeywords {
     private final Set<String> dropped;
 
     private PlannerKeywords(Set<String> keywords, Set<String> dropped) {
-        this.keywords = Collections.unmodifiableSet(keywords);
-        this.dropped = Collections.unmodifiableSet(dropped);
+        this.keywords = Collections.unmodifiableSet(new LinkedHashSet<>(keywords));
+        this.dropped = Collections.unmodifiableSet(new LinkedHashSet<>(dropped));
     }
 
     public static PlannerKeywords fromClient(Collection<String> raw) {
@@ -103,11 +105,6 @@ public final class PlannerKeywords {
         return RENAME_MAP.getOrDefault(keyword, keyword);
     }
 
-    private static Map<String, String> caseInsensitive(Map<String, String> renames) {
-        Map<String, String> map = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        map.putAll(renames);
-        return Collections.unmodifiableMap(map);
-    }
 
     private static PlannerKeywords normalize(Collection<String> raw) {
         if (raw == null) {

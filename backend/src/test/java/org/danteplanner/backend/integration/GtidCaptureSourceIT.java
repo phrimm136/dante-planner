@@ -41,21 +41,23 @@ class GtidCaptureSourceIT {
     void commit_WhenTheDriverDoesNotTrackSessionState_CapturesTheSuperset() throws SQLException {
         insert(CausalHarnessSupport.PRIMARY.getJdbcUrl());
 
-        assertThat(capture.takeCapture()).hasValueSatisfying(taken -> assertThat(taken.origin()).isEqualTo(GtidOrigin.FALLBACK));
+        assertThat(capture.takeCapture()).isInstanceOfSatisfying(GtidWriteCapture.CaptureOutcome.Taken.class,
+                taken -> assertThat(taken.capture().origin()).isEqualTo(GtidOrigin.FALLBACK));
     }
 
     @Test
     void commit_WhenDriverAndServerTrack_CapturesTheTransactionsOwnGtid() throws SQLException {
         insert(trackingUrl());
 
-        assertThat(capture.takeCapture()).hasValueSatisfying(taken -> assertThat(taken.origin()).isEqualTo(GtidOrigin.TRACKER));
+        assertThat(capture.takeCapture()).isInstanceOfSatisfying(GtidWriteCapture.CaptureOutcome.Taken.class,
+                taken -> assertThat(taken.capture().origin()).isEqualTo(GtidOrigin.TRACKER));
     }
 
     @Test
     void commit_WhenDriverAndServerTrackAndNothingIsWritten_CapturesNothing() throws SQLException {
         commit(trackingUrl(), "SELECT 1");
 
-        assertThat(capture.takeCapture()).isEmpty();
+        assertThat(capture.takeCapture()).isInstanceOf(GtidWriteCapture.CaptureOutcome.NothingCaptured.class);
     }
 
     private static void execute(String sql) throws SQLException {

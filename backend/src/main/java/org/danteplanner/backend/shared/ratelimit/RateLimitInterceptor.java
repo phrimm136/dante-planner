@@ -21,6 +21,7 @@ import io.lettuce.core.RedisConnectionException;
 import io.lettuce.core.RedisException;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
+import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.config.DeviceIdResolver;
 import org.danteplanner.backend.shared.config.FrontendProperties;
 import org.danteplanner.backend.shared.config.LoginRedirect;
@@ -53,6 +54,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     private final FrontendProperties frontendProperties;
     private final ProblemWriter problemWriter;
     private final MeterRegistry meterRegistry;
+    @MutableState
     private final AtomicBoolean storeUnavailable = new AtomicBoolean();
 
     public RateLimitInterceptor(

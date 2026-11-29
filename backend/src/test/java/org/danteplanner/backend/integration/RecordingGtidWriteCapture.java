@@ -2,7 +2,6 @@ package org.danteplanner.backend.integration;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -21,9 +20,11 @@ final class RecordingGtidWriteCapture extends GtidWriteCapture {
     }
 
     @Override
-    public Optional<Capture> takeCapture() {
-        Optional<Capture> capture = super.takeCapture();
-        capture.ifPresent(taken.get()::add);
+    public CaptureOutcome takeCapture() {
+        CaptureOutcome capture = super.takeCapture();
+        if (capture instanceof CaptureOutcome.Taken(Capture captured)) {
+            taken.get().add(captured);
+        }
         return capture;
     }
 

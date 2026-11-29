@@ -9,6 +9,7 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.failure.OnUndeclared;
 
 /**
@@ -21,6 +22,7 @@ public class UndeclaredPrimaryAccessGuard implements ApplicationListener<Applica
 
     private final Counter undeclaredCounter;
     private final OnUndeclared onUndeclared;
+    @MutableState
     private final AtomicReference<Phase> phase = new AtomicReference<>(Phase.STARTING);
 
     public UndeclaredPrimaryAccessGuard(MeterRegistry meterRegistry, OnUndeclared onUndeclared) {

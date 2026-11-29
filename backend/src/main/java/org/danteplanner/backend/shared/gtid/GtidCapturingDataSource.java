@@ -10,6 +10,7 @@ import java.sql.Statement;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.WeakHashMap;
 
 import javax.sql.DataSource;
@@ -20,6 +21,8 @@ import com.mysql.cj.conf.PropertyKey;
 import com.mysql.cj.jdbc.JdbcConnection;
 import com.mysql.cj.protocol.ServerSessionStateController;
 import com.mysql.cj.protocol.ServerSessionStateController.SessionStateChange;
+
+import org.danteplanner.backend.shared.MutableState;
 
 /**
  * <p>The GTID a transaction commits is announced on the OK packet of that transaction's
@@ -39,6 +42,7 @@ public class GtidCapturingDataSource extends AbstractDataSource {
     private static final String NO_GTIDS = "";
     private static final String TRACKER_PROBE_SQL = "SELECT @@session_track_gtids";
     private static final String COMMIT = "commit";
+    private static final String OWN_GTID = "OWN_GTID";
 
     private final DataSource delegate;
     private final GtidWriteCapture capture;
@@ -47,7 +51,8 @@ public class GtidCapturingDataSource extends AbstractDataSource {
      * {@code session_track_gtids} and the driver's {@code trackSessionState} are both fixed at
      * connect time, so one probe per connection is authoritative for its lifetime.
      */
-    private final Map<JdbcConnection, Boolean> trackerActiveByConnection =
+    @MutableState
+    private final Map<JdbcConnection, SessionTracker> trackerByConnection =
             Collections.synchronizedMap(new WeakHashMap<>());
 
     public GtidCapturingDataSource(DataSource delegate, GtidWriteCapture capture) {
@@ -115,10 +120,7 @@ public class GtidCapturingDataSource extends AbstractDataSource {
             if (target.isReadOnly()) {
                 return;
             }
-            if (trackerActive(target)) {
-                return;
-            }
-            capture.recordCommit(readGlobalGtidExecuted(target), GtidOrigin.FALLBACK);
+            probeTrackerOnceThenRecordGlobalUnlessTracked(target);
         } catch (SQLException e) {
             log.warn("Could not capture the committed GTID for the freshness markers", e);
         }
@@ -151,25 +153,38 @@ public class GtidCapturingDataSource extends AbstractDataSource {
         return List.of();
     }
 
-    private boolean trackerActive(Connection target) throws SQLException {
-        JdbcConnection physical = target.unwrap(JdbcConnection.class);
-        Boolean cached = trackerActiveByConnection.get(physical);
-        if (cached != null) {
-            return cached;
+    private enum SessionTracker {
+        NAMES_OWN_GTID,
+        SILENT;
+
+        static SessionTracker of(boolean driverTracks, String serverTracker) {
+            return driverTracks && OWN_GTID.equalsIgnoreCase(serverTracker) ? NAMES_OWN_GTID : SILENT;
         }
-        boolean driverTracks =
-                physical.getPropertySet().getBooleanProperty(PropertyKey.trackSessionState).getValue();
-        boolean active;
-        try (Statement statement = target.createStatement();
-                java.sql.ResultSet rs = statement.executeQuery(TRACKER_PROBE_SQL)) {
-            active = rs.next() && namesOwnGtid(driverTracks, rs.getString(1));
-        }
-        trackerActiveByConnection.put(physical, active);
-        return active;
     }
 
-    private static boolean namesOwnGtid(boolean driverTracks, String serverTracker) {
-        return driverTracks && "OWN_GTID".equalsIgnoreCase(serverTracker);
+    private void probeTrackerOnceThenRecordGlobalUnlessTracked(Connection target) throws SQLException {
+        JdbcConnection physical = target.unwrap(JdbcConnection.class);
+        SessionTracker tracker = trackerByConnection.get(physical);
+        if (tracker == null) {
+            boolean driverTracks =
+                    physical.getPropertySet().getBooleanProperty(PropertyKey.trackSessionState).getValue();
+            tracker = SessionTracker.of(driverTracks, serverTracker(target));
+            trackerByConnection.put(physical, tracker);
+        }
+        switch (tracker) {
+            case NAMES_OWN_GTID -> { }
+            case SILENT -> capture.recordCommit(readGlobalGtidExecuted(target), GtidOrigin.FALLBACK);
+        }
+    }
+
+    private static String serverTracker(Connection target) throws SQLException {
+        try (Statement statement = target.createStatement();
+                java.sql.ResultSet rs = statement.executeQuery(TRACKER_PROBE_SQL)) {
+            if (!rs.next()) {
+                throw new SQLException("session_track_gtids probe returned no row");
+            }
+            return Objects.requireNonNull(rs.getString(1), TRACKER_PROBE_SQL);
+        }
     }
 
     private String readGlobalGtidExecuted(Connection target) throws SQLException {

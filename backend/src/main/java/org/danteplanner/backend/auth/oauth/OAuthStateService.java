@@ -20,6 +20,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.util.Base64;
 import java.util.Date;
+import javax.crypto.SecretKey;
 
 /**
  * <p>The scratchpad is <b>encrypt-then-sign</b>: the {@code {state, codeVerifier}} JSON is
@@ -42,7 +43,7 @@ public class OAuthStateService {
      */
     private static final int RANDOM_BYTE_LENGTH = 32;
 
-    private final byte[] encryptionKey;
+    private final SecretKey encryptionKey;
     private final PrivateKey privateKey;
     private final ObjectMapper objectMapper;
     private final AesGcmCipher aesGcmCipher;
@@ -70,7 +71,7 @@ public class OAuthStateService {
     public OAuthStateService(
             JwtProperties jwtProperties, ObjectMapper objectMapper, AesGcmCipher aesGcmCipher, Clock clock) {
         this.clock = clock;
-        this.encryptionKey = jwtProperties.getEncryptionKeyBytes();
+        this.encryptionKey = jwtProperties.getEncryptionKey();
         this.privateKey = jwtProperties.getPrivateKey();
         this.objectMapper = objectMapper;
         this.aesGcmCipher = aesGcmCipher;

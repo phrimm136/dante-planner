@@ -9,12 +9,14 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 public final class RedisRoleHealth {
 
     private final CircuitBreakerRegistry registry = CircuitBreakerRegistry.ofDefaults();
-    private final Map<RedisRole, CircuitBreaker> breakers = new EnumMap<>(RedisRole.class);
+    private final Map<RedisRole, CircuitBreaker> breakers;
 
     public RedisRoleHealth() {
+        Map<RedisRole, CircuitBreaker> byRole = new EnumMap<>(RedisRole.class);
         for (RedisRole role : RedisRole.values()) {
-            breakers.put(role, registry.circuitBreaker(role.breakerName()));
+            byRole.put(role, registry.circuitBreaker(role.breakerName()));
         }
+        this.breakers = Map.copyOf(byRole);
     }
 
     public boolean isAvailable(RedisRole role) {

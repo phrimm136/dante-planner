@@ -11,12 +11,12 @@ class ProbeStreakTest {
 
     private static final int THRESHOLD = 3;
     private static final int MANY = 10;
-    private static final boolean ANSWERED = true;
-    private static final boolean SILENT = false;
+    private static final ReplyOutcome ANSWERED = ReplyOutcome.ANSWERED;
+    private static final ReplyOutcome SILENT = ReplyOutcome.SILENT;
 
     private ProbeStreak streak = new ProbeStreak(THRESHOLD);
 
-    private List<ProbeStreak.Transition> after(boolean answered, int times) {
+    private List<ProbeStreak.Transition> after(ReplyOutcome answered, int times) {
         List<ProbeStreak.Transition> transitions = new ArrayList<>();
         for (int i = 0; i < times; i++) {
             transitions.add(after(answered));
@@ -24,13 +24,13 @@ class ProbeStreakTest {
         return transitions;
     }
 
-    private ProbeStreak.Transition after(boolean answered) {
+    private ProbeStreak.Transition after(ReplyOutcome answered) {
         ProbeStreak.Step step = streak.after(answered);
         streak = step.next();
         return step.transition();
     }
 
-    private ProbeStreak.Transition atStartup(boolean answered) {
+    private ProbeStreak.Transition atStartup(ReplyOutcome answered) {
         ProbeStreak.Step step = streak.atStartup(answered);
         streak = step.next();
         return step.transition();

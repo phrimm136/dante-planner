@@ -1,11 +1,11 @@
 package org.danteplanner.backend.shared.gtid;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -14,14 +14,28 @@ import org.springframework.util.StringUtils;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 
+import org.danteplanner.backend.shared.MutableState;
+import org.danteplanner.backend.shared.failure.CommandOutcome;
+import org.danteplanner.backend.shared.failure.Option;
+
 public class GtidWriteCapture {
 
     public record Capture(String gtidSet, GtidOrigin origin) {
     }
 
+    public sealed interface CaptureOutcome extends CommandOutcome {
+
+        record Taken(Capture capture) implements CaptureOutcome {
+        }
+
+        record NothingCaptured() implements CaptureOutcome {
+        }
+    }
+
     private final Counter trackerCaptures;
     private final Counter fallbackCaptures;
 
+    @MutableState
     private final ThreadLocal<Accumulator> accumulator = new ThreadLocal<>();
 
     public GtidWriteCapture(MeterRegistry meterRegistry) {
@@ -30,7 +44,7 @@ public class GtidWriteCapture {
     }
 
     public void begin() {
-        accumulator.set(new Accumulator());
+        accumulator.set(Accumulator.EMPTY);
     }
 
     public boolean isWindowOpen() {
@@ -42,30 +56,28 @@ public class GtidWriteCapture {
         if (acc == null || !StringUtils.hasText(gtid)) {
             return;
         }
-        acc.gtids.add(gtid.replaceAll("\\s+", ""));
-        acc.origin = acc.origin.joinedWith(origin);
+        accumulator.set(acc.with(gtid.replaceAll("\\s+", ""), origin));
         switch (origin) {
             case TRACKER -> trackerCaptures.increment();
             case FALLBACK -> fallbackCaptures.increment();
         }
     }
 
-    public Optional<String> pollCapturedGtid() {
-        Accumulator acc = accumulator.get();
-        if (acc == null || acc.gtids.isEmpty()) {
-            return Optional.empty();
-        }
-        return Optional.of(unionGtidSets(acc.gtids));
+    public Option<String> pollCapturedGtid() {
+        return Option.fromNullable(accumulator.get())
+                .filter(acc -> !acc.gtids().isEmpty())
+                .map(acc -> unionGtidSets(acc.gtids()));
     }
 
-    public Optional<Capture> takeCapture() {
+    public CaptureOutcome takeCapture() {
         Accumulator acc = accumulator.get();
-        Optional<String> gtid = pollCapturedGtid();
-        if (gtid.isEmpty()) {
-            return Optional.empty();
-        }
-        accumulator.set(new Accumulator());
-        return Optional.of(new Capture(gtid.get(), acc.origin));
+        return switch (pollCapturedGtid()) {
+            case Option.Some<String>(String gtid) -> {
+                accumulator.set(Accumulator.EMPTY);
+                yield new CaptureOutcome.Taken(new Capture(gtid, acc.origin()));
+            }
+            case Option.None<String>() -> new CaptureOutcome.NothingCaptured();
+        };
     }
 
     public void clear() {
@@ -127,8 +139,14 @@ public class GtidWriteCapture {
         return merged;
     }
 
-    private static final class Accumulator {
-        private GtidOrigin origin = GtidOrigin.FALLBACK;
-        private final Set<String> gtids = new LinkedHashSet<>();
+    private record Accumulator(Set<String> gtids, GtidOrigin origin) {
+
+        private static final Accumulator EMPTY = new Accumulator(Set.of(), GtidOrigin.FALLBACK);
+
+        private Accumulator with(String gtid, GtidOrigin committed) {
+            Set<String> grown = new LinkedHashSet<>(gtids);
+            grown.add(gtid);
+            return new Accumulator(Collections.unmodifiableSet(grown), origin.joinedWith(committed));
+        }
     }
 }

@@ -63,16 +63,16 @@ class RaiseBatcherTest {
                 }, 1, RealClockBounds.ROOMY_WAIT_BOUND, MarkerStore.RAISE_MARGIN, raiseFailures,
                         waitTimeouts, raiseAbandoned, System::nanoTime)) {
             long start = System.nanoTime();
-            boolean first = batcher.raise(KEYS, ARGUMENTS);
+            RaiseBatcher.RaiseOutcome first = batcher.raise(KEYS, ARGUMENTS);
             Duration firstElapsed = Duration.ofNanos(System.nanoTime() - start);
             double failuresAfterFirst = raiseFailures.count();
 
-            boolean second = batcher.raise(KEYS, ARGUMENTS);
+            RaiseBatcher.RaiseOutcome second = batcher.raise(KEYS, ARGUMENTS);
 
-            assertThat(first).isFalse();
+            assertThat(first).isEqualTo(RaiseBatcher.RaiseOutcome.FAILED);
             assertThat(firstElapsed).as("released by the failed batch, not by the bound").isLessThan(RealClockBounds.ROOMY_WAIT_BOUND.dividedBy(2));
             assertThat(failuresAfterFirst).isEqualTo(1.0);
-            assertThat(second).isTrue();
+            assertThat(second).isEqualTo(RaiseBatcher.RaiseOutcome.RAISED);
             assertThat(raiseFailures.count()).isEqualTo(1.0);
             assertThat(raiseAbandoned.count()).as("a raise that failed or was acknowledged in time").isZero();
             assertThat(workers).hasSize(2).containsOnly(workers.get(0));
@@ -92,17 +92,17 @@ class RaiseBatcherTest {
                     return redis.endpoint();
                 }, 1, RealClockBounds.ROOMY_WAIT_BOUND, MarkerStore.RAISE_MARGIN, raiseFailures,
                         waitTimeouts, raiseAbandoned, System::nanoTime)) {
-            boolean first = batcher.raise(KEYS, ARGUMENTS);
+            RaiseBatcher.RaiseOutcome first = batcher.raise(KEYS, ARGUMENTS);
             double failuresAfterFirst = raiseFailures.count();
             Hang.until(() -> !workers.get(0).isAlive(), "the first worker dying");
 
-            boolean second = batcher.raise(KEYS, ARGUMENTS);
+            RaiseBatcher.RaiseOutcome second = batcher.raise(KEYS, ARGUMENTS);
 
-            assertThat(first).isFalse();
+            assertThat(first).isEqualTo(RaiseBatcher.RaiseOutcome.FAILED);
             assertThat(failuresAfterFirst).isEqualTo(1.0);
             assertThat(logs.at(Level.ERROR)).extracting(ILoggingEvent::getFormattedMessage)
                     .anySatisfy(message -> assertThat(message).contains("died; the next raise starts a new one"));
-            assertThat(second).isTrue();
+            assertThat(second).isEqualTo(RaiseBatcher.RaiseOutcome.RAISED);
             assertThat(workers).hasSize(2).doesNotHaveDuplicates();
         }
     }
@@ -116,13 +116,13 @@ class RaiseBatcherTest {
         }, 1, WAIT_BOUND, MarkerStore.RAISE_MARGIN, raiseFailures, waitTimeouts, raiseAbandoned, System::nanoTime);
         batcher.close();
         ThreadGroup callers = new ThreadGroup("raise-after-close");
-        AtomicReference<Boolean> raised = new AtomicReference<>();
+        AtomicReference<RaiseBatcher.RaiseOutcome> raised = new AtomicReference<>();
         Thread caller = new Thread(callers, () -> raised.set(batcher.raise(KEYS, ARGUMENTS)), "raise-caller");
 
         caller.start();
         Hang.ended(caller, "the raise after close returning");
 
-        assertThat(raised.get()).isFalse();
+        assertThat(raised.get()).isEqualTo(RaiseBatcher.RaiseOutcome.FAILED);
         assertThat(callers.activeCount()).as("threads started by the raise").isZero();
         assertThat(endpoints.get()).isZero();
         assertThat(raiseFailures.count()).isEqualTo(1.0);
@@ -139,17 +139,17 @@ class RaiseBatcherTest {
                     return redis.endpoint();
                 }, 1, RealClockBounds.ROOMY_WAIT_BOUND, MarkerStore.RAISE_MARGIN, raiseFailures,
                         waitTimeouts, raiseAbandoned, now::get)) {
-            CompletableFuture<Boolean> raised = CompletableFuture.supplyAsync(() -> batcher.raise(KEYS, ARGUMENTS));
+            CompletableFuture<RaiseBatcher.RaiseOutcome> raised = CompletableFuture.supplyAsync(() -> batcher.raise(KEYS, ARGUMENTS));
             Hang.await(redis.evalshaReceived, "the fake receiving EVALSHA");
             Hang.until(() -> worker.get().getState() == Thread.State.TIMED_WAITING, "the worker parking on the reply");
 
             now.set(ROOMY_BOUND.multipliedBy(2).toNanos());
             long released = System.nanoTime();
             redis.releaseEvalsha.countDown();
-            boolean result = Hang.get(raised, "the held raise after release");
+            RaiseBatcher.RaiseOutcome result = Hang.get(raised, "the held raise after release");
             Duration elapsed = Duration.ofNanos(System.nanoTime() - released);
 
-            assertThat(result).isTrue();
+            assertThat(result).isEqualTo(RaiseBatcher.RaiseOutcome.RAISED);
             assertThat(elapsed).isLessThan(RealClockBounds.ROOMY_WAIT_BOUND.dividedBy(2));
             assertThat(waitTimeouts.count()).isEqualTo(1.0);
             assertThat(raiseFailures.count()).isZero();
@@ -168,13 +168,13 @@ class RaiseBatcherTest {
                 () -> now.addAndGet(connectCost.toNanos()));
                 RaiseBatcher batcher = new RaiseBatcher(redis::endpoint, 1, RealClockBounds.ROOMY_WAIT_BOUND, MarkerStore.RAISE_MARGIN,
                         raiseFailures, waitTimeouts, raiseAbandoned, now::get)) {
-            boolean raised = batcher.raise(KEYS, ARGUMENTS);
+            RaiseBatcher.RaiseOutcome raised = batcher.raise(KEYS, ARGUMENTS);
 
             assertThat(redis.waitTimeouts())
                     .singleElement()
                     .satisfies(timeout -> assertThat(timeout).isBetween(1L,
                             ROOMY_BOUND.minus(connectCost).minus(MarkerStore.RAISE_MARGIN).toMillis()));
-            assertThat(raised).isTrue();
+            assertThat(raised).isEqualTo(RaiseBatcher.RaiseOutcome.RAISED);
             assertThat(waitTimeouts.count()).isEqualTo(1.0);
             assertThat(raiseFailures.count()).isZero();
         }
@@ -188,9 +188,9 @@ class RaiseBatcherTest {
                 () -> now.addAndGet(connectCost.toNanos()));
                 RaiseBatcher batcher = new RaiseBatcher(redis::endpoint, 1, RealClockBounds.ROOMY_WAIT_BOUND, MarkerStore.RAISE_MARGIN,
                         raiseFailures, waitTimeouts, raiseAbandoned, now::get)) {
-            boolean raised = batcher.raise(KEYS, ARGUMENTS);
+            RaiseBatcher.RaiseOutcome raised = batcher.raise(KEYS, ARGUMENTS);
 
-            assertThat(raised).isTrue();
+            assertThat(raised).isEqualTo(RaiseBatcher.RaiseOutcome.RAISED);
             assertThat(redis.waitTimeouts()).isEmpty();
             assertThat(waitTimeouts.count()).isEqualTo(1.0);
             assertThat(raiseFailures.count()).isZero();
@@ -206,19 +206,19 @@ class RaiseBatcherTest {
                     Hang.await(connectable, "the caller giving up before the worker connects");
                     return redis.endpoint();
                 }, 1, WAIT_BOUND, MarkerStore.RAISE_MARGIN, raiseFailures, waitTimeouts, raiseAbandoned, () -> 0L)) {
-            boolean abandoned = batcher.raise(KEYS, ARGUMENTS);
+            RaiseBatcher.RaiseOutcome abandoned = batcher.raise(KEYS, ARGUMENTS);
             double abandonedAtTheBound = raiseAbandoned.count();
             List<List<String>> sentAtTheBound = List.copyOf(redis.commands);
             connectable.countDown();
             Hang.until(() -> redis.commands.stream().anyMatch(command -> command.get(0).equalsIgnoreCase("EVALSHA")),
                     "the abandoned raise landing on the worker's first connection");
 
-            boolean next = batcher.raise(KEYS, ARGUMENTS);
+            RaiseBatcher.RaiseOutcome next = batcher.raise(KEYS, ARGUMENTS);
 
-            assertThat(abandoned).isFalse();
+            assertThat(abandoned).isEqualTo(RaiseBatcher.RaiseOutcome.FAILED);
             assertThat(abandonedAtTheBound).isEqualTo(1.0);
             assertThat(sentAtTheBound).isEmpty();
-            assertThat(next).isTrue();
+            assertThat(next).isEqualTo(RaiseBatcher.RaiseOutcome.RAISED);
             assertThat(redis.commands)
                     .as("the abandoned raise and the one after it")
                     .filteredOn(command -> command.get(0).equalsIgnoreCase("EVALSHA"))
@@ -236,13 +236,13 @@ class RaiseBatcherTest {
             Hang.await(connectable, "the caller giving up before the worker connects");
             throw new IllegalStateException("injected");
         }, 1, WAIT_BOUND, MarkerStore.RAISE_MARGIN, raiseFailures, waitTimeouts, raiseAbandoned, () -> 0L)) {
-            boolean raised = batcher.raise(KEYS, ARGUMENTS);
+            RaiseBatcher.RaiseOutcome raised = batcher.raise(KEYS, ARGUMENTS);
             double failuresAtTheBound = raiseFailures.count();
 
             connectable.countDown();
             Hang.until(() -> raiseFailures.count() >= 1.0, "the worker counting the failed batch");
 
-            assertThat(raised).isFalse();
+            assertThat(raised).isEqualTo(RaiseBatcher.RaiseOutcome.FAILED);
             assertThat(failuresAtTheBound).isZero();
             assertThat(raiseAbandoned.count()).isEqualTo(1.0);
         }

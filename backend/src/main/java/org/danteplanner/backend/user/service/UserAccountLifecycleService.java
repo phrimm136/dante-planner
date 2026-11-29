@@ -50,7 +50,7 @@ public class UserAccountLifecycleService {
             Clock clock,
             @Value("${app.user.deletion.grace-period-days:30}") int gracePeriodDays) {
         this.userRepository = userRepository;
-        this.participants = participants;
+        this.participants = List.copyOf(participants);
         this.sessionEndHandler = sessionEndHandler;
         this.roleChangeValidator = roleChangeValidator;
         this.clock = clock;

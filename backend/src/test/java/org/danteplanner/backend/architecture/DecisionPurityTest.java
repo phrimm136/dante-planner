@@ -19,12 +19,16 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.http.Cookie;
+
 import com.tngtech.archunit.core.domain.AccessTarget;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaField;
+import com.tngtech.archunit.core.domain.JavaFieldAccess;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
@@ -35,6 +39,7 @@ import com.tngtech.archunit.thirdparty.org.objectweb.asm.Label;
 import com.tngtech.archunit.thirdparty.org.objectweb.asm.MethodVisitor;
 import com.tngtech.archunit.thirdparty.org.objectweb.asm.Opcodes;
 import com.tngtech.archunit.thirdparty.org.objectweb.asm.Type;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 
 import org.danteplanner.backend.shared.failure.ReadResult;
 import org.danteplanner.backend.shared.security.SpringContextAdapter;
@@ -61,6 +66,13 @@ class DecisionPurityTest {
             Pattern.compile("(?i)\\bFOR\\s+(UPDATE|SHARE)\\b|\\bLOCK\\s+IN\\s+SHARE\\s+MODE\\b");
 
     private static final Pattern RESULT_SET_READ = Pattern.compile("get.*|next|wasNull");
+
+    private static final Pattern GETTER = Pattern.compile("(get|is)[A-Z].*");
+
+    private static final Pattern STATE_CHANGING_REQUEST_GETTER = Pattern.compile(
+            "get(Session|InputStream|Reader|Part|Parts|AsyncContext|Parameter|ParameterMap|ParameterNames|ParameterValues)");
+
+    private static final Set<String> BREAKER_READS = Set.of("getName", "getState");
 
     private static final Set<String> JDBC_TEMPLATES = Set.of(
             "org.springframework.jdbc.core.JdbcTemplate",
@@ -150,8 +162,8 @@ class DecisionPurityTest {
                 .containsOnlyKeys("Decider.decide", "PortReader.decide", "WindowHolder.windowOrClosed",
                         "Ledger.counted", "PublicPortReader.decide", "ClockReader.decide", "FutureReader.decide",
                         "Minter.decide", "Cache.decide", "Tally.decide", "Seen.decide", "Slots.decide",
-                        "Pool.decide", "Broken.decide", "MonitorWaiter.decide", "BaseCaller.decide",
-                        "AskerCaller.decide", "Unsigner.decide", "Saver.decide");
+                        "Pool.decide", "MonitorWaiter.decide", "BaseCaller.decide",
+                        "AskerCaller.decide", "Unsigner.decide", "Saver.decide", "Row.getStatus");
     }
 
     @Test
@@ -179,13 +191,14 @@ class DecisionPurityTest {
     }
 
     @Test
-    void sharedState_WhenTheRuleRunsOverTheFixture_IsNamedOnlyForASingletonOrAStatic() {
+    void sharedState_WhenTheRuleRunsOverTheFixture_IsNamedForAnyHolderButAPersistedRow() {
         Map<String, Set<String>> offenders = offendersIn(FIXTURE_CLASSES, FIXTURE_PACKAGE);
 
         assertThat(offenders).containsEntry("Cache.decide",
                 Set.of("bean-field Cache.entries", "jdk java.util.concurrent.ConcurrentHashMap.isEmpty"));
         assertThat(offenders).containsEntry("Tally.decide", Set.of("static-field Tally.count"));
-        assertThat(offenders).doesNotContainKey("Row.getStatus");
+        assertThat(offenders).containsEntry("Row.getStatus", Set.of("instance-field Row.status"));
+        assertThat(offenders).doesNotContainKey("PersistedRow.getStatus");
     }
 
     @Test
@@ -212,21 +225,6 @@ class DecisionPurityTest {
 
         assertThat(offenders).doesNotContainKey("Vocabulary.decide");
         assertThat(offenders).containsEntry("Pool.decide", Set.of("static-field Pool.NAMES"));
-    }
-
-    @Test
-    void staticCollection_WhenItsValueCannotBeRead_FallsBackToItsUseAndIsReported() {
-        assertThat(offendersIn(FIXTURE_CLASSES, FIXTURE_PACKAGE))
-                .containsEntry("Broken.decide", Set.of("static-field Broken.NAMES"));
-        assertThat(Effects.unreadableFields(FIXTURE_PACKAGE))
-                .containsExactly(FIXTURE_PACKAGE + ".DecisionPurityFixtures$Broken.NAMES");
-    }
-
-    @Test
-    void mainStaticCollection_WhenItsValueCannotBeRead_IsNamed() {
-        offendersIn(MAIN_CLASSES, ROOT);
-
-        assertThat(Effects.unreadableFields(ROOT)).isEmpty();
     }
 
     @Test
@@ -307,6 +305,39 @@ class DecisionPurityTest {
     }
 
     @Test
+    void readResultLookup_WhenItReadsARequestCookieAThreadLocalOrABreakerState_IsAllowed() {
+        assertThat(offendersIn(READ_RESULT_FIXTURE_CLASSES, PROJECT))
+                .doesNotContainKeys("CookieReader.lookup", "ThreadLocalReader.lookup", "BreakerReader.lookup");
+    }
+
+    @Test
+    void readResultLookup_WhenItAlsoSetsAThreadLocalWritesTheResponseOpensASessionOrTripsABreaker_IsNamed() {
+        assertThat(offendersIn(READ_RESULT_FIXTURE_CLASSES, PROJECT))
+                .containsEntry("ThreadLocalWriter.lookup", Set.of("jdk java.lang.ThreadLocal.set"))
+                .containsEntry("ResponseWriter.lookup",
+                        Set.of("external jakarta.servlet.http.HttpServletResponse.setHeader"))
+                .containsEntry("SessionOpener.lookup",
+                        Set.of("external jakarta.servlet.http.HttpServletRequest.getSession"))
+                .containsEntry("BreakerTripper.lookup",
+                        Set.of("external io.github.resilience4j.circuitbreaker.CircuitBreaker.transitionToOpenState"));
+    }
+
+    @Test
+    void readResultLookup_WhenItReadsADeclaredMutableField_IsNamedButAnUndeclaredCopiedListIsNot() {
+        assertThat(offendersIn(READ_RESULT_FIXTURE_CLASSES, PROJECT))
+                .doesNotContainKey("CopiedReader.lookup")
+                .containsEntry("DeclaredReader.lookup", Set.of("bean-field DeclaredReader.names"));
+    }
+
+    @Test
+    void unmarkedSealedLookup_WhenItReadsARequestCookie_IsStillNamed() {
+        assertThat(offendersIn(READ_RESULT_FIXTURE_CLASSES, READ_RESULT_FIXTURE_PACKAGE))
+                .containsEntry("UnmarkedCookieReader.lookup", Set.of(
+                        "external jakarta.servlet.http.HttpServletRequest.getCookies",
+                        "external jakarta.servlet.http.Cookie.getValue"));
+    }
+
+    @Test
     void decryption_WhenADecisionOnlyDecryptsWithAGivenIv_IsPure() {
         assertThat(offendersIn(DECRYPTION_FIXTURE_CLASSES, DECRYPTION_FIXTURE_PACKAGE))
                 .doesNotContainKey("Decrypter.decide");
@@ -363,16 +394,40 @@ class DecisionPurityTest {
     }
 
     private static boolean isRead(JavaAccess<?> call) {
+        if (call instanceof JavaFieldAccess field) {
+            return isThreadLocalHolderRead(field);
+        }
         JavaClass owner = call.getTargetOwner();
+        String name = call.getName();
         if (JDBC_TEMPLATES.contains(owner.getFullName())) {
-            return call.getName().startsWith("query");
+            return name.startsWith("query");
         }
         if (owner.isAssignableTo(ResultSet.class)) {
-            return RESULT_SET_READ.matcher(call.getName()).matches();
+            return RESULT_SET_READ.matcher(name).matches();
+        }
+        if (owner.isAssignableTo(ThreadLocal.class)) {
+            return name.equals("get");
+        }
+        if (owner.isAssignableTo(ServletRequest.class)) {
+            return GETTER.matcher(name).matches() && !STATE_CHANGING_REQUEST_GETTER.matcher(name).matches();
+        }
+        if (owner.isAssignableTo(Cookie.class)) {
+            return GETTER.matcher(name).matches();
+        }
+        if (owner.isAssignableTo(CircuitBreaker.class)) {
+            return BREAKER_READS.contains(name);
         }
         return owner.isAssignableTo(Repository.class)
                 && call.getTarget() instanceof AccessTarget.CodeUnitAccessTarget target
                 && target.resolveMember().filter(DecisionPurityTest::isQueryRead).isPresent();
+    }
+
+    private static boolean isThreadLocalHolderRead(JavaFieldAccess access) {
+        return access.getAccessType() == JavaFieldAccess.AccessType.GET
+                && access.getTarget().resolveMember()
+                        .filter(field -> field.getModifiers().contains(JavaModifier.FINAL))
+                        .filter(field -> field.getRawType().isAssignableTo(ThreadLocal.class))
+                        .isPresent();
     }
 
     private static boolean isQueryRead(JavaCodeUnit method) {

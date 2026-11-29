@@ -86,7 +86,7 @@ public class FreshnessConfig {
     @Bean
     public FreshnessReadGuard freshnessReadGuard(MarkerStore markerStore, FreshnessReadSettings settings,
             MeterRegistry meterRegistry, ReadSourceSelector readSourceSelector) {
-        return new FreshnessReadGuard(markerStore::read, ReplicaGtidWait::isApplied, settings, meterRegistry,
+        return new FreshnessReadGuard(markerStore::read, ReplicaGtidWait.overJdbc(), settings, meterRegistry,
                 readSourceSelector);
     }
 

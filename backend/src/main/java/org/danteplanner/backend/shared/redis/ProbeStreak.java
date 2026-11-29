@@ -1,6 +1,6 @@
 package org.danteplanner.backend.shared.redis;
 
-record ProbeStreak(int failureThreshold, int consecutiveFailures, boolean open) {
+record ProbeStreak(int failureThreshold, int consecutiveFailures) {
 
     enum Transition {
         NONE,
@@ -12,24 +12,27 @@ record ProbeStreak(int failureThreshold, int consecutiveFailures, boolean open) 
     }
 
     ProbeStreak(int failureThreshold) {
-        this(failureThreshold, 0, false);
+        this(failureThreshold, 0);
     }
 
-    Step atStartup(boolean answered) {
-        if (answered) {
-            return new Step(this, Transition.NONE);
-        }
-        return new Step(new ProbeStreak(failureThreshold, failureThreshold, true), Transition.OPEN);
+    Step atStartup(ReplyOutcome reply) {
+        return switch (reply) {
+            case ANSWERED -> new Step(this, Transition.NONE);
+            case SILENT -> new Step(new ProbeStreak(failureThreshold, failureThreshold), Transition.OPEN);
+        };
     }
 
-    Step after(boolean answered) {
-        if (answered) {
-            ProbeStreak closed = new ProbeStreak(failureThreshold, 0, false);
-            return new Step(closed, open ? Transition.CLOSE : Transition.NONE);
-        }
-        int failures = consecutiveFailures + 1;
-        boolean opens = !open && failures >= failureThreshold;
-        return new Step(new ProbeStreak(failureThreshold, failures, open || opens),
-                opens ? Transition.OPEN : Transition.NONE);
+    Step after(ReplyOutcome reply) {
+        return switch (reply) {
+            case ANSWERED -> new Step(new ProbeStreak(failureThreshold), isOpen() ? Transition.CLOSE : Transition.NONE);
+            case SILENT -> {
+                ProbeStreak next = new ProbeStreak(failureThreshold, consecutiveFailures + 1);
+                yield new Step(next, !isOpen() && next.isOpen() ? Transition.OPEN : Transition.NONE);
+            }
+        };
+    }
+
+    private boolean isOpen() {
+        return consecutiveFailures >= failureThreshold;
     }
 }

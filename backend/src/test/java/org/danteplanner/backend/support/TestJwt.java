@@ -13,6 +13,8 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 
+import javax.crypto.spec.SecretKeySpec;
+
 import io.jsonwebtoken.Jwts;
 
 import org.danteplanner.backend.auth.token.JwtTokenService;
@@ -35,7 +37,8 @@ public final class TestJwt {
     public TestJwt(Instant start) {
         this.clock = new SteppedClock(start);
         this.properties = new JwtProperties(
-                KEY_PAIR.getPrivate(), KEY_PAIR.getPublic(), new byte[0], 900000L, 604800000L);
+                KEY_PAIR.getPrivate(), KEY_PAIR.getPublic(), new SecretKeySpec(new byte[32], "AES"), 900000L,
+                604800000L);
         this.service = new JwtTokenService(properties, clock);
     }
 

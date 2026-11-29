@@ -50,6 +50,7 @@ import org.danteplanner.backend.planner.service.PlannerCommandService;
 import org.danteplanner.backend.shared.freshness.DispatchStamp;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
+import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
 import org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher;
 import org.danteplanner.backend.support.AuthCookies;
 import org.danteplanner.backend.support.Hang;
@@ -385,7 +386,7 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
 
             assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
                     new FreshnessScope.Global(), new FreshnessScope.User(created.getId()));
-            assertThat(writeCapture.takeCapture()).isPresent();
+            assertThat(writeCapture.takeCapture()).isInstanceOf(GtidWriteCapture.CaptureOutcome.Taken.class);
         } finally {
             writeCapture.clear();
             FreshnessDeclarations.clear();
@@ -521,7 +522,7 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
 
             assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
                     new FreshnessScope.Global(), new FreshnessScope.User(owner.id()));
-            assertThat(writeCapture.takeCapture()).isPresent();
+            assertThat(writeCapture.takeCapture()).isInstanceOf(GtidWriteCapture.CaptureOutcome.Taken.class);
         } finally {
             writeCapture.clear();
             FreshnessDeclarations.clear();
@@ -615,11 +616,11 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
             });
 
             assertThat(FreshnessDeclarations.declared()).contains(new FreshnessScope.Planner(plannerId));
-            assertThat(writeCapture.takeCapture()).isEmpty();
+            assertThat(writeCapture.takeCapture()).isInstanceOf(GtidWriteCapture.CaptureOutcome.NothingCaptured.class);
 
             transaction.executeWithoutResult(status -> plannerCommandService.deletePlanner(owner.id(), plannerId));
 
-            assertThat(writeCapture.takeCapture()).isPresent();
+            assertThat(writeCapture.takeCapture()).isInstanceOf(GtidWriteCapture.CaptureOutcome.Taken.class);
         } finally {
             writeCapture.clear();
             FreshnessDeclarations.clear();

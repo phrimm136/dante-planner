@@ -18,16 +18,20 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 import java.nio.charset.StandardCharsets;
 
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+
 @Getter
 @Slf4j
 public class JwtProperties {
 
     private static final int MIN_RSA_KEY_BITS = 2048;
     private static final int AES_256_KEY_BYTES = 32;
+    private static final String ENCRYPTION_ALGORITHM = "AES";
 
     private final PrivateKey privateKey;
     private final PublicKey publicKey;
-    private final byte[] encryptionKeyBytes;
+    private final SecretKey encryptionKey;
     private final long accessTokenExpiry;
     private final long refreshTokenExpiry;
 
@@ -48,22 +52,22 @@ public class JwtProperties {
         return properties;
     }
 
-    public JwtProperties(PrivateKey privateKey, PublicKey publicKey, byte[] encryptionKeyBytes,
+    public JwtProperties(PrivateKey privateKey, PublicKey publicKey, SecretKey encryptionKey,
             long accessTokenExpiry, long refreshTokenExpiry) {
         this.privateKey = privateKey;
         this.publicKey = publicKey;
-        this.encryptionKeyBytes = encryptionKeyBytes;
+        this.encryptionKey = encryptionKey;
         this.accessTokenExpiry = accessTokenExpiry;
         this.refreshTokenExpiry = refreshTokenExpiry;
     }
 
-    private static byte[] decodeEncryptionKey(String encryptionKey) {
+    private static SecretKey decodeEncryptionKey(String encryptionKey) {
         byte[] key = Base64.getDecoder().decode(encryptionKey);
         if (key.length != AES_256_KEY_BYTES) {
             throw new IllegalStateException("JWT encryption key must be exactly " + AES_256_KEY_BYTES
                     + " bytes (256 bits) for AES-256. Got " + key.length + " bytes.");
         }
-        return key;
+        return new SecretKeySpec(key, ENCRYPTION_ALGORITHM);
     }
 
     public int getAccessTokenExpirySeconds() {
