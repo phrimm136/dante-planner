@@ -8,6 +8,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.danteplanner.backend.comment.repository.PlannerCommentRepository;
 import org.danteplanner.backend.comment.service.CommentQueryService;
 import org.danteplanner.backend.planner.api.PlannerNotificationTarget;
+import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclaration;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
@@ -82,7 +83,7 @@ class ReplyReceivedEffectTest {
                 new CommentQueryService(commentRepository, null, users, null, null),
                 publishedPlanners, notifications,
                 new DomainEventPayloadReader(new ObjectMapper()));
-        publishedPlanners.add(new PlannerNotificationTarget(PLANNER_ID, "Test Planner", OWNER_ID, true), true);
+        publishedPlanners.add(new PlannerNotificationTarget(PLANNER_ID, "Test Planner", OWNER_ID, NotificationSetting.ON), true);
         users.add(UsersContract.newUser().id(OWNER_ID).build());
         users.add(UsersContract.newUser().id(PARENT_AUTHOR_ID).build());
     }
@@ -224,7 +225,7 @@ class ReplyReceivedEffectTest {
     @Test
     void applyEffect_WhenThePlannerIsUnpublished_LogsThatTheThreadMissedIt() {
         givenAReplyTo(givenAParent(PARENT_AUTHOR_ID, true));
-        publishedPlanners.add(new PlannerNotificationTarget(PLANNER_ID, "Test Planner", OWNER_ID, true), false);
+        publishedPlanners.add(new PlannerNotificationTarget(PLANNER_ID, "Test Planner", OWNER_ID, NotificationSetting.ON), false);
 
         assertLogs("Planner " + PLANNER_ID + " left public view before reply 101 was announced to its thread");
     }

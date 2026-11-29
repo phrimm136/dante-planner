@@ -259,4 +259,72 @@ public final class ReadResultFixtures {
             return Option.from(repository.findOrCreate(name)).map(ReadResultRepository.Row::name);
         }
     }
+
+    @ReadResult
+    public enum Presence {
+        FOUND,
+        MISSING
+    }
+
+    public enum UnmarkedPresence {
+        FOUND,
+        MISSING
+    }
+
+    public static final class MarkedEnumReader {
+
+        private final ReadResultRepository repository;
+
+        public MarkedEnumReader(ReadResultRepository repository) {
+            this.repository = repository;
+        }
+
+        public Presence lookup(String name) {
+            return repository.existsByName(name) ? Presence.FOUND : Presence.MISSING;
+        }
+    }
+
+    public static final class MarkedEnumWriter {
+
+        private final ReadResultRepository repository;
+
+        public MarkedEnumWriter(ReadResultRepository repository) {
+            this.repository = repository;
+        }
+
+        public Presence lookup(String name) {
+            return repository.existsByName(repository.save(new ReadResultRepository.Row(name)).name())
+                    ? Presence.FOUND
+                    : Presence.MISSING;
+        }
+    }
+
+    public static final class MarkedEnumLogger {
+
+        private static final Logger LOG = LoggerFactory.getLogger(MarkedEnumLogger.class);
+
+        private final ReadResultRepository repository;
+
+        public MarkedEnumLogger(ReadResultRepository repository) {
+            this.repository = repository;
+        }
+
+        public Presence lookup(String name) {
+            LOG.info("looking up {}", name);
+            return repository.existsByName(name) ? Presence.FOUND : Presence.MISSING;
+        }
+    }
+
+    public static final class UnmarkedEnumReader {
+
+        private final ReadResultRepository repository;
+
+        public UnmarkedEnumReader(ReadResultRepository repository) {
+            this.repository = repository;
+        }
+
+        public UnmarkedPresence lookup(String name) {
+            return repository.existsByName(name) ? UnmarkedPresence.FOUND : UnmarkedPresence.MISSING;
+        }
+    }
 }

@@ -21,7 +21,12 @@ public class PlannerKeywordBackfill {
 
     private final PlannerKeywordBackfillService backfillService;
 
-    private volatile boolean closing;
+    private enum Context {
+        OPEN,
+        CLOSING
+    }
+
+    private volatile Context context = Context.OPEN;
 
     @Scheduled(initialDelayString = "${planner.keyword-backfill.initial-delay-ms:60000}")
     @SchedulerLock(name = "backfillPlannerKeywords", lockAtMostFor = "PT30M")
@@ -33,13 +38,13 @@ public class PlannerKeywordBackfill {
             page = backfillService.backfillPage(cursor, PAGE_SIZE);
             corrected += page.corrected();
             cursor = page.next();
-        } while (page.scanned() == PAGE_SIZE && !closing);
+        } while (page.scanned() == PAGE_SIZE && context == Context.OPEN);
         log.info("Planner keyword backfill corrected {} planner(s)", corrected);
         return corrected;
     }
 
     @EventListener(ContextClosedEvent.class)
     public void onContextClosed() {
-        closing = true;
+        context = Context.CLOSING;
     }
 }

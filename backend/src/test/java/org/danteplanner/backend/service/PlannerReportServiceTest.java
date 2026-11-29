@@ -1,5 +1,6 @@
 package org.danteplanner.backend.service;
 
+import org.danteplanner.backend.moderation.api.PriorReport;
 import org.danteplanner.backend.planner.api.Visibility;
 import org.danteplanner.backend.planner.api.PlannerThread;
 import java.util.Optional;
@@ -134,36 +135,36 @@ class PlannerReportServiceTest {
     }
 
     @Nested
-    class HasReportedTests {
+    class PriorReportOfTests {
 
         @Test
-        void hasReported_WhenReported_ReturnsTrue() {
+        void priorReportOf_WhenReported_ReturnsFiled() {
             // Arrange
             when(reportRepository.existsByUserIdAndPlannerId(testUser.getId(), plannerId))
                     .thenReturn(true);
 
             // Act
-            boolean result = reportService.hasReported(testUser.getId(), plannerId);
+            PriorReport result = reportService.priorReportOf(testUser.getId(), plannerId);
 
             // Assert
-            assertThat(result).isTrue();
+            assertThat(result).isEqualTo(PriorReport.FILED);
         }
 
         @Test
-        void hasReported_WhenNotReported_ReturnsFalse() {
+        void priorReportOf_WhenNotReported_ReturnsNone() {
             // Arrange
             when(reportRepository.existsByUserIdAndPlannerId(testUser.getId(), plannerId))
                     .thenReturn(false);
 
             // Act
-            boolean result = reportService.hasReported(testUser.getId(), plannerId);
+            PriorReport result = reportService.priorReportOf(testUser.getId(), plannerId);
 
             // Assert
-            assertThat(result).isFalse();
+            assertThat(result).isEqualTo(PriorReport.NONE);
         }
 
         @Test
-        void hasReported_WhenCalled_ChecksCorrectIds() {
+        void priorReportOf_WhenCalled_ChecksCorrectIds() {
             // Arrange
             Long userId = 42L;
             UUID specificPlannerId = UUID.randomUUID();
@@ -171,7 +172,7 @@ class PlannerReportServiceTest {
                     .thenReturn(true);
 
             // Act
-            reportService.hasReported(userId, specificPlannerId);
+            reportService.priorReportOf(userId, specificPlannerId);
 
             // Assert
             verify(reportRepository).existsByUserIdAndPlannerId(userId, specificPlannerId);

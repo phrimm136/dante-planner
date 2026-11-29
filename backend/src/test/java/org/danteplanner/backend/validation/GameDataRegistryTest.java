@@ -6,6 +6,7 @@ import org.danteplanner.backend.planner.gamedata.GameDataLoadException;
 import org.danteplanner.backend.planner.gamedata.GameDataLoader;
 import org.danteplanner.backend.planner.gamedata.GameDataRegistry;
 import org.danteplanner.backend.planner.gamedata.PlannerIdMigrations;
+import org.danteplanner.backend.shared.failure.Option;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -159,7 +160,7 @@ class GameDataRegistryTest {
         assertThat(registry.snapshot().startBuffIds(7)).contains("100");
         assertThat(registry.snapshot().startBuffIds(8)).doesNotContain("100");
         assertThat(registry.snapshot().startGiftPool(7, "Combustion")).isInstanceOfSatisfying(
-                GameDataRegistry.Lookup.Known.class,
+                Option.Some.class,
                 known -> assertThat(known.value()).asInstanceOf(InstanceOfAssertFactories.collection(String.class))
                         .contains("9001"));
     }

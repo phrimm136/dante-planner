@@ -5,6 +5,7 @@ import javax.sql.DataSource;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import jakarta.servlet.http.Cookie;
@@ -45,6 +46,8 @@ import org.danteplanner.backend.auth.token.JwtTokenService;
 import org.danteplanner.backend.comment.entity.PlannerComment;
 import org.danteplanner.backend.comment.repository.PlannerCommentRepository;
 import org.danteplanner.backend.config.TestConfig;
+import org.danteplanner.backend.planner.entity.PlannerSubscription;
+import org.danteplanner.backend.planner.entity.PlannerSubscriptionId;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.planner.repository.PlannerSubscriptionRepository;
 import org.danteplanner.backend.shared.restriction.RestrictionDutyInterceptor;
@@ -169,7 +172,7 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(BANNED_CODE));
 
-        assertThat(subscriptionRepository.findEnabledOf(reader.getId(), publishedPlanner.id()))
+        assertThat(enabledOf(reader.getId(), publishedPlanner.id()))
                 .isEmpty();
     }
 
@@ -181,7 +184,7 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(TIMED_OUT_CODE));
 
-        assertThat(subscriptionRepository.findEnabledOf(reader.getId(), publishedPlanner.id()))
+        assertThat(enabledOf(reader.getId(), publishedPlanner.id()))
                 .isEmpty();
     }
 
@@ -197,7 +200,7 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.subscribed").value(false));
 
-        assertThat(subscriptionRepository.findEnabledOf(reader.getId(), publishedPlanner.id()))
+        assertThat(enabledOf(reader.getId(), publishedPlanner.id()))
                 .contains(false);
     }
 
@@ -210,14 +213,14 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.plannerId").value(publishedPlanner.id().toString()))
                     .andExpect(jsonPath("$.subscribed").value(true));
-            assertThat(subscriptionRepository.findEnabledOf(reader.getId(), publishedPlanner.id())).contains(true);
+            assertThat(enabledOf(reader.getId(), publishedPlanner.id())).contains(true);
         }
         for (int repeat = 0; repeat < 2; repeat++) {
             perform(delete("/api/planner/md/{id}/subscription", publishedPlanner.id()), reader)
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.plannerId").value(publishedPlanner.id().toString()))
                     .andExpect(jsonPath("$.subscribed").value(false));
-            assertThat(subscriptionRepository.findEnabledOf(reader.getId(), publishedPlanner.id())).contains(false);
+            assertThat(enabledOf(reader.getId(), publishedPlanner.id())).contains(false);
         }
     }
 
@@ -229,7 +232,7 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.subscribed").value(false));
 
-        assertThat(subscriptionRepository.findEnabledOf(reader.getId(), publishedPlanner.id())).isEmpty();
+        assertThat(enabledOf(reader.getId(), publishedPlanner.id())).isEmpty();
     }
 
     @Test
@@ -244,8 +247,8 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(TIMED_OUT_CODE));
 
-        assertThat(subscriptionRepository.findEnabledOf(banned.getId(), publishedPlanner.id())).isEmpty();
-        assertThat(subscriptionRepository.findEnabledOf(timedOut.getId(), publishedPlanner.id())).isEmpty();
+        assertThat(enabledOf(banned.getId(), publishedPlanner.id())).isEmpty();
+        assertThat(enabledOf(timedOut.getId(), publishedPlanner.id())).isEmpty();
     }
 
     @Test
@@ -259,7 +262,7 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.subscribed").value(false));
 
-        assertThat(subscriptionRepository.findEnabledOf(reader.getId(), publishedPlanner.id())).contains(false);
+        assertThat(enabledOf(reader.getId(), publishedPlanner.id())).contains(false);
     }
 
     @Test
@@ -274,7 +277,7 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
                         .andExpect(status().isNotFound())
                         .andExpect(jsonPath("$.code").value("PLANNER_NOT_FOUND"));
             }
-            assertThat(subscriptionRepository.findEnabledOf(reader.getId(), id)).isEmpty();
+            assertThat(enabledOf(reader.getId(), id)).isEmpty();
         }
     }
 
@@ -290,7 +293,7 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.subscribed").value(false));
 
-        assertThat(subscriptionRepository.findEnabledOf(reader.getId(), publishedPlanner.id())).contains(false);
+        assertThat(enabledOf(reader.getId(), publishedPlanner.id())).contains(false);
     }
 
     @Test
@@ -302,7 +305,7 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.subscribed").value(false));
 
-        assertThat(subscriptionRepository.findEnabledOf(reader.getId(), missing)).isEmpty();
+        assertThat(enabledOf(reader.getId(), missing)).isEmpty();
     }
 
     @Test
@@ -320,7 +323,7 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
                             TestDataFactory.generateAccessToken(jwtTokenService, reader))))
                     .andExpect(status().isForbidden());
         }
-        assertThat(subscriptionRepository.findEnabledOf(reader.getId(), publishedPlanner.id())).isEmpty();
+        assertThat(enabledOf(reader.getId(), publishedPlanner.id())).isEmpty();
     }
 
     private static List<MockHttpServletRequestBuilder> subscriptionRequests(UUID id) {
@@ -450,7 +453,7 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
         assertThat(undecided)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("PlannerEngagementController.toggleSubscription is @RestrictedByState");
-        assertThat(subscriptionRepository.findEnabledOf(reader.getId(), publishedPlanner.id()))
+        assertThat(enabledOf(reader.getId(), publishedPlanner.id()))
                 .isEmpty();
     }
 
@@ -469,7 +472,7 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
         });
 
         assertThat(failure).isNull();
-        assertThat(subscriptionRepository.findEnabledOf(reader.getId(), second.id())).isPresent();
+        assertThat(enabledOf(reader.getId(), second.id())).isPresent();
     }
 
     @Test
@@ -487,7 +490,7 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
         }).withCode(BANNED_CODE);
         assertThat(TransactionSynchronizationManager.isSynchronizationActive()).isFalse();
         assertThat(TransactionSynchronizationManager.getResourceMap()).isEmpty();
-        assertThat(subscriptionRepository.findEnabledOf(reader.getId(), publishedPlanner.id()))
+        assertThat(enabledOf(reader.getId(), publishedPlanner.id()))
                 .isEmpty();
     }
 
@@ -540,6 +543,11 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
         return mockMvc.perform(request.with(withCsrf())
                 .cookie(cookieOf(principal))
                 .contentType(MediaType.APPLICATION_JSON));
+    }
+
+    private Optional<Boolean> enabledOf(Long userId, UUID plannerId) {
+        return subscriptionRepository.findById(new PlannerSubscriptionId(userId, plannerId))
+                .map(PlannerSubscription::isEnabled);
     }
 
     private Cookie cookieOf(User principal) {

@@ -22,11 +22,11 @@ import org.danteplanner.backend.planner.validation.sinner.SinnerIdValidator;
 import org.danteplanner.backend.planner.validation.skill.SkillRules;
 import org.danteplanner.backend.planner.validation.startbuff.StartBuffRules;
 import org.danteplanner.backend.planner.validation.startgift.StartGiftRules;
+import org.danteplanner.backend.shared.failure.Option;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -38,8 +38,8 @@ public class PlannerContentValidator {
 
         PlannerDocument document(PlannerContent tree) {
             return root.equals(parsed)
-                    ? new PlannerDocument(content, false, tree)
-                    : new PlannerDocument(root.toString(), true, tree);
+                    ? new PlannerDocument(content, PlannerDocument.Form.AS_STORED, tree)
+                    : new PlannerDocument(root.toString(), PlannerDocument.Form.MIGRATED, tree);
         }
     }
 
@@ -106,9 +106,8 @@ public class PlannerContentValidator {
 
     private ContentVerdict check(String content, MDCategory category, Season season, Stage stage,
                                  GameDataRegistry.Snapshot data) {
-        return DocumentChecks.emptiness(content)
-                .<ContentVerdict>map(ContentVerdict.Refused::new)
-                .orElseGet(() -> switch (ContentJson.parse(objectMapper, content)) {
+        return DocumentChecks.emptiness(content).fold(ContentVerdict.Refused::new,
+                () -> switch (ContentJson.parse(objectMapper, content)) {
                     case ContentJson.Malformed malformed ->
                             new ContentVerdict.Refused(DocumentChecks.malformed(malformed.detail()));
                     case ContentJson.Tree tree -> checkParsed(content, tree.root(), category, season, stage, data);
@@ -117,12 +116,11 @@ public class PlannerContentValidator {
 
     private ContentVerdict checkParsed(String content, JsonNode parsed, MDCategory category, Season season,
                                        Stage stage, GameDataRegistry.Snapshot data) {
-        return document.contentSize(parsed)
-                .or(() -> DocumentChecks.objectRoot(parsed))
-                .<ContentVerdict>map(ContentVerdict.Refused::new)
-                .orElseGet(() -> checkShape(clipped(normalized(content, parsed, data), season), category, data,
-                        tree -> document.noteSize(tree.sectionNotes()),
-                        tree -> contentViolations(tree, season, stage, data)));
+        return document.contentSize(parsed).fold(ContentVerdict.Refused::new,
+                () -> DocumentChecks.objectRoot(parsed).fold(ContentVerdict.Refused::new,
+                        () -> checkShape(clipped(normalized(content, parsed, data), season), category, data,
+                                tree -> document.noteSize(tree.sectionNotes()),
+                                tree -> contentViolations(tree, season, stage, data))));
     }
 
     private ContentVerdict checkFloorRules(String content, MDCategory category, Stage stage,
@@ -131,13 +129,13 @@ public class PlannerContentValidator {
             case ContentJson.Malformed malformed ->
                     new ContentVerdict.Refused(DocumentChecks.malformed(malformed.detail()));
             case ContentJson.Tree tree -> checkShape(normalized(content, tree.root(), data), category, data,
-                    admitted -> Optional.empty(),
+                    admitted -> new Option.None<>(),
                     admitted -> admission(admitted.floorSelections().parsed(), stage));
         };
     }
 
     private ContentVerdict checkShape(Normalized normalized, MDCategory category, GameDataRegistry.Snapshot data,
-                                      Function<PlannerContent, Optional<Violation>> refusal,
+                                      Function<PlannerContent, Option<Violation>> refusal,
                                       Function<PlannerContent, List<Violation>> rules) {
         List<Violation> shape = schema.violations(normalized.root());
         if (!shape.isEmpty()) {
@@ -145,14 +143,12 @@ public class PlannerContentValidator {
         }
         PlannerContent tree = ContentJson.bind(objectMapper, normalized.root(),
                 data.floorRules().layout(category));
-        return refusal.apply(tree)
-                .<ContentVerdict>map(ContentVerdict.Refused::new)
-                .orElseGet(() -> {
-                    List<Violation> violations = rules.apply(tree);
-                    return violations.isEmpty()
-                            ? new ContentVerdict.Accepted(normalized.document(tree))
-                            : new ContentVerdict.Rejected(violations);
-                });
+        return refusal.apply(tree).fold(ContentVerdict.Refused::new, () -> {
+            List<Violation> violations = rules.apply(tree);
+            return violations.isEmpty()
+                    ? new ContentVerdict.Accepted(normalized.document(tree))
+                    : new ContentVerdict.Rejected(violations);
+        });
     }
 
     private static Normalized normalized(String content, JsonNode parsed, GameDataRegistry.Snapshot data) {
@@ -178,7 +174,7 @@ public class PlannerContentValidator {
                         admission(floors, stage),
                         FloorReferences.check(floors, FloorReferenceData.of(data)),
                         StartBuffRules.check(tree.selectedBuffIds(), season),
-                        StartGiftRules.check(Optional.ofNullable(tree.selectedGiftKeyword()), tree.selectedGiftIds(),
+                        StartGiftRules.check(Option.fromNullable(tree.selectedGiftKeyword()), tree.selectedGiftIds(),
                                 references, season))
                 .flatMap(List::stream)
                 .sorted(Violation.BY_PATH_THEN_CODE)

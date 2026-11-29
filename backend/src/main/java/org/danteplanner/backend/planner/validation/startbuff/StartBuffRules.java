@@ -3,23 +3,41 @@ package org.danteplanner.backend.planner.validation.startbuff;
 import org.danteplanner.backend.planner.validation.ContentPath;
 import org.danteplanner.backend.planner.validation.Positions;
 import org.danteplanner.backend.planner.validation.Violation;
+import org.danteplanner.backend.shared.failure.Option;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 public final class StartBuffRules {
 
-    private record Buff(int index, long buffId, boolean known) {
+    private sealed interface Buff {
 
-        long baseId() {
-            return buffId % BASE_ID_MODULUS;
+        Option<Long> countedBase();
+
+        record Known(int index, long buffId) implements Buff {
+
+            long baseId() {
+                return buffId % BASE_ID_MODULUS;
+            }
+
+            @Override
+            public Option<Long> countedBase() {
+                return new Option.Some<>(baseId());
+            }
         }
 
-        Optional<Long> countedBase() {
-            return known ? Optional.of(baseId()) : Optional.empty();
+        record Unknown(int index, long buffId) implements Buff {
+
+            @Override
+            public Option<Long> countedBase() {
+                return new Option.None<>();
+            }
+        }
+
+        static Buff of(int index, long buffId, Set<String> seasonIds) {
+            return seasonIds.contains(String.valueOf(buffId)) ? new Known(index, buffId) : new Unknown(index, buffId);
         }
     }
 
@@ -52,23 +70,17 @@ public final class StartBuffRules {
 
     private static Stream<Violation> buffs(List<Long> buffIds, Set<String> seasonIds) {
         List<Buff> buffs = IntStream.range(0, buffIds.size())
-                .mapToObj(index -> new Buff(index, buffIds.get(index),
-                        seasonIds.contains(String.valueOf(buffIds.get(index)))))
+                .mapToObj(index -> Buff.of(index, buffIds.get(index), seasonIds))
                 .toList();
-        List<Optional<Long>> countedBases = buffs.stream().map(Buff::countedBase).toList();
-        List<Integer> firstIndex = Positions.firstIndexPerPosition(countedBases);
+        List<Integer> firstIndex = Positions.firstIndexPerPosition(buffs.stream().map(Buff::countedBase).toList());
         return IntStream.range(0, buffs.size())
                 .boxed()
-                .flatMap(position -> buffViolation(buffs.get(position),
-                        countedBases.get(position).isPresent() && firstIndex.get(position) < position));
-    }
-
-    private static Stream<Violation> buffViolation(Buff buff, boolean repeatsABase) {
-        ContentPath path = SELECTED_BUFF_IDS.index(buff.index());
-        return !buff.known()
-                ? Stream.of(StartBuffViolations.unknownBuff(path, SELECTED_BUFF_IDS, buff.buffId()))
-                : repeatsABase
-                        ? Stream.of(StartBuffViolations.duplicateBaseId(path, SELECTED_BUFF_IDS, buff.baseId()))
-                        : Stream.empty();
+                .flatMap(position -> switch (buffs.get(position)) {
+                    case Buff.Unknown(int index, long buffId) -> Stream.of(
+                            StartBuffViolations.unknownBuff(SELECTED_BUFF_IDS.index(index), SELECTED_BUFF_IDS, buffId));
+                    case Buff.Known known when firstIndex.get(position) < position -> Stream.of(StartBuffViolations
+                            .duplicateBaseId(SELECTED_BUFF_IDS.index(known.index()), SELECTED_BUFF_IDS, known.baseId()));
+                    case Buff.Known known -> Stream.<Violation>empty();
+                });
     }
 }

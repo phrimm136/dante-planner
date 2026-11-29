@@ -5,12 +5,12 @@ import org.danteplanner.backend.shared.security.Viewer;
 import org.danteplanner.backend.moderation.api.PlannerReports;
 import org.danteplanner.backend.planner.dto.CatalogQuery;
 import org.danteplanner.backend.planner.dto.MemberView;
-import org.danteplanner.backend.planner.dto.ReportState;
 import org.danteplanner.backend.planner.dto.Subscription;
 import org.danteplanner.backend.planner.dto.PlannerCoreInfo;
 import org.danteplanner.backend.planner.dto.PlannerFlagsResponse;
 import org.danteplanner.backend.planner.api.PlannerNotificationTarget;
 import org.danteplanner.backend.planner.api.PublishedPlanners;
+import org.danteplanner.backend.planner.api.Visibility;
 import org.danteplanner.backend.planner.dto.PlannerStatsResponse;
 import org.danteplanner.backend.planner.dto.PublicPlannerResponse;
 import org.danteplanner.backend.planner.dto.PublishedPlannerDetailResponse;
@@ -31,6 +31,7 @@ import org.danteplanner.backend.planner.repository.PlannerVoteRepository;
 import org.danteplanner.backend.planner.repository.PublishedPlannerRow;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.shared.dto.NotificationSetting;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.planner.precondition.CatalogReadValidator;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
 import org.danteplanner.backend.shared.freshness.ScopedRead;
@@ -48,7 +49,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -99,8 +99,8 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
 
     @Override
     @Transactional(readOnly = true, propagation = Propagation.MANDATORY)
-    public Optional<PlannerNotificationTarget> notificationTargetOf(UUID plannerId) {
-        return plannerRepository.findNotificationTarget(plannerId);
+    public Option<PlannerNotificationTarget> notificationTargetOf(UUID plannerId) {
+        return Option.from(plannerRepository.findNotificationTarget(plannerId));
     }
 
     @Transactional(readOnly = true)
@@ -188,8 +188,9 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
         };
     }
 
-    private boolean hasUpvoted(UUID plannerId, Long userId) {
-        return plannerVoteRepository.findByUserIdAndPlannerId(userId, plannerId).isPresent();
+    private Upvote upvoteOf(UUID plannerId, Long userId) {
+        return Option.from(plannerVoteRepository.findByUserIdAndPlannerId(userId, plannerId))
+                .fold(vote -> Upvote.CAST, () -> Upvote.NONE);
     }
 
     @Transactional(readOnly = true)
@@ -213,12 +214,9 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
     }
 
     private MemberView memberView(Viewer.Member member, StoredPlanner planner) {
-        Upvote upvote = hasUpvoted(planner.id(), member.userId()) ? Upvote.CAST : Upvote.NONE;
-        Subscription subscription = subscriptionService.isSubscribed(member.userId(), planner.id())
-                ? Subscription.SUBSCRIBED : Subscription.NOT_SUBSCRIBED;
-        ReportState report = reportService.hasReported(member.userId(), planner.id())
-                ? ReportState.REPORTED : ReportState.NOT_REPORTED;
-        return new MemberView(upvote, subscription, report,
+        return new MemberView(upvoteOf(planner.id(), member.userId()),
+                subscriptionService.subscriptionOf(member.userId(), planner.id()),
+                reportService.priorReportOf(member.userId(), planner.id()),
                 ownerNotificationsFor(member, planner));
     }
 
@@ -241,8 +239,8 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
     private ScopedRead<PlannerFlagsResponse> memberFlags(UUID plannerId, Long userId) {
         StoredPlanner planner = accessGuard.requirePublished(plannerId);
         return new ScopedRead<>(new PlannerFlagsResponse(
-                hasUpvoted(plannerId, userId),
-                subscriptionService.isSubscribed(userId, plannerId),
+                upvoteOf(plannerId, userId) == Upvote.CAST,
+                subscriptionService.subscriptionOf(userId, plannerId) == Subscription.SUBSCRIBED,
                 ownerNotificationsFor(new Viewer.Member(userId), planner) == NotificationSetting.ON),
                 PlannerVisibility.scopes(plannerId, planner.userId()));
     }
@@ -253,8 +251,8 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
 
     @Override
     @Transactional(readOnly = true, propagation = Propagation.MANDATORY)
-    public boolean isPublished(UUID plannerId) {
-        return plannerRepository.existsPublishedById(plannerId);
+    public Visibility visibilityOf(UUID plannerId) {
+        return plannerRepository.existsPublishedById(plannerId) ? Visibility.SHOWN : Visibility.HIDDEN;
     }
 
     @Transactional(readOnly = true)

@@ -3,6 +3,7 @@ package org.danteplanner.backend.planner.gamedata;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.support.Hang;
 
 import java.nio.file.Path;
@@ -91,7 +92,7 @@ class GameDataRegistrySnapshotTest {
                 && registry.snapshot().startBuffIds(SEASON).contains("buff-" + generation)
                 && registry.snapshot().hasStartGiftKeyword(SEASON, "keyword-" + generation)
                 && registry.snapshot().startGiftPool(SEASON, "keyword-" + generation)
-                        instanceof GameDataRegistry.Lookup.Known
+                        instanceof Option.Some
                 && registry.snapshot().isGiftAffordableForThemePack("themed-gift-" + generation, "pack-" + generation)
                 && registry.isPopulated();
     }

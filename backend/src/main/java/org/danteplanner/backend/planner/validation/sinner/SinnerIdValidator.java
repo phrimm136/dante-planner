@@ -1,8 +1,8 @@
 package org.danteplanner.backend.planner.validation.sinner;
 
+import org.danteplanner.backend.shared.failure.Option;
 import org.springframework.stereotype.Component;
 
-import java.util.Optional;
 import java.util.regex.Pattern;
 
 @Component
@@ -23,20 +23,18 @@ public class SinnerIdValidator {
                 ? "0" + equipmentKey
                 : equipmentKey;
 
-        return extractSinnerIndex(entityId)
-                .filter(normalizedKey::equals)
-                .isPresent();
+        return extractSinnerIndex(entityId).fold(normalizedKey::equals, () -> false);
     }
 
-    private Optional<String> extractSinnerIndex(String id) {
+    private Option<String> extractSinnerIndex(String id) {
         if (id == null || id.length() < 4) {
-            return Optional.empty();
+            return new Option.None<>();
         }
 
         if (IDENTITY_PATTERN.matcher(id).matches() || EGO_PATTERN.matcher(id).matches()) {
-            return Optional.of(id.substring(1, 3));
+            return new Option.Some<>(id.substring(1, 3));
         }
 
-        return Optional.empty();
+        return new Option.None<>();
     }
 }

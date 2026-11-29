@@ -57,7 +57,7 @@ public record ContentPath(List<Segment> segments) implements Comparable<ContentP
 
     public String render() {
         return IntStream.range(0, segments.size())
-                .mapToObj(position -> rendered(segments.get(position), position == 0))
+                .mapToObj(position -> rendered(segments.get(position), position))
                 .collect(Collectors.joining());
     }
 
@@ -74,9 +74,9 @@ public record ContentPath(List<Segment> segments) implements Comparable<ContentP
         return new ContentPath(Stream.concat(segments.stream(), Stream.of(segment)).toList());
     }
 
-    private static String rendered(Segment segment, boolean leading) {
+    private static String rendered(Segment segment, int position) {
         return switch (segment) {
-            case Field(String name) -> leading ? name : FIELD_SEPARATOR + name;
+            case Field(String name) -> position == 0 ? name : FIELD_SEPARATOR + name;
             case Index(int value) -> OPEN_BRACKET + value + CLOSE_BRACKET;
             case Key(String name) -> OPEN_BRACKET + name + CLOSE_BRACKET;
         };

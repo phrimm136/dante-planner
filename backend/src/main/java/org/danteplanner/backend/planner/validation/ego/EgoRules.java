@@ -40,10 +40,9 @@ public final class EgoRules {
         long threadspin = ego.threadspin();
         return threadspin < GameConstants.MIN_THREADSPIN || threadspin > GameConstants.MAX_THREADSPIN
                 ? Stream.of(EgoViolations.threadspinOutOfRange(path, threadspin))
-                : data.maxThreadspin(ego.id())
-                        .map(ceiling -> threadspin > ceiling
+                : data.maxThreadspin(ego.id()).fold(ceiling -> threadspin > ceiling
                                 ? Stream.of(EgoViolations.threadspinAboveCeiling(path, ego.id(), threadspin, ceiling))
-                                : Stream.<Violation>empty())
-                        .orElseGet(() -> Stream.of(EgoViolations.missingThreadspinCeiling(path, ego.id())));
+                                : Stream.<Violation>empty(),
+                        () -> Stream.of(EgoViolations.missingThreadspinCeiling(path, ego.id())));
     }
 }

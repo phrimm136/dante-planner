@@ -1,4 +1,5 @@
 package org.danteplanner.backend.service;
+import org.danteplanner.backend.planner.dto.Subscription;
 import org.danteplanner.backend.planner.api.Visibility;
 import org.danteplanner.backend.planner.api.PlannerThread;
 import org.danteplanner.backend.support.FakeUsers;
@@ -75,7 +76,7 @@ class PlannerSubscriptionServiceTest {
     private void toggles(int affectedRows, boolean entered) {
         published();
         when(subscriptionRepository.toggle(testUser.getId(), plannerId, NOW)).thenReturn(affectedRows);
-        when(subscriptionRepository.findEnabledOf(testUser.getId(), plannerId)).thenReturn(Optional.of(entered));
+        when(subscriptionRepository.existsByUserIdAndPlannerIdAndEnabledTrue(testUser.getId(), plannerId)).thenReturn(entered);
     }
 
     @Nested
@@ -170,27 +171,27 @@ class PlannerSubscriptionServiceTest {
     }
 
     @Nested
-    class IsSubscribedTests {
+    class SubscriptionOfTests {
 
         @Test
-        void isSubscribed_WhenSubscribedAndEnabled_ReturnsTrue() {
-            when(subscriptionRepository.findEnabledOf(testUser.getId(), plannerId)).thenReturn(Optional.of(true));
+        void subscriptionOf_WhenSubscribedAndEnabled_ReturnsSubscribed() {
+            when(subscriptionRepository.existsByUserIdAndPlannerIdAndEnabledTrue(testUser.getId(), plannerId)).thenReturn(true);
 
-            assertThat(subscriptionService.isSubscribed(testUser.getId(), plannerId)).isTrue();
+            assertThat(subscriptionService.subscriptionOf(testUser.getId(), plannerId)).isEqualTo(Subscription.SUBSCRIBED);
         }
 
         @Test
-        void isSubscribed_WhenSubscribedButDisabled_ReturnsFalse() {
-            when(subscriptionRepository.findEnabledOf(testUser.getId(), plannerId)).thenReturn(Optional.of(false));
+        void subscriptionOf_WhenSubscribedButDisabled_ReturnsNotSubscribed() {
+            when(subscriptionRepository.existsByUserIdAndPlannerIdAndEnabledTrue(testUser.getId(), plannerId)).thenReturn(false);
 
-            assertThat(subscriptionService.isSubscribed(testUser.getId(), plannerId)).isFalse();
+            assertThat(subscriptionService.subscriptionOf(testUser.getId(), plannerId)).isEqualTo(Subscription.NOT_SUBSCRIBED);
         }
 
         @Test
-        void isSubscribed_WhenNotSubscribed_ReturnsFalse() {
-            when(subscriptionRepository.findEnabledOf(testUser.getId(), plannerId)).thenReturn(Optional.empty());
+        void subscriptionOf_WhenNotSubscribed_ReturnsNotSubscribed() {
+            when(subscriptionRepository.existsByUserIdAndPlannerIdAndEnabledTrue(testUser.getId(), plannerId)).thenReturn(false);
 
-            assertThat(subscriptionService.isSubscribed(testUser.getId(), plannerId)).isFalse();
+            assertThat(subscriptionService.subscriptionOf(testUser.getId(), plannerId)).isEqualTo(Subscription.NOT_SUBSCRIBED);
         }
     }
 

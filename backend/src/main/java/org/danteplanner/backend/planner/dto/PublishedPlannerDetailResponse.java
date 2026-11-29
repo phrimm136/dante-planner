@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
+import org.danteplanner.backend.moderation.api.PriorReport;
 import org.danteplanner.backend.planner.entity.PlannerStatus;
 import org.danteplanner.backend.planner.entity.PlannerType;
 import org.danteplanner.backend.planner.entity.Publication;
@@ -93,7 +94,7 @@ public record PublishedPlannerDetailResponse(
                 .status(content.status())
                 .syncVersion(content.syncVersion())
                 .isSubscribed(view.subscription() == Subscription.SUBSCRIBED)
-                .hasReported(view.report() == ReportState.REPORTED)
+                .hasReported(view.report() == PriorReport.FILED)
                 .commentCount(commentCount)
                 .ownerNotificationsEnabled(view.ownerNotifications() == NotificationSetting.ON)
                 .build();

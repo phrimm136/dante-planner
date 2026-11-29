@@ -3,9 +3,9 @@ package org.danteplanner.backend.planner.validation.sinner;
 import org.danteplanner.backend.planner.validation.ContentPath;
 import org.danteplanner.backend.planner.validation.Positions;
 import org.danteplanner.backend.planner.validation.Violation;
+import org.danteplanner.backend.shared.failure.Option;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -40,8 +40,8 @@ public final class DeploymentOrder {
     }
 
     private static Stream<Violation> repeated(List<Long> sinnerIndices) {
-        List<Optional<Long>> deployed = sinnerIndices.stream()
-                .map(sinnerIndex -> Optional.of(sinnerIndex).filter(DeploymentOrder::inRange))
+        List<Option<Long>> deployed = sinnerIndices.stream()
+                .map(sinnerIndex -> new Option.Some<>(sinnerIndex).filter(DeploymentOrder::inRange))
                 .toList();
         List<Integer> firstPosition = Positions.firstIndexPerPosition(deployed);
         return IntStream.range(0, deployed.size())

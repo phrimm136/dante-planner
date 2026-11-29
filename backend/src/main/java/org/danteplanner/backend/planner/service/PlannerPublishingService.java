@@ -28,6 +28,7 @@ import org.danteplanner.backend.planner.precondition.PlannerOwnershipValidator.O
 import org.danteplanner.backend.planner.precondition.PlannerPublishValidator;
 import org.danteplanner.backend.planner.precondition.PlannerPublishValidator.Publishable;
 import org.danteplanner.backend.shared.dto.NotificationSetting;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
@@ -92,7 +93,7 @@ public class PlannerPublishingService {
 
     private void lockAsOwner(Long userId, UUID plannerId) {
         LiveOwner owner = ownershipValidator.requireLiveOwner(
-                plannerId, userId, plannerRepository.findOwnershipById(plannerId));
+                plannerId, userId, Option.from(plannerRepository.findOwnershipById(plannerId)));
         plannerRepository.lockContent(owner.plannerId());
     }
 
@@ -109,7 +110,7 @@ public class PlannerPublishingService {
         PlannerDocument document = contentValidator.parse(owned.planner().content().json(), category,
                 contentValidator.season(owned.planner().content().gameContentVersion()), Stage.PUBLISH);
         Instant now = clock.instant();
-        StoredPlanner planner = switch (ParsedContent.of(document)) {
+        StoredPlanner planner = switch (document.form()) {
             case MIGRATED -> plannerCommandService.migrate(owned.planner(), document, now);
             case AS_STORED -> owned.planner();
         };
@@ -140,15 +141,6 @@ public class PlannerPublishingService {
                     WriteOutcome.of(publicationRepository.republish(plannerId)));
             case Publication.Published published -> PublishOutcome.NONE;
         };
-    }
-
-    private enum ParsedContent {
-        AS_STORED,
-        MIGRATED;
-
-        static ParsedContent of(PlannerDocument document) {
-            return document.migrated() ? MIGRATED : AS_STORED;
-        }
     }
 
     private void list(StoredPlanner planner, Publishable publishable, Publication.Published publication) {

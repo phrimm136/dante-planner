@@ -3,6 +3,7 @@ package org.danteplanner.backend.planner.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.moderation.api.RestrictionCheck;
+import org.danteplanner.backend.planner.dto.Subscription;
 import org.danteplanner.backend.planner.repository.PlannerSubscriptionRepository;
 import org.danteplanner.backend.shared.failure.CommandOutcome;
 import org.danteplanner.backend.shared.failure.WriteOutcome;
@@ -14,7 +15,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -29,15 +29,6 @@ public class PlannerSubscriptionService {
     private final PlannerAccessGuard accessGuard;
     private final RestrictionCheck restrictionCheck;
     private final Clock clock;
-
-    private enum SubscriptionState {
-        OFF,
-        ON;
-
-        static SubscriptionState of(Optional<Boolean> enabled) {
-            return enabled.orElse(false) ? ON : OFF;
-        }
-    }
 
     private enum ToggleOutcome implements CommandOutcome {
         CREATED,
@@ -56,13 +47,13 @@ public class PlannerSubscriptionService {
         accessGuard.checkPublished(plannerId);
 
         ToggleOutcome outcome = ToggleOutcome.of(subscriptionRepository.toggle(userId, plannerId, clock.instant()));
-        SubscriptionState entered = SubscriptionState.of(subscriptionRepository.findEnabledOf(userId, plannerId));
+        Subscription entered = subscriptionOf(userId, plannerId);
         switch (entered) {
-            case ON -> restrictionCheck.record(restrictionCheck.requireUnrestricted(userId));
-            case OFF -> restrictionCheck.record(new PrivateWrite());
+            case SUBSCRIBED -> restrictionCheck.record(restrictionCheck.requireUnrestricted(userId));
+            case NOT_SUBSCRIBED -> restrictionCheck.record(new PrivateWrite());
         }
         FreshnessDeclarations.declare(new FreshnessScope.Planner(plannerId));
-        boolean enabled = entered == SubscriptionState.ON;
+        boolean enabled = entered == Subscription.SUBSCRIBED;
         switch (outcome) {
             case CREATED -> log.debug("User {} created subscription for planner {}", userId, plannerId);
             case TOGGLED -> log.debug("User {} toggled subscription for planner {} to enabled={}",
@@ -88,8 +79,10 @@ public class PlannerSubscriptionService {
     }
 
     @Transactional(readOnly = true, propagation = Propagation.MANDATORY)
-    public boolean isSubscribed(Long userId, UUID plannerId) {
-        return subscriptionRepository.findEnabledOf(userId, plannerId).orElse(false);
+    public Subscription subscriptionOf(Long userId, UUID plannerId) {
+        return subscriptionRepository.existsByUserIdAndPlannerIdAndEnabledTrue(userId, plannerId)
+                ? Subscription.SUBSCRIBED
+                : Subscription.NOT_SUBSCRIBED;
     }
 
     @Transactional

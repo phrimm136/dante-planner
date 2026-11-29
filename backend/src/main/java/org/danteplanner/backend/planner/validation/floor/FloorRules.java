@@ -11,6 +11,7 @@ import org.danteplanner.backend.planner.validation.ErrorCode;
 import org.danteplanner.backend.planner.validation.GiftId;
 import org.danteplanner.backend.planner.validation.Positions;
 import org.danteplanner.backend.planner.validation.Violation;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.util.GameConstants;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -19,7 +20,6 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -34,7 +34,7 @@ public class FloorRules {
             return floors.get(index).themePack();
         }
 
-        Optional<String> chosenPack(int index) {
+        Option<String> chosenPack(int index) {
             return themePack(index).chosenId();
         }
 
@@ -154,12 +154,15 @@ public class FloorRules {
     }
 
     private static List<Violation> notRepeated(Walk walk) {
-        List<Optional<String>> packs = walk.indices().mapToObj(walk::chosenPack).toList();
+        List<Option<String>> packs = walk.indices().mapToObj(walk::chosenPack).toList();
         List<Integer> firstFloor = Positions.firstIndexPerPosition(packs);
         return walk.indices()
-                .filter(index -> packs.get(index).isPresent() && firstFloor.get(index) < index)
-                .mapToObj(index -> FloorViolations.duplicateThemePack(FloorBoundary.themePackPath(index),
-                        packs.get(index).orElseThrow(), FloorBoundary.floorPath(firstFloor.get(index))))
+                .filter(index -> firstFloor.get(index) < index)
+                .boxed()
+                .flatMap(index -> packs.get(index)
+                        .map(pack -> FloorViolations.duplicateThemePack(FloorBoundary.themePackPath(index), pack,
+                                FloorBoundary.floorPath(firstFloor.get(index))))
+                        .stream())
                 .toList();
     }
 
@@ -214,12 +217,12 @@ public class FloorRules {
                 .toList();
     }
 
-    private static Optional<String> firstRepeatedGift(List<String> giftIds) {
+    private static Option<String> firstRepeatedGift(List<String> giftIds) {
         List<GiftId> bases = giftIds.stream().map(giftId -> EncodedGiftId.parse(giftId).base()).toList();
         List<Integer> firstIndex = Positions.firstIndexPerPosition(bases);
-        return IntStream.range(0, bases.size())
+        return Option.from(IntStream.range(0, bases.size())
                 .filter(index -> firstIndex.get(index) < index)
                 .mapToObj(giftIds::get)
-                .findFirst();
+                .findFirst());
     }
 }

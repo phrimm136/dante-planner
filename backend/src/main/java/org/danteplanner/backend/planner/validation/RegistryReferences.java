@@ -7,7 +7,7 @@ import org.danteplanner.backend.planner.validation.identity.IdentityReferenceDat
 import org.danteplanner.backend.planner.validation.sinner.SinnerIdValidator;
 import org.danteplanner.backend.planner.validation.startgift.StartGiftReferenceData;
 
-import java.util.Optional;
+import org.danteplanner.backend.shared.failure.Option;
 
 record RegistryReferences(GameDataRegistry.Snapshot data, SinnerIdValidator sinnerIds)
         implements IdentityReferenceData, EgoReferenceData, EgoGiftReferenceData, StartGiftReferenceData {
@@ -28,11 +28,8 @@ record RegistryReferences(GameDataRegistry.Snapshot data, SinnerIdValidator sinn
     }
 
     @Override
-    public Optional<Integer> maxThreadspin(String egoId) {
-        return switch (data.maxThreadspinOf(egoId)) {
-            case GameDataRegistry.Lookup.Known<Integer> known -> Optional.of(known.value());
-            case GameDataRegistry.Lookup.Unknown<Integer> unknown -> Optional.empty();
-        };
+    public Option<Integer> maxThreadspin(String egoId) {
+        return data.maxThreadspinOf(egoId);
     }
 
     @Override

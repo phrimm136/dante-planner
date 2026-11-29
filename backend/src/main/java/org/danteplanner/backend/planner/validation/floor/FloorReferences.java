@@ -3,9 +3,9 @@ package org.danteplanner.backend.planner.validation.floor;
 import org.danteplanner.backend.planner.validation.ContentPath;
 import org.danteplanner.backend.planner.validation.Positions;
 import org.danteplanner.backend.planner.validation.Violation;
+import org.danteplanner.backend.shared.failure.Option;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -38,19 +38,19 @@ public final class FloorReferences {
     private static Stream<Violation> giftViolations(int index, FloorSelection floor, FloorReferenceData data) {
         List<String> giftIds = floor.giftIds();
         List<Integer> firstIndex = Positions.firstIndexPerPosition(giftIds);
-        Optional<String> themePack = floor.themePack().chosenId();
+        Option<String> themePack = floor.themePack().chosenId();
         return IntStream.range(0, giftIds.size())
                 .filter(giftIndex -> firstIndex.get(giftIndex) == giftIndex)
                 .mapToObj(giftIndex -> giftViolation(FloorBoundary.giftIdsPath(index).index(giftIndex),
                         giftIds.get(giftIndex), themePack, data))
-                .flatMap(Optional::stream);
+                .flatMap(Option::stream);
     }
 
-    private static Optional<Violation> giftViolation(ContentPath path, String giftId, Optional<String> themePack,
+    private static Option<Violation> giftViolation(ContentPath path, String giftId, Option<String> themePack,
                                                      FloorReferenceData data) {
         return data.hasEgoGift(giftId)
                 ? themePack.filter(themePackId -> !data.isGiftAffordableForThemePack(giftId, themePackId))
                         .map(themePackId -> FloorViolations.giftNotAffordable(path, giftId, themePackId))
-                : Optional.of(FloorViolations.unknownGift(path, giftId));
+                : new Option.Some<>(FloorViolations.unknownGift(path, giftId));
     }
 }

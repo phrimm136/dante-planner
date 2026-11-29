@@ -1,18 +1,18 @@
 package org.danteplanner.backend.planner.validation.floor;
 
-import java.util.Optional;
+import org.danteplanner.backend.shared.failure.Option;
 
 sealed interface ParsedFloor permits ParsedFloor.Accepted, ParsedFloor.Rejected {
 
-    Optional<FloorSelection> accepted();
+    Option<FloorSelection> accepted();
 
     FloorSelection indexed();
 
     record Accepted(FloorSelection floor) implements ParsedFloor {
 
         @Override
-        public Optional<FloorSelection> accepted() {
-            return Optional.of(floor);
+        public Option<FloorSelection> accepted() {
+            return new Option.Some<>(floor);
         }
 
         @Override
@@ -24,8 +24,8 @@ sealed interface ParsedFloor permits ParsedFloor.Accepted, ParsedFloor.Rejected 
     record Rejected(FloorSelection salvage) implements ParsedFloor {
 
         @Override
-        public Optional<FloorSelection> accepted() {
-            return Optional.empty();
+        public Option<FloorSelection> accepted() {
+            return new Option.None<>();
         }
 
         @Override

@@ -6,13 +6,18 @@ import java.util.Set;
 
 public final class PlannerDocument {
 
+    public enum Form {
+        AS_STORED,
+        MIGRATED
+    }
+
     private final String json;
-    private final boolean migrated;
+    private final Form form;
     private final PlannerContent content;
 
-    PlannerDocument(String json, boolean migrated, PlannerContent content) {
+    PlannerDocument(String json, Form form, PlannerContent content) {
         this.json = json;
-        this.migrated = migrated;
+        this.form = form;
         this.content = content;
     }
 
@@ -20,8 +25,8 @@ public final class PlannerDocument {
         return json;
     }
 
-    public boolean migrated() {
-        return migrated;
+    public Form form() {
+        return form;
     }
 
     public PlannerContent content() {

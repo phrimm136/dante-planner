@@ -288,6 +288,25 @@ class DecisionPurityTest {
     }
 
     @Test
+    void readResultEnumLookup_WhenItOnlyReadsARepository_IsAllowed() {
+        assertThat(offendersIn(READ_RESULT_FIXTURE_CLASSES, READ_RESULT_FIXTURE_PACKAGE))
+                .doesNotContainKey("MarkedEnumReader.lookup");
+    }
+
+    @Test
+    void readResultEnumLookup_WhenItAlsoWritesOrLogs_IsNamedWithTheEffect() {
+        assertThat(offendersIn(READ_RESULT_FIXTURE_CLASSES, READ_RESULT_FIXTURE_PACKAGE))
+                .containsEntry("MarkedEnumWriter.lookup", Set.of("port ReadResultRepository.save"))
+                .containsEntry("MarkedEnumLogger.lookup", Set.of("log"));
+    }
+
+    @Test
+    void unmarkedEnumLookup_WhenItReadsARepository_IsStillNamed() {
+        assertThat(offendersIn(READ_RESULT_FIXTURE_CLASSES, READ_RESULT_FIXTURE_PACKAGE))
+                .containsEntry("UnmarkedEnumReader.lookup", Set.of("port ReadResultRepository.existsByName"));
+    }
+
+    @Test
     void decryption_WhenADecisionOnlyDecryptsWithAGivenIv_IsPure() {
         assertThat(offendersIn(DECRYPTION_FIXTURE_CLASSES, DECRYPTION_FIXTURE_PACKAGE))
                 .doesNotContainKey("Decrypter.decide");

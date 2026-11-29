@@ -8,6 +8,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.danteplanner.backend.comment.repository.PlannerCommentRepository;
 import org.danteplanner.backend.comment.service.CommentQueryService;
 import org.danteplanner.backend.planner.api.PlannerNotificationTarget;
+import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.outbox.entity.DomainEvent;
 import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
@@ -56,7 +57,7 @@ class CommentEffectPublicVisibilityTest {
     private static final Long PARENT_ID = 50L;
     private static final Long REPLY_ID = 101L;
     private static final PlannerNotificationTarget TARGET =
-            new PlannerNotificationTarget(PLANNER_ID, "Test Planner", OWNER_ID, true);
+            new PlannerNotificationTarget(PLANNER_ID, "Test Planner", OWNER_ID, NotificationSetting.ON);
 
     @Mock
     private PlannerCommentRepository commentRepository;

@@ -374,8 +374,8 @@ class PlannerScopeDeclarationTest {
     @Test
     void toggleSubscription_WhenTheReaderSubscribesFirst_DeclaresItsPlannerOnly() {
         UUID plannerId = publishedThread();
-        when(subscriptionRepository.findEnabledOf(READER_ID, plannerId))
-                .thenReturn(Optional.of(true));
+        when(subscriptionRepository.existsByUserIdAndPlannerIdAndEnabledTrue(READER_ID, plannerId))
+                .thenReturn(true);
         when(subscriptionRepository.toggle(any(), any(), any())).thenReturn(1);
 
         subscriptionService().toggleSubscription(READER_ID, plannerId);
@@ -386,8 +386,8 @@ class PlannerScopeDeclarationTest {
     @Test
     void toggleSubscription_WhenTheReaderTogglesAnExistingSubscription_DeclaresItsPlannerOnly() {
         UUID plannerId = publishedThread();
-        when(subscriptionRepository.findEnabledOf(READER_ID, plannerId))
-                .thenReturn(Optional.of(false));
+        when(subscriptionRepository.existsByUserIdAndPlannerIdAndEnabledTrue(READER_ID, plannerId))
+                .thenReturn(false);
         when(subscriptionRepository.toggle(any(), any(), any())).thenReturn(2);
 
         subscriptionService().toggleSubscription(READER_ID, plannerId);

@@ -5,13 +5,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.comment.dto.CommentTreeNode;
 import org.danteplanner.backend.comment.effect.CommentReceivedEffect.Recipient;
 import org.danteplanner.backend.comment.effect.CommentReceivedEffect.Subject;
-import org.danteplanner.backend.comment.effect.CommentReceivedEffect.Visibility;
 import org.danteplanner.backend.comment.repository.CommentRow;
 import org.danteplanner.backend.comment.repository.PlannerCommentRepository;
 import org.danteplanner.backend.comment.service.CommentQueryService;
 import org.danteplanner.backend.notification.api.Notifications;
 import org.danteplanner.backend.planner.api.PlannerNotificationTarget;
 import org.danteplanner.backend.planner.api.PublishedPlanners;
+import org.danteplanner.backend.planner.api.Visibility;
 import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
@@ -52,7 +52,7 @@ public class ReplyReceivedEffect implements DomainEffectHandler {
     }
 
     private void announce(CommentRow reply, EffectPushQueue pushes) {
-        switch (Option.from(publishedPlanners.notificationTargetOf(reply.plannerId()))) {
+        switch (publishedPlanners.notificationTargetOf(reply.plannerId())) {
             case Option.None() -> log.info("Planner {} is gone before reply {} was announced",
                     reply.plannerId(), reply.id());
             case Option.Some(PlannerNotificationTarget target) -> announceOn(target, reply, pushes);
@@ -62,14 +62,14 @@ public class ReplyReceivedEffect implements DomainEffectHandler {
     private void announceOn(PlannerNotificationTarget target, CommentRow reply, EffectPushQueue pushes) {
         Option<CommentRow> parent = Option.fromNullable(reply.parentCommentId())
                 .flatMap(parentId -> Option.from(commentRepository.findRowById(parentId)));
-        Visibility visibility = Visibility.of(publishedPlanners.isPublished(reply.plannerId()));
+        Visibility visibility = publishedPlanners.visibilityOf(reply.plannerId());
 
         notifyParentAuthor(recipientOf(reply, parent, target, visibility), reply, target, pushes);
 
         switch (visibility) {
             case HIDDEN -> log.info("Planner {} left public view before reply {} was announced to its thread",
                     reply.plannerId(), reply.id());
-            case PUBLIC -> {
+            case SHOWN -> {
                 FreshnessDeclarations.declare(new FreshnessScope.Planner(reply.plannerId()));
                 pushes.commentEvent(reply.plannerId(), SseEventType.COMMENT_ADDED,
                         reply.publicId().toString(), reply.userId(),
@@ -96,7 +96,7 @@ public class ReplyReceivedEffect implements DomainEffectHandler {
     private static Recipient recipientOf(CommentRow reply, Option<CommentRow> parent,
             PlannerNotificationTarget target, Visibility visibility) {
         return parent.filter(it -> !it.isDeleted())
-                .filter(it -> visibility == Visibility.PUBLIC || it.userId().equals(target.ownerId()))
+                .filter(it -> visibility == Visibility.SHOWN || it.userId().equals(target.ownerId()))
                 .filter(it -> !reply.userId().equals(it.userId()) && it.authorNotificationsEnabled())
                 .<Recipient>map(it -> new Recipient.Member(it.userId()))
                 .fold(Function.identity(), Recipient.Nobody::new);

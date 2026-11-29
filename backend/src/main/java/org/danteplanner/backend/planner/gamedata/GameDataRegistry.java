@@ -3,6 +3,7 @@ package org.danteplanner.backend.planner.gamedata;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.planner.gamedata.PlannerIdMigrations.Kind;
+import org.danteplanner.backend.shared.failure.Option;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -41,19 +42,6 @@ public class GameDataRegistry {
         }
     }
 
-    public sealed interface Lookup<T> {
-
-        record Known<T>(T value) implements Lookup<T> {
-        }
-
-        record Unknown<T>() implements Lookup<T> {
-        }
-
-        static <T> Lookup<T> in(Map<String, T> values, String key) {
-            T value = values.get(key);
-            return value == null ? new Unknown<>() : new Known<>(value);
-        }
-    }
 
     public record Snapshot(
             Set<String> identityIds,
@@ -105,8 +93,8 @@ public class GameDataRegistry {
             return egoIds().contains(id);
         }
 
-        public Lookup<Integer> maxThreadspinOf(String id) {
-            return Lookup.in(egoMaxThreadspin(), id);
+        public Option<Integer> maxThreadspinOf(String id) {
+            return Option.fromNullable(egoMaxThreadspin().get(id));
         }
 
         public boolean hasEgoGift(String id) {
@@ -135,9 +123,9 @@ public class GameDataRegistry {
             return season.identityMaxLevel();
         }
 
-        public Lookup<Set<String>> startGiftPool(int version, String keyword) {
-            Season season = seasons().get(version);
-            return season == null ? new Lookup.Unknown<>() : Lookup.in(season.startGiftPools(), keyword);
+        public Option<Set<String>> startGiftPool(int version, String keyword) {
+            return Option.fromNullable(seasons().get(version))
+                    .flatMap(season -> Option.fromNullable(season.startGiftPools().get(keyword)));
         }
 
         public boolean hasStartGiftKeyword(int version, String keyword) {

@@ -8,14 +8,13 @@ import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.repository.PublishedPlannerRow;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.shared.entity.SseEventType;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.outbox.entity.DomainEvent;
 import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
 import org.danteplanner.backend.shared.outbox.service.DomainEffectHandler;
 import org.danteplanner.backend.shared.outbox.service.DomainEventPayloadReader;
 import org.danteplanner.backend.shared.outbox.service.EffectPushQueue;
 import org.springframework.stereotype.Component;
-
-import java.util.Optional;
 
 @Component
 @RequiredArgsConstructor
@@ -33,21 +32,21 @@ public class PlannerRecommendedEffect implements DomainEffectHandler {
 
     @Override
     public void applyEffect(DomainEvent event, EffectPushQueue pushes) {
-        Optional<PublishedPlannerRow> found = plannerRepository.findPublishedAggregate(event.getAggregateId());
-        if (found.isEmpty()) {
-            log.info("Planner {} is no longer published; its recommendation goes unannounced",
-                    event.getAggregateId());
-            return;
-        }
+        switch (Option.from(plannerRepository.findPublishedAggregate(event.getAggregateId()))) {
+            case Option.None<PublishedPlannerRow>() ->
+                    log.info("Planner {} is no longer published; its recommendation goes unannounced",
+                            event.getAggregateId());
+            case Option.Some<PublishedPlannerRow>(PublishedPlannerRow found) -> {
+                StoredPlanner planner = found.planner();
+                long ownerId = payloads.requireId(event, "ownerId");
+                NotificationOutcome outcome = notifications.notifyPlannerRecommended(
+                        planner.id(), planner.content().title(), ownerId);
 
-        StoredPlanner planner = found.get().planner();
-        long ownerId = payloads.requireId(event, "ownerId");
-        NotificationOutcome outcome = notifications.notifyPlannerRecommended(
-                planner.id(), planner.content().title(), ownerId);
-
-        if (outcome instanceof NotificationOutcome.Delivered delivered) {
-            pushes.userEvent(delivered.userId(), SseEventType.NOTIFY_RECOMMENDED,
-                    delivered.payload().id(), delivered.payload());
+                if (outcome instanceof NotificationOutcome.Delivered delivered) {
+                    pushes.userEvent(delivered.userId(), SseEventType.NOTIFY_RECOMMENDED,
+                            delivered.payload().id(), delivered.payload());
+                }
+            }
         }
     }
 }

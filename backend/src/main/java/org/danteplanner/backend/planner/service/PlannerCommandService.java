@@ -50,6 +50,7 @@ import org.danteplanner.backend.planner.sync.SyncVersionValidator;
 import org.danteplanner.backend.planner.sync.SyncVersionValidator.WriteMode;
 import org.danteplanner.backend.planner.sync.WriteArbitration;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
 import org.danteplanner.backend.shared.restriction.PrivateWrite;
@@ -61,7 +62,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -196,8 +196,8 @@ public class PlannerCommandService {
         record Published(StoredPlanner planner) implements UpsertTarget {
         }
 
-        static UpsertTarget of(Optional<StoredPlanner> existing) {
-            return existing.map(UpsertTarget::held).orElseGet(Absent::new);
+        static UpsertTarget of(Option<StoredPlanner> existing) {
+            return existing.fold(UpsertTarget::held, Absent::new);
         }
 
         private static UpsertTarget held(StoredPlanner planner) {
@@ -405,14 +405,14 @@ public class PlannerCommandService {
 
     void lockForUpsert(Long userId, UUID id) {
         UpsertableId upsertable =
-                ownershipValidator.requireUpsertableId(id, userId, plannerRepository.findOwnershipById(id));
+                ownershipValidator.requireUpsertableId(id, userId, Option.from(plannerRepository.findOwnershipById(id)));
         plannerRepository.lockContent(upsertable.plannerId());
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public SaveOutcome upsertAggregate(
             Long userId, UUID deviceId, UUID id, UpsertPlannerRequest request, WriteMode mode) {
-        UpsertTarget target = UpsertTarget.of(plannerRepository.findAggregateForOwner(id, userId));
+        UpsertTarget target = UpsertTarget.of(Option.from(plannerRepository.findAggregateForOwner(id, userId)));
         admit(target, mode);
         SaveAttempt attempt = new SaveAttempt(request, new Device.Known(deviceId), mode, currentSchemaVersion);
         return switch (UpsertDecision.of(target, attempt, syncVersionValidator, objectMapper)) {
@@ -452,7 +452,7 @@ public class PlannerCommandService {
 
     private SaveOutcome createAtAvailableId(Long userId, UUID deviceId, UUID id, UpsertPlannerRequest request) {
         AvailableId available =
-                ownershipValidator.requireIdAvailable(id, userId, plannerRepository.findOwnershipById(id));
+                ownershipValidator.requireIdAvailable(id, userId, Option.from(plannerRepository.findOwnershipById(id)));
         log.info("Planner {} not found, creating for user {}", id, userId);
 
         restrictionCheck.record(new PrivateWrite());
@@ -491,7 +491,8 @@ public class PlannerCommandService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deletePlanner(Long userId, UUID id) {
-        LiveOwned owned = ownershipValidator.requireLiveOwnedBy(id, userId, plannerRepository.findOwnershipById(id));
+        LiveOwned owned =
+                ownershipValidator.requireLiveOwnedBy(id, userId, Option.from(plannerRepository.findOwnershipById(id)));
         plannerRepository.lockContent(owned.plannerId());
         StoredPlanner planner = accessGuard.findPlannerOrThrow(userId, id);
 

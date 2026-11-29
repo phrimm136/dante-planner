@@ -83,7 +83,7 @@ public class PlannerContentEntityExtractor {
 
     private static void extractFromFloor(FloorSelection floor, Set<EntityRef> refs) {
         floor.giftIds().forEach(giftId -> addId(giftId, ContentEntityType.EGO_GIFT, refs));
-        floor.themePack().chosenId().ifPresent(themePackId -> addId(themePackId, ContentEntityType.THEME_PACK, refs));
+        floor.themePack().chosenId().ifSome(themePackId -> addId(themePackId, ContentEntityType.THEME_PACK, refs));
     }
 
     private static void addIdsFromArray(JsonNode arrayNode, ContentEntityType type, Set<EntityRef> refs) {
