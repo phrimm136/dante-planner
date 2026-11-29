@@ -228,6 +228,12 @@
       }
     },
     {
+      "files": ["lint/__fixtures__/**"],
+      "rules": {
+        "typescript/consistent-type-assertions": "off"
+      }
+    },
+    {
       "files": ["**/*.test.{ts,tsx}", "**/__tests__/**"],
       "rules": {
         "ui-text/no-hardcoded-text": "off",
