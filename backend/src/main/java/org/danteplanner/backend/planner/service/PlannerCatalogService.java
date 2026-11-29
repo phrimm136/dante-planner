@@ -5,7 +5,6 @@ import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.planner.entity.MDCategory;
 import org.danteplanner.backend.planner.entity.PlannerCatalog;
-import org.danteplanner.backend.planner.entity.PlannerType;
 import org.danteplanner.backend.planner.precondition.PlannerPublishValidator.Publishable;
 import org.danteplanner.backend.planner.entity.Publication;
 import org.danteplanner.backend.planner.repository.PlannerCatalogRepository;
@@ -122,10 +121,10 @@ public class PlannerCatalogService implements AccountLifecycleParticipant {
     }
 
     private int floorCountOf(FloorScopeRow scope) {
-        if (scope.getPlannerType() != PlannerType.MIRROR_DUNGEON) {
-            return 0;
-        }
-        return floorRules.floorCount(MDCategory.fromValue(scope.getCategory()));
+        return switch (scope.getPlannerType()) {
+            case MIRROR_DUNGEON -> floorRules.floorCount(MDCategory.fromValue(scope.getCategory()));
+            case REFRACTED_RAILWAY -> 0;
+        };
     }
 
     private enum SearchRows {

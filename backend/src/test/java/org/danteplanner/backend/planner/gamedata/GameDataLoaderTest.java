@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -62,6 +63,24 @@ class GameDataLoaderTest {
     @Test
     void loadEgoMaxThreadspin_WhenFileAbsent_ReturnsEmptyMap(@TempDir Path dataDir) {
         assertThat(loader.loadEgoMaxThreadspin(dataDir.resolve("egoSpecList.json"))).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[\"10101\"]", "10101", "\"10101\"", "null", ""})
+    void loadKeysFromFile_WhenRootIsNotAnObject_ReturnsEmptySet(String content, @TempDir Path dataDir)
+            throws IOException {
+        Path file = dataDir.resolve("identitySpecList.json");
+        Files.writeString(file, content);
+
+        assertThat(loader.loadKeysFromFile(file)).isEmpty();
+    }
+
+    @Test
+    void loadEgoMaxThreadspin_WhenAnEgoIsNotAnObject_SkipsIt(@TempDir Path dataDir) throws IOException {
+        Path file = dataDir.resolve("egoSpecList.json");
+        Files.writeString(file, "{\"20101\":[5],\"20102\":5,\"20103\":{\"maxThreadspin\":4}}");
+
+        assertThat(loader.loadEgoMaxThreadspin(file)).containsExactly(Map.entry("20103", 4));
     }
 
     @Test

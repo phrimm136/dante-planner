@@ -3,6 +3,7 @@ package org.danteplanner.backend.planner.service;
 import lombok.RequiredArgsConstructor;
 import org.danteplanner.backend.planner.api.PlannerCommentCounts;
 import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
+import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,7 +42,7 @@ public class PlannerStatsService implements PlannerCommentCounts {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public int trySetRecommendedNotified(UUID plannerId, int threshold) {
-        return plannerStatsRepository.trySetRecommendedNotified(plannerId, threshold);
+    public WriteOutcome trySetRecommendedNotified(UUID plannerId, int threshold) {
+        return WriteOutcome.of(plannerStatsRepository.trySetRecommendedNotified(plannerId, threshold));
     }
 }
