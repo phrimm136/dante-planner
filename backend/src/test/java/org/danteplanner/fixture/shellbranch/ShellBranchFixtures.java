@@ -105,6 +105,14 @@ public class ShellBranchFixtures {
         }
     }
 
+    public void rule(Ruling r) {
+        switch (r) {
+            case Allow allow -> port.a();
+            case Deny deny -> port.b();
+            case Defer defer -> port.send();
+        }
+    }
+
     public void f(boolean a, boolean b) {
         boolean c = a && b;
         port.send(c);
@@ -197,6 +205,18 @@ public class ShellBranchFixtures {
     }
 
     public record B() implements Verdict {
+    }
+
+    public sealed interface Ruling permits Allow, Deny, Defer {
+    }
+
+    public record Allow() implements Ruling {
+    }
+
+    public record Deny() implements Ruling {
+    }
+
+    public record Defer() implements Ruling {
     }
 
     public static class LateViolation {

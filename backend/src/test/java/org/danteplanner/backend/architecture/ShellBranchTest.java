@@ -43,6 +43,8 @@ class ShellBranchTest {
 
     private static final String ACT = SHELLS + ".act(" + SHELLS + "$Verdict)";
 
+    private static final String DRAIN = SHELLS + ".drain()";
+
     @TempDir
     Path directory;
 
@@ -66,7 +68,9 @@ class ShellBranchTest {
     void shells_WhenCounted_AreTheEffectfulMethodsWithABranch() {
         assertThat(countedIn(SHELLS)).containsExactlyInAnyOrderEntriesOf(Map.ofEntries(
                 Map.entry(LATE, 1),
-                Map.entry(ACT.replace(".act(", ".actGuarded(").replace(")", ", boolean)"), 1),
+                Map.entry(ACT, 1),
+                Map.entry(ACT.replace(".act(", ".actGuarded(").replace(")", ", boolean)"), 2),
+                Map.entry(SHELLS + ".rule(" + SHELLS + "$Ruling)", 2),
                 Map.entry(SHELLS + ".choose(boolean, boolean, boolean)", 1),
                 Map.entry(SHELLS + ".drainEitherWay(boolean)", 1),
                 Map.entry(SHELLS + ".drainSkippingAfterA(boolean)", 1),
@@ -76,7 +80,7 @@ class ShellBranchTest {
                 Map.entry(SHELLS + ".guardReturningACall(boolean)", 1),
                 Map.entry(SHELLS + ".guardReturningAConstant(boolean)", 1),
                 Map.entry(SHELLS + ".ternaryInAGuard(boolean, boolean)", 1),
-                Map.entry(SHELLS + ".route(java.lang.String)", 1),
+                Map.entry(SHELLS + ".route(java.lang.String)", 2),
                 Map.entry(SHELLS + ".sendEachUnlessEmpty()", 1),
                 Map.entry(SHELLS + ".switchOnNull(java.lang.String)", 1),
                 Map.entry(SHELLS + ".switchOnAPattern(java.lang.Object)", 1),
@@ -94,7 +98,9 @@ class ShellBranchTest {
                 Map.entry(SHAPES + ".breakingOutOfALoop(java.util.List, boolean)", 1),
                 Map.entry(SHAPES + ".termsOfALoopCondition(boolean)", 1),
                 Map.entry(SHAPES + ".numberLabels(int)", 1),
-                Map.entry(SHAPES + ".enumLabels(" + SHAPES + "$Level)", 1),
+                Map.entry(SHAPES + ".enumLabels(" + SHAPES + "$Level)", 2),
+                Map.entry(SHAPES + ".twoEnumLabels(" + SHAPES + "$Level)", 1),
+                Map.entry(SHAPES + ".labelsInOneArm(" + SHAPES + "$Level)", 1),
                 Map.entry(SHAPES + ".overloaded(java.lang.String)", 1),
                 Map.entry(SHAPES + ".overloaded([Ljava.lang.String;)", 2),
                 Map.entry(SHAPES + ".overloaded([[I)", 3),
@@ -137,8 +143,8 @@ class ShellBranchTest {
 
     @Test
     void moved_WhenAStoredMethodIsGoneOrHasNoBranch_NamesIt() {
-        assertThat(ShellBranches.moved(with(ACT, 1), counted(FIXTURES, FIXTURE_SOURCES, FIXTURE_PACKAGE)))
-                .containsExactly(ACT + " 1 -> 0");
+        assertThat(ShellBranches.moved(with(DRAIN, 1), counted(FIXTURES, FIXTURE_SOURCES, FIXTURE_PACKAGE)))
+                .containsExactly(DRAIN + " 1 -> 0");
         assertThat(ShellBranches.moved(with(SHELLS + ".gone()", 1), COUNTED))
                 .containsExactly(SHELLS + ".gone() 1 -> 0");
     }
