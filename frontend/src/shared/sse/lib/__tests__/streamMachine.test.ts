@@ -163,6 +163,19 @@ describe('stream machine', () => {
     expect(waitingUntil(run(declared, { kind: 'closed' }, 0, 0).state)).toBe(20000)
   })
 
+  it('a zero retry declaration clears an earlier floor', () => {
+    const declared = run(
+      running(connecting()),
+      { kind: 'retryDeclared', wait: Duration.ofMs(20000) },
+      0,
+    ).state
+    const cleared = run(declared, { kind: 'retryDeclared', wait: Duration.ZERO }, 0).state
+    const backoffOnly = waitingUntil(run(running(connecting()), { kind: 'closed' }, 0, 0).state)
+
+    expect(backoffOnly).toBeLessThan(20000)
+    expect(waitingUntil(run(cleared, { kind: 'closed' }, 0, 0).state)).toBe(backoffOnly)
+  })
+
   it('a stream that dies young keeps its backoff; a stable one resets it', () => {
     const state = running(open(0, 0), { attempt: 4 })
 

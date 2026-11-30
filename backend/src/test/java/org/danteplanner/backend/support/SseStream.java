@@ -109,11 +109,14 @@ public final class SseStream implements AutoCloseable {
     }
 
     public static List<Frame> framesOf(SseEmitter emitter) throws Exception {
-        String wire = standaloneSetup(new Served(emitter)).build()
+        FrameParser parser = new FrameParser();
+        return wireOf(emitter).lines().map(parser::accept).flatMap(Optional::stream).toList();
+    }
+
+    public static String wireOf(SseEmitter emitter) throws Exception {
+        return standaloneSetup(new Served(emitter)).build()
                 .perform(get(Served.PATH))
                 .andReturn().getResponse().getContentAsString();
-        FrameParser parser = new FrameParser();
-        return wire.lines().map(parser::accept).flatMap(Optional::stream).toList();
     }
 
     @TestComponent

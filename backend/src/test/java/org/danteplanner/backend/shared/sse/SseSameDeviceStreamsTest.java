@@ -51,7 +51,7 @@ class SseSameDeviceStreamsTest {
         SseEmitter firstTab = service.register(KEY, deviceId, null);
         SseEmitter secondTab = service.register(KEY, deviceId, null);
         // What the first emitter's onCompletion, onTimeout and onError callbacks run.
-        service.remove(KEY, service.entryOf(firstTab));
+        service.remove(KEY, service.entryOf(firstTab), AbstractSseService.StreamEnd.COMPLETED);
 
         assertThat(service.registeredEmitters()).containsExactly(secondTab);
     }
@@ -62,9 +62,9 @@ class SseSameDeviceStreamsTest {
         SseEmitter onlyTab = service.register(KEY, UUID.randomUUID(), null);
         var entry = service.entryOf(onlyTab);
 
-        service.remove(KEY, entry);
+        service.remove(KEY, entry, AbstractSseService.StreamEnd.COMPLETED);
 
-        assertThatCode(() -> service.remove(KEY, entry)).doesNotThrowAnyException();
+        assertThatCode(() -> service.remove(KEY, entry, AbstractSseService.StreamEnd.COMPLETED)).doesNotThrowAnyException();
         assertThat(service.holdsKey()).isFalse();
     }
 
@@ -114,7 +114,7 @@ class SseSameDeviceStreamsTest {
     private static final class ProbeSseService extends AbstractSseService<String> {
 
         private ProbeSseService() {
-            super(new SyncTaskExecutor());
+            super(StreamKind.USER, new SyncTaskExecutor(), new UniformStreamSpread(), SseShutdownDrainTest.FIXED_CLOCK);
         }
 
         private List<SseEmitter> registeredEmitters() {
@@ -131,14 +131,6 @@ class SseSameDeviceStreamsTest {
 
         private boolean holdsKey() {
             return emitters.containsKey(KEY);
-        }
-
-        @Override
-        protected void onUnsubscribed(String key, UUID deviceId) {
-        }
-
-        @Override
-        protected void onHeartbeatFailure(String key, UUID deviceId) {
         }
     }
 }

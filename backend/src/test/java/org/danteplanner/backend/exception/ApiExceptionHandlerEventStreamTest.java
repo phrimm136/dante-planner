@@ -50,6 +50,8 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 class ApiExceptionHandlerEventStreamTest {
 
     private static final int MAX_CONNECTIONS = 500;
+    private static final long FULL_ACCOUNT_USER_ID = 872_431L;
+    private static final int MAX_ACCOUNT_CONNECTIONS = 10;
     private static final String DEGRADED_RETRY_AFTER = "10";
 
     @RestController
@@ -67,7 +69,12 @@ class ApiExceptionHandlerEventStreamTest {
 
         @GetMapping(value = "/probe/{id}/full", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
         public SseEmitter full(@PathVariable UUID id) {
-            throw new SseCapacityExceededException(id, MAX_CONNECTIONS);
+            throw SseCapacityExceededException.planner(id, MAX_CONNECTIONS);
+        }
+
+        @GetMapping(value = "/probe/full-account", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+        public SseEmitter fullAccount() {
+            throw SseCapacityExceededException.account(FULL_ACCOUNT_USER_ID, MAX_ACCOUNT_CONNECTIONS);
         }
 
         @GetMapping(value = "/probe/throttled", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -154,6 +161,27 @@ class ApiExceptionHandlerEventStreamTest {
                         String.valueOf(SseConstants.CAPACITY_RETRY_AFTER_SECONDS)))
                 .andExpect(jsonPath("$.code").value("SSE_CAPACITY_EXCEEDED"))
                 .andExpect(rendersOperableBody());
+    }
+
+    @Test
+    void fullPlanner_WhenAcceptIsEventStream_NamesThePlannerInTheDetail() throws Exception {
+        mockMvc.perform(get("/probe/{id}/full", UUID.randomUUID()).accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(jsonPath("$.detail").value("Too many active connections for this planner"));
+    }
+
+    @Test
+    void fullAccount_WhenAcceptIsEventStream_AnswersTooManyRequestsWithoutNamingAPlannerOrTheUser() throws Exception {
+        String body = mockMvc.perform(get("/probe/full-account").accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER,
+                        String.valueOf(SseConstants.CAPACITY_RETRY_AFTER_SECONDS)))
+                .andExpect(jsonPath("$.code").value("SSE_CAPACITY_EXCEEDED"))
+                .andExpect(rendersOperableBody())
+                .andReturn().getResponse().getContentAsString();
+
+        String detail = JsonPath.read(body, "$.detail");
+        assertThat(detail).doesNotContainIgnoringCase("planner");
+        assertThat(body).doesNotContain(String.valueOf(FULL_ACCOUNT_USER_ID));
     }
 
     @Test

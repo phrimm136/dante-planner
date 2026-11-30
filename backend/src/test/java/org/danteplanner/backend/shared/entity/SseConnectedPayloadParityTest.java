@@ -3,6 +3,9 @@ package org.danteplanner.backend.shared.entity;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Set;
 import java.util.UUID;
 
@@ -20,6 +23,7 @@ import org.danteplanner.backend.shared.freshness.ScopedRead;
 import org.danteplanner.backend.shared.security.Viewer;
 import org.danteplanner.backend.shared.sse.NotificationPreferenceProvider;
 import org.danteplanner.backend.shared.sse.SseService;
+import org.danteplanner.backend.shared.sse.UniformStreamSpread;
 import org.danteplanner.backend.support.SseStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,6 +34,7 @@ class SseConnectedPayloadParityTest {
     private static final Path CONNECTED = Path.of("../testdata/sse-connected.json");
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String SUFFIX = "ab12c";
+    private static final Clock CLOCK = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
 
     @Test
     void connectedFile_WhenComparedWithEachStreamsFirstFrame_HoldsBothPayloads() throws Exception {
@@ -44,11 +49,12 @@ class SseConnectedPayloadParityTest {
 
     private static SseService userStream() {
         return new SseService(MAPPER, userId -> new NotificationPreferenceProvider.Preferences(ON, ON, ON),
-                userId -> SUFFIX, new SyncTaskExecutor());
+                userId -> SUFFIX, new SyncTaskExecutor(), new UniformStreamSpread(), CLOCK);
     }
 
     private static PlannerCommentSseService commentStream() {
-        return new PlannerCommentSseService(MAPPER, new PublishedPlanners(), new SyncTaskExecutor());
+        return new PlannerCommentSseService(MAPPER, new PublishedPlanners(), new SyncTaskExecutor(),
+                new UniformStreamSpread(), CLOCK);
     }
 
     private static JsonNode firstData(SseEmitter emitter) throws Exception {

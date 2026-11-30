@@ -21,7 +21,7 @@ asset pipeline.
 - A stream opened under a session that is revoked elsewhere (logout on another device, logout of
   every device, a ban) keeps receiving that account's notification events until it next
   reconnects; with the timed client reconnect gone that is bounded by the server's emitter
-  timeout of one hour. Worth doing as the third step of the stream work, or sooner if a
+  lifetime, at most seventy-five minutes. Worth doing as the third step of the stream work, or sooner if a
   revocation is ever expected to cut delivery at once: the server completes the streams of a
   revoked session, across pods through the existing pub/sub.
   re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/shared/sse/SseService.java -i 'revok'`
@@ -32,13 +32,6 @@ asset pipeline.
   its casts and delete its line. While a file is on the list the ast-grep rules
   `no-unknown-cast-on-ingest` and `no-validated-planner-cast` are its only cast guards.
   re-check: `.claude/skills/debt-ledger/bin/debt python 'import json,sys; o=json.load(open("frontend/.oxlintrc.json"))["overrides"]; named=[r for r in o if r.get("rules",{}).get("typescript/consistent-type-assertions")=="off" and not any("*" in f for f in r["files"])]; sys.exit(0 if any(r["files"] for r in named) else 1)'`
-- An account's event streams are not bounded at the server: the registry holds one entry per
-  connection, and a client that does not share its stream (a browser without SharedWorker, a tab
-  on an old bundle, a script) opens as many as it likes, each heartbeated every 10 s. Worth doing
-  as the second step of the stream work, or sooner if a pod's stream count shows up in its
-  memory or heartbeat worker queue: refuse the arrival past a per-account cap, as the comment
-  registry does per planner.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/shared/sse/SseService.java -i 'SseCapacityExceededException'`
 - A tab that dies without detaching, or a background tab that has not learned of a logout made
   in another tab, leaves its port attached to its account's app stream worker, so that worker keeps
   the stream open until the last tab that constructed it is gone, or until the next reconnect
@@ -66,13 +59,6 @@ asset pipeline.
   the ADR says it must not. Worth doing before the next notification type is added, or before
   moderators are expected to hear about reports in-app.
   re-check: `test "$(rg -l 'REPORT_RECEIVED' backend/src)" = backend/src/main/java/org/danteplanner/backend/notification/api/NotificationType.java`
-- The SSE shutdown drain (`AbstractSseService`'s `ContextClosedEvent` listener) completes emitters
-  on the closing thread, and `complete()` takes the same write lock a send holds while blocked on a
-  stalled client's full receive window, so one stalled peer delays shutdown until the socket write
-  times out (the connector's default, unverified). Worth doing if a pod is seen exceeding its
-  termination grace with an SSE send on the closing thread's stack; handing completion to another
-  thread needs an exception to the no-new-pools rule.
-  re-check: `rg -qF 'connections.forEach(AbstractSseService::complete)' backend/src/main/java/org/danteplanner/backend/shared/sse/AbstractSseService.java`
 - `frontend/scripts/` sits outside every gate but tests: `yarn lint` and `yarn fmt:check`
   cover only `src`, and the older scripts (compiler-bailouts, generate-sitemap, dev-r2-sync)
   are in no tsconfig, so they are never typechecked.

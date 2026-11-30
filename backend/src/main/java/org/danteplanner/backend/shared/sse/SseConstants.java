@@ -1,6 +1,16 @@
 package org.danteplanner.backend.shared.sse;
 
+import java.time.Duration;
+
 public final class SseConstants {
+
+    public static final Duration STREAM_LIFETIME_MIN = Duration.ofMinutes(45);
+
+    public static final Duration STREAM_LIFETIME_MAX = Duration.ofMinutes(75);
+
+    public static final Duration DRAIN_RETRY_MAX = Duration.ofSeconds(30);
+
+    public static final int MAX_CONNECTIONS_PER_ACCOUNT = 10;
 
     public static final int HEARTBEAT_WORKER_POOL_SIZE = 8;
 

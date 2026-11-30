@@ -75,7 +75,7 @@ class SseRedisSubscriberTest {
 
         RecordingSseService(ObjectMapper objectMapper) {
             super(objectMapper, userId -> new NotificationPreferenceProvider.Preferences(ON, ON, ON),
-                    userId -> "ab12c", new SyncTaskExecutor());
+                    userId -> "ab12c", new SyncTaskExecutor(), new UniformStreamSpread(), SseShutdownDrainTest.FIXED_CLOCK);
         }
 
         @Override
