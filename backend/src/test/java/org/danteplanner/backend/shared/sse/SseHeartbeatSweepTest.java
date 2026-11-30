@@ -1,5 +1,6 @@
 package org.danteplanner.backend.shared.sse;
 
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -131,20 +132,12 @@ class SseHeartbeatSweepTest {
         private static final String KEY = "key";
 
         private ProbeSseService(TaskExecutor heartbeatWorker) {
-            super(heartbeatWorker);
+            super(StreamKind.USER, heartbeatWorker, new UniformStreamSpread(), SseShutdownDrainTest.FIXED_CLOCK);
         }
 
         private void connect(SseEmitter emitter) {
             emitters.computeIfAbsent(KEY, k -> new CopyOnWriteArrayList<>())
-                    .add(new EmitterEntry(UUID.randomUUID(), null, emitter));
-        }
-
-        @Override
-        protected void onUnsubscribed(String key, UUID deviceId) {
-        }
-
-        @Override
-        protected void onHeartbeatFailure(String key, UUID deviceId) {
+                    .add(new EmitterEntry(UUID.randomUUID(), null, emitter, Instant.EPOCH));
         }
     }
 }

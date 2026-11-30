@@ -48,7 +48,7 @@ Package-by-feature: feature roots (`admin`, `auth`, `comment`, `moderation`, `no
 - `PlannerConflictException`'s field is `actualVersion`, surfaced in JSON as the `serverVersion` problem property.
 - Errors answer `application/problem+json`: the code rides as the `code` property, the text as `detail`.
 - Typed degradation: DB/Redis/Lettuce failures map to 503 with `DB_UNAVAILABLE` / `AUTH_UNAVAILABLE` / `RATE_LIMIT_UNAVAILABLE` — deliberately not sent to Sentry.
-- Expected user errors: `log.warn`, no stack, no Sentry. Unexpected errors: `log.error` + Sentry. SSE disconnect/async timeout: `log.debug`.
+- Expected user errors: `log.warn`, no stack, no Sentry. Unexpected errors: `log.error` + Sentry. SSE disconnect/async timeout: the exception at `log.debug`; the stream registry writes one INFO line per ended stream with its cause and age.
 - Never expose internals: structural validation errors map to a generic `VALIDATION_ERROR`; expose only user-fixable codes.
 
 ## Config & logging

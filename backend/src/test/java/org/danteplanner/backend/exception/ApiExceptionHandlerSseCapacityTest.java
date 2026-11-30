@@ -35,7 +35,7 @@ class ApiExceptionHandlerSseCapacityTest {
     static class FullRegistryController {
         @GetMapping(value = "/sse/full", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
         public String atCapacity() {
-            throw new SseCapacityExceededException(UUID.randomUUID(), 500);
+            throw SseCapacityExceededException.planner(UUID.randomUUID(), 500);
         }
     }
 

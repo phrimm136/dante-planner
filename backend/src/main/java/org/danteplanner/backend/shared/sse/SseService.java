@@ -12,8 +12,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.util.UUID;
 import java.time.Duration;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -36,8 +38,10 @@ public class SseService extends AbstractSseService<Long> {
             ObjectMapper objectMapper,
             NotificationPreferenceProvider preferenceProvider,
             StreamAccountProvider accountProvider,
-            @Qualifier(SseHeartbeatWorkerConfig.SSE_HEARTBEAT_WORKER) TaskExecutor heartbeatWorker) {
-        super(heartbeatWorker);
+            @Qualifier(SseHeartbeatWorkerConfig.SSE_HEARTBEAT_WORKER) TaskExecutor heartbeatWorker,
+            StreamSpread spread,
+            Clock clock) {
+        super(StreamKind.USER, heartbeatWorker, spread, clock);
         this.objectMapper = objectMapper;
         this.preferenceProvider = preferenceProvider;
         this.accountProvider = accountProvider;
@@ -52,9 +56,7 @@ public class SseService extends AbstractSseService<Long> {
             .build();
 
     public SseEmitter subscribe(Long userId, UUID deviceId) throws IOException {
-        SseEmitter emitter = register(userId, deviceId, new Viewer.Member(userId));
-        log.info("SSE subscribed: user={}, device={}", userId, deviceId);
-        return emitter;
+        return register(userId, deviceId, new Viewer.Member(userId));
     }
 
     public void sendToUser(Long userId, String eventType, Object data) {
@@ -77,12 +79,9 @@ public class SseService extends AbstractSseService<Long> {
         }
 
         for (EmitterEntry entry : userEmitters) {
-            try {
-                entry.emitter().send(SseEmitter.event().name(eventType).data(jsonData));
-                log.debug("Sent {} to user {} device {}", eventType, userId, entry.deviceId());
-            } catch (IOException | IllegalStateException e) {
-                log.debug("Failed to send {} to user {} device {}, removing emitter", eventType, userId, entry.deviceId());
-                remove(userId, entry);
+            switch (deliver(userId, entry, SseEmitter.event().name(eventType).data(jsonData), StreamEnd.SEND_FAILED)) {
+                case SENT -> log.debug("Sent {} to user {} device {}", eventType, userId, entry.deviceId());
+                case FAILED -> { }
             }
         }
     }
@@ -109,13 +108,10 @@ public class SseService extends AbstractSseService<Long> {
             }
 
             for (EmitterEntry emitterEntry : entry.getValue()) {
-                try {
-                    emitterEntry.emitter().send(SseEmitter.event().name(eventType).data(jsonData));
-                    sentCount++;
-                } catch (IOException | IllegalStateException e) {
-                    log.debug("Broadcast failed for user {} device {}, removing emitter",
-                            userId, emitterEntry.deviceId());
-                    remove(userId, emitterEntry);
+                switch (deliver(userId, emitterEntry, SseEmitter.event().name(eventType).data(jsonData),
+                        StreamEnd.SEND_FAILED)) {
+                    case SENT -> sentCount++;
+                    case FAILED -> { }
                 }
             }
         }
@@ -158,6 +154,13 @@ public class SseService extends AbstractSseService<Long> {
     }
 
     @Override
+    protected void beforeRegister(Long userId, CopyOnWriteArrayList<EmitterEntry> connections) {
+        if (connections.size() >= SseConstants.MAX_CONNECTIONS_PER_ACCOUNT) {
+            throw SseCapacityExceededException.account(userId, SseConstants.MAX_CONNECTIONS_PER_ACCOUNT);
+        }
+    }
+
+    @Override
     protected void afterRegister(Long userId) {
         cacheSettingsIfAbsent(userId);
     }
@@ -165,16 +168,6 @@ public class SseService extends AbstractSseService<Long> {
     @Override
     protected void afterKeyRemoved(Long userId) {
         settingsCache.invalidate(userId);
-    }
-
-    @Override
-    protected void onUnsubscribed(Long userId, UUID deviceId) {
-        log.debug("SSE unsubscribed: user={}, device={}", userId, deviceId);
-    }
-
-    @Override
-    protected void onHeartbeatFailure(Long userId, UUID deviceId) {
-        log.debug("Heartbeat failed for user {} device {}, removing emitter", userId, deviceId);
     }
 
     private boolean isEventAllowed(Long userId, String eventType) {

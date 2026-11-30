@@ -2,6 +2,8 @@ package org.danteplanner.backend.shared.sse;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.support.GenericApplicationContext;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.support.WebDataBinderFactory;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import org.junit.jupiter.api.Test;
 
@@ -26,10 +29,12 @@ import org.danteplanner.backend.shared.controller.SseController;
 import org.danteplanner.backend.shared.exception.ApiExceptionHandler;
 import org.danteplanner.backend.shared.exception.StreamLifecycleExceptionAdvice;
 import org.danteplanner.backend.shared.security.Viewer;
+import org.danteplanner.backend.support.Hang;
 import org.danteplanner.backend.support.LogCapture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 import static org.danteplanner.backend.shared.dto.NotificationSetting.ON;
@@ -43,19 +48,26 @@ class SseSubscribeDrainRaceTest {
             new NotificationPreferenceProvider.Preferences(ON, ON, OFF);
 
     @Test
-    void subscribe_WhenTheDrainLandsDuringThePreferenceLookup_DoesNotThrow() {
-        SseService service = serviceDrainedDuringPreferenceLookup();
+    void subscribe_WhenTheDrainLandsDuringThePreferenceLookup_DoesNotThrow() throws ExecutionException {
+        DrainRace race = new DrainRace();
 
-        assertThatCode(() -> service.subscribe(USER_ID, DEVICE_ID))
+        assertThatCode(() -> race.subscribed = race.service.subscribe(USER_ID, DEVICE_ID))
                 .as("a subscribe the shutdown drain overtakes after registration")
                 .doesNotThrowAnyException();
+
+        Hang.ended(race.drain(), "the drain thread, once the preference lookup it waited on returned");
+        assertThatThrownBy(() -> race.subscribed.send(SseEmitter.event().comment("heartbeat")))
+                .as("the racing subscription's emitter, completed by the drain")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("already completed");
+        assertThat(race.service.getActiveConnectionCount(USER_ID)).isZero();
     }
 
     @Test
     void subscribeRequest_WhenTheDrainLandsDuringThePreferenceLookup_IsNotAnUnexpectedError() throws Exception {
-        SseService service = serviceDrainedDuringPreferenceLookup();
+        DrainRace race = new DrainRace();
         ApiExceptionHandler apiExceptionHandler = new ApiExceptionHandler();
-        MockMvc mockMvc = standaloneSetup(new SseController(service))
+        MockMvc mockMvc = standaloneSetup(new SseController(race.service))
                 .setControllerAdvice(apiExceptionHandler, new StreamLifecycleExceptionAdvice())
                 .setCustomArgumentResolvers(new FixedMember(), new FixedDevice())
                 .build();
@@ -72,6 +84,8 @@ class SseSubscribeDrainRaceTest {
                 .as("errors logged; response status=%d contentType=%s body=%s",
                         response.getStatus(), response.getContentType(), response.getContentAsString())
                 .isEmpty();
+        Hang.ended(race.drain(), "the drain thread, once the preference lookup it waited on returned");
+        assertThat(race.service.getActiveConnectionCount(USER_ID)).isZero();
     }
 
     private static String describe(ILoggingEvent event) {
@@ -81,17 +95,29 @@ class SseSubscribeDrainRaceTest {
                                 + ": " + event.getThrowableProxy().getMessage());
     }
 
-    private static SseService serviceDrainedDuringPreferenceLookup() {
-        SseService[] holder = new SseService[1];
-        NotificationPreferenceProvider drainingLookup = userId -> {
-            try (GenericApplicationContext context = new GenericApplicationContext()) {
-                holder[0].onApplicationEvent(new ContextClosedEvent(context));
-            }
+    private static final class DrainRace {
+
+        private final SseService service = new SseService(JsonMapper.builder().build(), this::lookUp, id -> "ab12c",
+                new SyncTaskExecutor(), new UniformStreamSpread(), SseShutdownDrainTest.FIXED_CLOCK);
+        private final CompletableFuture<Thread> drain = new CompletableFuture<>();
+        private SseEmitter subscribed;
+
+        private NotificationPreferenceProvider.Preferences lookUp(Long userId) {
+            Thread closing = new Thread(() -> {
+                try (GenericApplicationContext context = new GenericApplicationContext()) {
+                    service.onApplicationEvent(new ContextClosedEvent(context));
+                }
+            }, "drain-during-lookup");
+            drain.complete(closing);
+            closing.start();
+            Hang.until(() -> service.getActiveConnectionCount(userId) == 0,
+                    "the drain taking the racing entry out of the registry");
             return PREFERENCES;
-        };
-        holder[0] = new SseService(JsonMapper.builder().build(), drainingLookup, id -> "ab12c",
-                new SyncTaskExecutor());
-        return holder[0];
+        }
+
+        private Thread drain() throws ExecutionException {
+            return Hang.get(drain, "the preference lookup starting the drain");
+        }
     }
 
     private static final class FixedMember implements HandlerMethodArgumentResolver {

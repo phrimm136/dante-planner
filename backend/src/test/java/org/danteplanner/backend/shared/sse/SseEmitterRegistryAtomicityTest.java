@@ -60,7 +60,7 @@ class SseEmitterRegistryAtomicityTest {
                     round.await();
                     SseEmitter emitter = service.connect(KEY, deviceId);
                     switch (service.entryOf(KEY, emitter)) {
-                        case Option.Some<AbstractSseService.EmitterEntry>(var entry) -> service.remove(KEY, entry);
+                        case Option.Some<AbstractSseService.EmitterEntry>(var entry) -> service.remove(KEY, entry, AbstractSseService.StreamEnd.COMPLETED);
                         case Option.None<AbstractSseService.EmitterEntry> _ ->
                                 unreachable.add("device " + deviceId + " round " + i);
                     }
@@ -79,7 +79,7 @@ class SseEmitterRegistryAtomicityTest {
     private static final class ChurnableSseService extends AbstractSseService<String> {
 
         private ChurnableSseService() {
-            super(Runnable::run);
+            super(StreamKind.USER, Runnable::run, new UniformStreamSpread(), SseShutdownDrainTest.FIXED_CLOCK);
         }
 
         private SseEmitter connect(String key, UUID deviceId) throws IOException {
@@ -94,14 +94,6 @@ class SseEmitterRegistryAtomicityTest {
 
         private boolean holds(String key) {
             return emitters.containsKey(key);
-        }
-
-        @Override
-        protected void onUnsubscribed(String key, UUID deviceId) {
-        }
-
-        @Override
-        protected void onHeartbeatFailure(String key, UUID deviceId) {
         }
     }
 }

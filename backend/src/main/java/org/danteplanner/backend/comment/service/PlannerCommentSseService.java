@@ -6,6 +6,7 @@ import org.danteplanner.backend.shared.sse.SseChannelHandler;
 import org.danteplanner.backend.shared.sse.SseConstants;
 import org.danteplanner.backend.shared.sse.SseEnvelope;
 import org.danteplanner.backend.shared.sse.SseHeartbeatWorkerConfig;
+import org.danteplanner.backend.shared.sse.StreamSpread;
 import org.danteplanner.backend.shared.security.Viewer;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -39,17 +41,17 @@ public class PlannerCommentSseService extends AbstractSseService<UUID> implement
     public PlannerCommentSseService(
             ObjectMapper objectMapper,
             PlannerAccess plannerAccess,
-            @Qualifier(SseHeartbeatWorkerConfig.SSE_HEARTBEAT_WORKER) TaskExecutor heartbeatWorker) {
-        super(heartbeatWorker);
+            @Qualifier(SseHeartbeatWorkerConfig.SSE_HEARTBEAT_WORKER) TaskExecutor heartbeatWorker,
+            StreamSpread spread,
+            Clock clock) {
+        super(StreamKind.COMMENT, heartbeatWorker, spread, clock);
         this.objectMapper = objectMapper;
         this.plannerAccess = plannerAccess;
     }
 
     public SseEmitter subscribe(UUID plannerId, UUID deviceId, Viewer subscriber) throws IOException {
         plannerAccess.checkPublished(plannerId);
-        SseEmitter emitter = register(plannerId, deviceId, subscriber);
-        log.debug("Comment SSE subscribed: planner={}, device={}", plannerId, deviceId);
-        return emitter;
+        return register(plannerId, deviceId, subscriber);
     }
 
     private int sendToSubscribers(UUID plannerId, CopyOnWriteArrayList<EmitterEntry> subscribers,
@@ -60,12 +62,10 @@ public class PlannerCommentSseService extends AbstractSseService<UUID> implement
                 continue;
             }
 
-            try {
-                entry.emitter().send(SseEmitter.event().name(eventName).data(jsonData));
-                sent++;
-            } catch (IOException | IllegalStateException e) {
-                log.debug("Failed to send {} to planner {} device {}, removing", eventName, plannerId, entry.deviceId());
-                remove(plannerId, entry);
+            switch (deliver(plannerId, entry, SseEmitter.event().name(eventName).data(jsonData),
+                    StreamEnd.SEND_FAILED)) {
+                case SENT -> sent++;
+                case FAILED -> { }
             }
         }
 
@@ -122,19 +122,7 @@ public class PlannerCommentSseService extends AbstractSseService<UUID> implement
     @Override
     protected void beforeRegister(UUID plannerId, CopyOnWriteArrayList<EmitterEntry> connections) {
         if (connections.size() >= MAX_CONNECTIONS_PER_PLANNER) {
-            log.warn("Comment SSE: rejected a subscriber for planner {} (max {} reached)",
-                    plannerId, MAX_CONNECTIONS_PER_PLANNER);
-            throw new SseCapacityExceededException(plannerId, MAX_CONNECTIONS_PER_PLANNER);
+            throw SseCapacityExceededException.planner(plannerId, MAX_CONNECTIONS_PER_PLANNER);
         }
-    }
-
-    @Override
-    protected void onUnsubscribed(UUID plannerId, UUID deviceId) {
-        log.debug("Comment SSE unsubscribed: planner={}, device={}", plannerId, deviceId);
-    }
-
-    @Override
-    protected void onHeartbeatFailure(UUID plannerId, UUID deviceId) {
-        log.debug("Heartbeat failed for planner {} device {}, removing", plannerId, deviceId);
     }
 }

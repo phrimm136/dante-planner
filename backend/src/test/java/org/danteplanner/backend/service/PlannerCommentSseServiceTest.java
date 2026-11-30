@@ -12,6 +12,8 @@ import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.service.PlannerAccessGuard;
 import org.danteplanner.backend.shared.sse.SseCapacityExceededException;
 import org.danteplanner.backend.shared.sse.SseEnvelope;
+import org.danteplanner.backend.shared.sse.StreamSpread;
+import org.danteplanner.backend.shared.sse.UniformStreamSpread;
 import org.danteplanner.backend.support.SseStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -23,6 +25,9 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.UUID;
 
@@ -57,6 +62,10 @@ class PlannerCommentSseServiceTest {
     /** Runs each submitted heartbeat on the calling thread, so a sweep's effects hold on return. */
     private static final TaskExecutor SAME_THREAD = Runnable::run;
 
+    private static final StreamSpread SPREAD = new UniformStreamSpread();
+
+    private static final Clock CLOCK = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
+
     @Mock
     private PlannerRepository plannerRepository;
 
@@ -72,7 +81,7 @@ class PlannerCommentSseServiceTest {
     void setUp() {
         objectMapper = new ObjectMapper();
         plannerAccessGuard = new PlannerAccessGuard(null, plannerRepository);
-        service = new PlannerCommentSseService(objectMapper, plannerAccessGuard, SAME_THREAD);
+        service = new PlannerCommentSseService(objectMapper, plannerAccessGuard, SAME_THREAD, SPREAD, CLOCK);
         plannerId = UUID.randomUUID();
         lenient().when(plannerRepository.findThread(any(UUID.class)))
                 .thenAnswer(invocation -> Optional.of(
@@ -94,6 +103,13 @@ class PlannerCommentSseServiceTest {
             SseEmitter emitter = service.subscribe(plannerId, UUID.randomUUID(), GUEST);
 
             assertThat(SseStream.framesOf(emitter)).first().isEqualTo(new SseStream.Frame("connected", "{}"));
+        }
+
+        @Test
+        void subscribe_WhenTheStreamOpens_DeclaresAZeroRetryInTheConnectedFrame() throws Exception {
+            SseEmitter emitter = service.subscribe(plannerId, UUID.randomUUID(), GUEST);
+
+            assertThat(SseStream.wireOf(emitter)).startsWith("retry:0\nevent:connected\ndata:{}\n\n");
         }
 
         @Test
@@ -194,7 +210,7 @@ class PlannerCommentSseServiceTest {
         void broadcast_WhenSerializationFails_DoesNotThrow() throws Exception {
             when(failingMapper.writeValueAsString(any())).thenThrow(new JacksonException("boom") {});
             PlannerCommentSseService failingService =
-                    new PlannerCommentSseService(failingMapper, plannerAccessGuard, SAME_THREAD);
+                    new PlannerCommentSseService(failingMapper, plannerAccessGuard, SAME_THREAD, SPREAD, CLOCK);
             failingService.subscribe(plannerId, UUID.randomUUID(), GUEST);
 
             assertThatCode(() -> failingService.broadcast(plannerId, "comment:added", Map.of("id", UUID.randomUUID().toString()), new SseEnvelope.UserExclusion.None()))

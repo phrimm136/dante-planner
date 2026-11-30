@@ -16,6 +16,7 @@ public class SseHeartbeatWorkerConfig {
         worker.setThreadNamePrefix("sse-heartbeat-");
         worker.setRemoveOnCancelPolicy(true);
         worker.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+        worker.setAcceptTasksAfterContextClose(true);
         return worker;
     }
 }
