@@ -1,1 +1,0 @@
-org.danteplanner.backend.planner.repository.PlannerSubscriptionRepository.toggle(java.lang.Long, java.util.UUID, java.time.Instant)

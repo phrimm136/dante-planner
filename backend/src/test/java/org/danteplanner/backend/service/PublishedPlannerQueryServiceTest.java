@@ -96,7 +96,7 @@ class PublishedPlannerQueryServiceTest {
                 plannerRepository,
                 catalogRepository,
                 plannerVoteRepository,
-                new PlannerSubscriptionService(subscriptionRepository, accessGuard, null, Clock.systemUTC()),
+                new PlannerSubscriptionService(subscriptionRepository, accessGuard, Clock.systemUTC()),
                 new PlannerReportService(reportRepository, null, null),
                 null,
                 plannerStatsRepository,

@@ -165,46 +165,6 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void subscribe_WhenBanned_Returns403AndLeavesNoSubscription() throws Exception {
-        User reader = banned(reader());
-
-        perform(post("/api/planner/md/{id}/subscribe", publishedPlanner.id()), reader)
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value(BANNED_CODE));
-
-        assertThat(enabledOf(reader.getId(), publishedPlanner.id()))
-                .isEmpty();
-    }
-
-    @Test
-    void subscribe_WhenTimedOut_Returns403AndLeavesNoSubscription() throws Exception {
-        User reader = timedOut(reader());
-
-        perform(post("/api/planner/md/{id}/subscribe", publishedPlanner.id()), reader)
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value(TIMED_OUT_CODE));
-
-        assertThat(enabledOf(reader.getId(), publishedPlanner.id()))
-                .isEmpty();
-    }
-
-    @Test
-    void unsubscribe_WhenAlreadySubscribedAndBanned_Returns200AndTurnsTheSubscriptionOff() throws Exception {
-        User reader = reader();
-        perform(post("/api/planner/md/{id}/subscribe", publishedPlanner.id()), reader)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.subscribed").value(true));
-        banned(reader);
-
-        perform(post("/api/planner/md/{id}/subscribe", publishedPlanner.id()), reader)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.subscribed").value(false));
-
-        assertThat(enabledOf(reader.getId(), publishedPlanner.id()))
-                .contains(false);
-    }
-
-    @Test
     void setSubscription_WhenRepeatedAndRemovedTwice_AnswersTheRequestedStateEachTime() throws Exception {
         User reader = reader();
 
@@ -266,13 +226,12 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void joinRequests_WhenThePlannerIsMissingOrUnpublished_AnswerAsTheToggleDoes() throws Exception {
+    void setSubscription_WhenThePlannerIsMissingOrUnpublished_Returns404AndWritesNoRow() throws Exception {
         User reader = reader();
         UUID unpublished = TestDataFactory.createTestPlanner(plannerSeeds, author, false).id();
 
         for (UUID id : List.of(UUID.randomUUID(), unpublished)) {
-            for (MockHttpServletRequestBuilder request : List.of(post("/api/planner/md/{id}/subscribe", id),
-                    put("/api/planner/md/{id}/subscription", id))) {
+            for (MockHttpServletRequestBuilder request : List.of(put("/api/planner/md/{id}/subscription", id))) {
                 perform(request, reader)
                         .andExpect(status().isNotFound())
                         .andExpect(jsonPath("$.code").value("PLANNER_NOT_FOUND"));
@@ -309,14 +268,14 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void subscriptionRequests_WhenSentByAGuest_AnswerAsTheToggleDoes() throws Exception {
+    void subscriptionRequests_WhenSentByAGuest_Return401() throws Exception {
         for (MockHttpServletRequestBuilder request : subscriptionRequests(publishedPlanner.id())) {
             mockMvc.perform(request.with(withCsrf())).andExpect(status().isUnauthorized());
         }
     }
 
     @Test
-    void subscriptionRequests_WhenSentWithoutACsrfToken_AreRefusedAsTheToggleIs() throws Exception {
+    void subscriptionRequests_WhenSentWithoutACsrfToken_Return403AndWriteNoRow() throws Exception {
         User reader = reader();
         for (MockHttpServletRequestBuilder request : subscriptionRequests(publishedPlanner.id())) {
             mockMvc.perform(request.cookie(AuthCookies.accessToken(
@@ -327,8 +286,7 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
     }
 
     private static List<MockHttpServletRequestBuilder> subscriptionRequests(UUID id) {
-        return List.of(post("/api/planner/md/{id}/subscribe", id), put("/api/planner/md/{id}/subscription", id),
-                delete("/api/planner/md/{id}/subscription", id));
+        return List.of(put("/api/planner/md/{id}/subscription", id), delete("/api/planner/md/{id}/subscription", id));
     }
 
     @Test
@@ -446,13 +404,13 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
     void restrictedByStateRequest_WhenItCommitsWithoutADecision_ThrowsAndRollsBack() {
         User reader = reader();
 
-        Throwable undecided = withinRequest("toggleSubscription", reader, () -> new TransactionTemplate(
+        Throwable undecided = withinRequest("upsertPlanner", reader, () -> new TransactionTemplate(
                 transactionManager).executeWithoutResult(status -> subscriptionRepository.insertIfAbsent(
                         reader.getId(), publishedPlanner.id(), Instant.now())));
 
         assertThat(undecided)
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("PlannerEngagementController.toggleSubscription is @RestrictedByState");
+                .hasMessageContaining("PlannerCommandController.upsertPlanner is @RestrictedByState");
         assertThat(enabledOf(reader.getId(), publishedPlanner.id()))
                 .isEmpty();
     }

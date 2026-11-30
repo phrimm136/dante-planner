@@ -2,10 +2,6 @@ package org.danteplanner.backend.service;
 import org.danteplanner.backend.planner.dto.Subscription;
 import org.danteplanner.backend.planner.api.Visibility;
 import org.danteplanner.backend.planner.api.PlannerThread;
-import org.danteplanner.backend.support.FakeUsers;
-import org.danteplanner.backend.support.RecordingRestrictionCheck;
-import org.danteplanner.backend.support.RecordingRestrictionCheck.Decision;
-import org.danteplanner.backend.shared.restriction.UnrestrictedMember;
 import org.danteplanner.backend.planner.service.PlannerSubscriptionService;
 
 import org.danteplanner.backend.user.entity.User;
@@ -50,20 +46,16 @@ class PlannerSubscriptionServiceTest {
 
     private PlannerSubscriptionService subscriptionService;
 
-    private RecordingRestrictionCheck restrictionCheck;
-
     private User testUser;
     private UUID plannerId;
 
     @BeforeEach
     void setUp() {
-        FakeUsers users = new FakeUsers();
-        restrictionCheck = new RecordingRestrictionCheck(users);
         subscriptionService = new PlannerSubscriptionService(
-                subscriptionRepository, new PlannerAccessGuard(null, plannerRepository), restrictionCheck,
+                subscriptionRepository, new PlannerAccessGuard(null, plannerRepository),
                 Clock.fixed(NOW, ZoneOffset.UTC));
 
-        testUser = users.add(TestDataFactory.unsavedUser(1L));
+        testUser = TestDataFactory.unsavedUser(1L);
 
         plannerId = UUID.randomUUID();
     }
@@ -71,75 +63,6 @@ class PlannerSubscriptionServiceTest {
     private void published() {
         when(plannerRepository.findThread(plannerId))
                 .thenReturn(Optional.of(new PlannerThread(plannerId, PLANNER_OWNER_ID, Visibility.SHOWN)));
-    }
-
-    private void toggles(int affectedRows, boolean entered) {
-        published();
-        when(subscriptionRepository.toggle(testUser.getId(), plannerId, NOW)).thenReturn(affectedRows);
-        when(subscriptionRepository.existsByUserIdAndPlannerIdAndEnabledTrue(testUser.getId(), plannerId)).thenReturn(entered);
-    }
-
-    @Nested
-    class ToggleSubscriptionTests {
-
-        @Test
-        void toggleSubscription_WhenTheRowEndsOn_ChecksTheRestriction() {
-            toggles(1, true);
-
-            assertThat(subscriptionService.toggleSubscription(testUser.getId(), plannerId)).isTrue();
-
-            assertThat(restrictionCheck.decisions()).containsExactly(Decision.CHECKED);
-            assertThat(restrictionCheck.clearances()).singleElement().isInstanceOfSatisfying(
-                    UnrestrictedMember.class, member -> assertThat(member.userId()).isEqualTo(testUser.getId()));
-        }
-
-        @Test
-        void toggleSubscription_WhenTheRowEndsOff_IsAPrivateDecision() {
-            toggles(2, false);
-
-            assertThat(subscriptionService.toggleSubscription(testUser.getId(), plannerId)).isFalse();
-
-            assertThat(restrictionCheck.decisions()).containsExactly(Decision.PRIVATE);
-        }
-
-        @Test
-        void toggleSubscription_WhenPlannerMissingOrUnpublished_WritesNothing() {
-            UUID nonExistentId = UUID.randomUUID();
-            when(plannerRepository.findThread(nonExistentId)).thenReturn(Optional.empty());
-
-            assertRejected(() -> subscriptionService.toggleSubscription(testUser.getId(), nonExistentId))
-                    .withCode("PLANNER_NOT_FOUND");
-
-            verifyNoInteractions(subscriptionRepository);
-        }
-
-        @Test
-        void toggleSubscription_WhenBannedAndTurningOn_Refuses() {
-            TestDataFactory.ban(testUser, Instant.now(), null);
-            toggles(1, true);
-
-            assertRejected(() -> subscriptionService.toggleSubscription(testUser.getId(), plannerId))
-                    .withCode("USER_BANNED");
-        }
-
-        @Test
-        void toggleSubscription_WhenTimedOutAndTurningOn_Refuses() {
-            TestDataFactory.timeOut(testUser, Instant.now().plusSeconds(3600));
-            toggles(2, true);
-
-            assertRejected(() -> subscriptionService.toggleSubscription(testUser.getId(), plannerId))
-                    .withCode("USER_TIMED_OUT");
-        }
-
-        @Test
-        void toggleSubscription_WhenBannedAndTurningOff_IsAllowedAsAPrivateDecision() {
-            TestDataFactory.ban(testUser, Instant.now(), null);
-            toggles(2, false);
-
-            assertThat(subscriptionService.toggleSubscription(testUser.getId(), plannerId)).isFalse();
-
-            assertThat(restrictionCheck.decisions()).containsExactly(Decision.PRIVATE);
-        }
     }
 
     @Test

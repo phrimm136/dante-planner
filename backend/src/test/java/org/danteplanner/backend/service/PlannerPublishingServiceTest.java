@@ -206,7 +206,7 @@ class PlannerPublishingServiceTest {
                 commandService,
                 contentValidator,
                 catalogService,
-                new PlannerSubscriptionService(subscriptionRepository, accessGuard, restrictionCheck, Clock.systemUTC()),
+                new PlannerSubscriptionService(subscriptionRepository, accessGuard, Clock.systemUTC()),
                 accessGuard,
                 new PlannerOwnershipValidator(),
                 new PlannerPublishValidator(),
