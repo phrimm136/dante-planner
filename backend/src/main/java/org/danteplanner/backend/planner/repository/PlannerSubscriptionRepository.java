@@ -19,12 +19,6 @@ public interface PlannerSubscriptionRepository extends JpaRepository<PlannerSubs
     @Modifying
     @Query(value = "INSERT INTO planner_subscriptions (user_id, planner_id, enabled, created_at) "
             + "VALUES (:userId, :plannerId, TRUE, :now) "
-            + "ON DUPLICATE KEY UPDATE enabled = NOT enabled", nativeQuery = true)
-    int toggle(@Param("userId") Long userId, @Param("plannerId") UUID plannerId, @Param("now") Instant now);
-
-    @Modifying
-    @Query(value = "INSERT INTO planner_subscriptions (user_id, planner_id, enabled, created_at) "
-            + "VALUES (:userId, :plannerId, TRUE, :now) "
             + "ON DUPLICATE KEY UPDATE enabled = TRUE", nativeQuery = true)
     int subscribe(@Param("userId") Long userId, @Param("plannerId") UUID plannerId, @Param("now") Instant now);
 

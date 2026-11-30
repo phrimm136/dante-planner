@@ -180,8 +180,7 @@ class PlannerScopeDeclarationTest {
         PlannerAccessGuard accessGuard = accessGuard();
         return new PlannerPublishingService(plannerRepository, statsRepository, publicationRepository,
                 moderationRepository, commandService(contentValidator), contentValidator, catalogService(),
-                new PlannerSubscriptionService(subscriptionRepository, accessGuard,
-                        new RestrictionCheckService(users, Clock.systemUTC()), Clock.systemUTC()),
+                new PlannerSubscriptionService(subscriptionRepository, accessGuard, Clock.systemUTC()),
                 accessGuard, new PlannerOwnershipValidator(), new PlannerPublishValidator(),
                 new PlannerCategoryValidator(), recorder(), Clock.fixed(Instant.parse("2026-11-23T00:00:00Z"), ZoneOffset.UTC));
     }
@@ -372,30 +371,6 @@ class PlannerScopeDeclarationTest {
     }
 
     @Test
-    void toggleSubscription_WhenTheReaderSubscribesFirst_DeclaresItsPlannerOnly() {
-        UUID plannerId = publishedThread();
-        when(subscriptionRepository.existsByUserIdAndPlannerIdAndEnabledTrue(READER_ID, plannerId))
-                .thenReturn(true);
-        when(subscriptionRepository.toggle(any(), any(), any())).thenReturn(1);
-
-        subscriptionService().toggleSubscription(READER_ID, plannerId);
-
-        assertThat(FreshnessDeclarations.declared()).containsExactly(new FreshnessScope.Planner(plannerId));
-    }
-
-    @Test
-    void toggleSubscription_WhenTheReaderTogglesAnExistingSubscription_DeclaresItsPlannerOnly() {
-        UUID plannerId = publishedThread();
-        when(subscriptionRepository.existsByUserIdAndPlannerIdAndEnabledTrue(READER_ID, plannerId))
-                .thenReturn(false);
-        when(subscriptionRepository.toggle(any(), any(), any())).thenReturn(2);
-
-        subscriptionService().toggleSubscription(READER_ID, plannerId);
-
-        assertThat(FreshnessDeclarations.declared()).containsExactly(new FreshnessScope.Planner(plannerId));
-    }
-
-    @Test
     void subscribe_WhenCalled_DeclaresItsPlannerOnly() {
         UUID plannerId = publishedThread();
 
@@ -421,7 +396,6 @@ class PlannerScopeDeclarationTest {
     }
 
     private PlannerSubscriptionService subscriptionService() {
-        return new PlannerSubscriptionService(subscriptionRepository, accessGuard(),
-                new RestrictionCheckService(users, Clock.systemUTC()), Clock.systemUTC());
+        return new PlannerSubscriptionService(subscriptionRepository, accessGuard(), Clock.systemUTC());
     }
 }

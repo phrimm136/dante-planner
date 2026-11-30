@@ -62,7 +62,6 @@ import static org.danteplanner.backend.support.Rejections.assertRejected;
 class PlannerStateRaceIT extends SharedMySqlContainerSupport {
 
     private static final int ROUNDS = 20;
-    private static final int FIRST_TOGGLES = 4;
     private static final int SUBSCRIBES = 8;
     private static final UUID DEVICE = UUID.fromString("0b5d1f2e-0000-4000-8000-00000000beef");
 
@@ -237,55 +236,6 @@ class PlannerStateRaceIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void toggleSubscription_WhenTwoTogglesMeetOnOneRow_EndsAtTheirParity() throws Exception {
-        UUID id = publishedPlanner();
-        List<String> defects = new ArrayList<>();
-        for (int round = 0; round < ROUNDS; round++) {
-            User reader = reader(round);
-            subscriptionService.toggleSubscription(reader.getId(), id);
-
-            Race race = race(() -> subscriptionService.toggleSubscription(reader.getId(), id),
-                    () -> subscriptionService.toggleSubscription(reader.getId(), id));
-            if (race.failed() || !List.of(true).equals(subscriptions(reader, id))) {
-                defects.add(round + ": " + race + " " + subscriptions(reader, id));
-            }
-        }
-        assertThat(defects).isEmpty();
-    }
-
-    @Test
-    void toggleSubscription_WhenTwoFirstTogglesMeet_InsertsOneRowAndEndsOff() throws Exception {
-        UUID id = publishedPlanner();
-        List<String> defects = new ArrayList<>();
-        for (int round = 0; round < ROUNDS; round++) {
-            User reader = reader(round);
-
-            Race race = race(() -> subscriptionService.toggleSubscription(reader.getId(), id),
-                    () -> subscriptionService.toggleSubscription(reader.getId(), id));
-            if (race.failed() || !List.of(false).equals(subscriptions(reader, id))) {
-                defects.add(round + ": " + race + " " + subscriptions(reader, id));
-            }
-        }
-        assertThat(defects).isEmpty();
-    }
-
-    @Test
-    void toggleSubscription_WhenFourFirstTogglesMeet_EndsOffWithoutADeadlockOrADuplicate() throws Exception {
-        UUID id = publishedPlanner();
-        List<String> defects = new ArrayList<>();
-        for (int round = 0; round < ROUNDS; round++) {
-            User reader = reader(round);
-
-            List<Throwable> thrown = together(FIRST_TOGGLES,
-                    () -> subscriptionService.toggleSubscription(reader.getId(), id));
-            if (!thrown.isEmpty() || !List.of(false).equals(subscriptions(reader, id))) {
-                defects.add(round + ": " + thrown + " " + subscriptions(reader, id));
-            }
-        }
-        assertThat(defects).isEmpty();
-    }
-
-    @Test
     void subscribe_WhenEightMeet_EndsSubscribedOnOneRow() throws Exception {
         UUID id = publishedPlanner();
         List<String> defects = new ArrayList<>();
@@ -318,20 +268,10 @@ class PlannerStateRaceIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void toggleSubscription_WhenThePlannerIsMissing_AnswersItAsAbsentAndInsertsNothing() {
-        UUID missing = UUID.randomUUID();
-
-        assertRejected(() -> subscriptionService.toggleSubscription(owner.getId(), missing))
-                .withCode("PLANNER_NOT_FOUND");
-
-        assertThat(subscriptions(owner, missing)).isEmpty();
-    }
-
-    @Test
     void publish_WhenTheOwnerOptedOutBeforeARepublish_KeepsTheOptOut() {
         UUID id = draft();
         publishingService.publish(owner.getId(), id);
-        subscriptionService.toggleSubscription(owner.getId(), id);
+        subscriptionService.unsubscribe(owner.getId(), id);
         publishingService.unpublish(owner.getId(), id);
 
         publishingService.publish(owner.getId(), id);

@@ -239,9 +239,6 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
                         .content(NOTIFICATIONS_OFF_BODY)
                         .cookie(published.reader().cookies()),
                         published -> Set.of(planner(published))),
-                new Row("reader subscribe", published -> post(PLANNERS + published.plannerId() + "/subscribe")
-                        .cookie(published.reader().cookies()),
-                        published -> Set.of(planner(published))),
                 new Row("reader subscription set", published -> put(PLANNERS + published.plannerId() + "/subscription")
                         .cookie(published.reader().cookies()),
                         published -> Set.of(planner(published))),

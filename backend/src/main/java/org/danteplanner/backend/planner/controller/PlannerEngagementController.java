@@ -3,7 +3,6 @@ package org.danteplanner.backend.planner.controller;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.danteplanner.backend.shared.restriction.Restricted;
-import org.danteplanner.backend.shared.restriction.RestrictedByState;
 import org.danteplanner.backend.shared.restriction.RestrictionExempt;
 import org.danteplanner.backend.shared.ratelimit.RateLimitPolicy;
 import org.danteplanner.backend.moderation.api.dto.PlannerActionResponse;
@@ -44,17 +43,6 @@ public class PlannerEngagementController {
 
         VoteResponse response = plannerEngagementService.castVote(member.userId(), id, request.voteType());
         return ResponseEntity.ok(response);
-    }
-
-    @RateLimited(value = RateLimitPolicy.CRUD, endpoint = "subscribe")
-    @RestrictedByState
-    @PostMapping("/{id}/subscribe")
-    public ResponseEntity<SubscriptionResponse> toggleSubscription(
-            Viewer.Member member,
-            @PathVariable UUID id) {
-
-        boolean subscribed = subscriptionService.toggleSubscription(member.userId(), id);
-        return ResponseEntity.ok(new SubscriptionResponse(id, subscribed));
     }
 
     @RateLimited(value = RateLimitPolicy.CRUD, endpoint = "subscribe")

@@ -98,7 +98,6 @@ org.danteplanner.backend.planner.service.PlannerPublishingService.withdraw(org.d
 org.danteplanner.backend.planner.service.PlannerPublishingService.withdrawFromPublicView(java.util.UUID, org.danteplanner.backend.planner.service.ModeratorAction$Withdrawal) # 1
 org.danteplanner.backend.planner.service.PlannerSubscriptionService.createSubscription(java.lang.Long, java.util.UUID) # 1
 org.danteplanner.backend.planner.service.PlannerSubscriptionService.subscriptionOf(java.lang.Long, java.util.UUID) # 1
-org.danteplanner.backend.planner.service.PlannerSubscriptionService.toggleSubscription(java.lang.Long, java.util.UUID) # 2
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.getPublishedPlanner(java.util.UUID, org.danteplanner.backend.shared.security.Viewer) # 1
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.getPublishedPlannerFlags(java.util.UUID, org.danteplanner.backend.shared.security.Viewer) # 1
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.mapCatalogWithUserContext(org.springframework.data.domain.Page, org.danteplanner.backend.shared.security.Viewer) # 3

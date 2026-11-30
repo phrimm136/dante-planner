@@ -2,14 +2,11 @@ package org.danteplanner.backend.planner.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.danteplanner.backend.moderation.api.RestrictionCheck;
 import org.danteplanner.backend.planner.dto.Subscription;
 import org.danteplanner.backend.planner.repository.PlannerSubscriptionRepository;
-import org.danteplanner.backend.shared.failure.CommandOutcome;
 import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
-import org.danteplanner.backend.shared.restriction.PrivateWrite;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,40 +24,7 @@ public class PlannerSubscriptionService {
 
     private final PlannerSubscriptionRepository subscriptionRepository;
     private final PlannerAccessGuard accessGuard;
-    private final RestrictionCheck restrictionCheck;
     private final Clock clock;
-
-    private enum ToggleOutcome implements CommandOutcome {
-        CREATED,
-        TOGGLED;
-
-        static ToggleOutcome of(int affectedRows) {
-            return switch (affectedRows) {
-                case 1 -> CREATED;
-                default -> TOGGLED;
-            };
-        }
-    }
-
-    @Transactional
-    public boolean toggleSubscription(Long userId, UUID plannerId) {
-        accessGuard.checkPublished(plannerId);
-
-        ToggleOutcome outcome = ToggleOutcome.of(subscriptionRepository.toggle(userId, plannerId, clock.instant()));
-        Subscription entered = subscriptionOf(userId, plannerId);
-        switch (entered) {
-            case SUBSCRIBED -> restrictionCheck.record(restrictionCheck.requireUnrestricted(userId));
-            case NOT_SUBSCRIBED -> restrictionCheck.record(new PrivateWrite());
-        }
-        FreshnessDeclarations.declare(new FreshnessScope.Planner(plannerId));
-        boolean enabled = entered == Subscription.SUBSCRIBED;
-        switch (outcome) {
-            case CREATED -> log.debug("User {} created subscription for planner {}", userId, plannerId);
-            case TOGGLED -> log.debug("User {} toggled subscription for planner {} to enabled={}",
-                    userId, plannerId, enabled);
-        }
-        return enabled;
-    }
 
     @Transactional
     public void subscribe(Long userId, UUID plannerId) {

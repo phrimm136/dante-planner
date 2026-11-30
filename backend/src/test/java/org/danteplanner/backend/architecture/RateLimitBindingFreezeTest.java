@@ -79,7 +79,6 @@ class RateLimitBindingFreezeTest {
             "PlannerEngagementController.castUpvote -> CRUD:vote (RESPOND)",
             "PlannerEngagementController.submitReport -> REPORT (RESPOND)",
             "PlannerEngagementController.subscribe -> CRUD:subscribe (RESPOND)",
-            "PlannerEngagementController.toggleSubscription -> CRUD:subscribe (RESPOND)",
             "PlannerEngagementController.unsubscribe -> CRUD:subscribe (RESPOND)",
             "PlannerPublishingController.publishPlanner -> CRUD:publish (RESPOND)",
             "PlannerPublishingController.toggleOwnerNotifications -> CRUD:notifications-toggle (RESPOND)",

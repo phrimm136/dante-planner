@@ -140,11 +140,6 @@ asset pipeline.
   failed INSERT — only the exception classifier is covered by synthesized exceptions. A
   containerized test driving a live suffix collision through the retry loop would close it.
   re-check: `rg -qF 'isUsernameSuffixCollision(e)' backend/src/main/java/org/danteplanner/backend/user/service/UserService.java && .claude/skills/debt-ledger/bin/debt absent backend/src/test -g '*IT.java' -i 'suffix.?collision'`
-- `POST /api/planner/md/{id}/subscribe` flips the subscription and stays for the frontend's rollout:
-  move the frontend to `PUT` and `DELETE /{id}/subscription`, and once that release is live and the old
-  route has had no call for 24 h after it, delete the handler, `toggleSubscription`, the repository's
-  `toggle` and its line in `backend/config/self-flip-queries.txt`.
-  re-check: `rg -q 'PlannerSubscriptionRepository.toggle' backend/config/self-flip-queries.txt`
 - The frontend reads no `?login=` value (`error`, `rate_limited`, `unavailable`), so every
   OAuth failure redirect lands on a plain home page; closing it needs `validateSearch` on
   the `/` route, a toast in `GlobalLayout`, and `login.*` copy in every locale. Worth doing
@@ -1223,7 +1218,7 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   `PlannerCommandService` already uses for upserts) would pass unseen. Worth doing when a guard
   moves behind a lookup or a new ordinary route takes a restriction check: seed a real resource
   per allowed row, owned by the banned principal where the route needs it, and assert a 2xx.
-  re-check: `rg -q 'publishedPlannerId\(\) : UUID.randomUUID\(\)' backend/src/test/java/org/danteplanner/backend/security/RestrictedPrincipalMatrixIT.java`
+  re-check: `rg -q 'replaceAll\(.*UUID.randomUUID\(\)' backend/src/test/java/org/danteplanner/backend/security/RestrictedPrincipalMatrixIT.java`
 - `ArchitectureRuleFixtureRatchetTest` credits a negative test that reads the failure message, not
   one that checks the message names the fixture, so `hasMessageContaining("failed to check any
   classes")` would still earn credit for a rule that rejected nothing. Worth doing if a credited
