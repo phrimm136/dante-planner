@@ -77,7 +77,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 25
-        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad  # v5
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v5
         with:
           java-version: '25'
           distribution: 'temurin'
@@ -150,10 +150,10 @@ jobs:
       # it targets the region resolved from AWS_REGION (us-west-2 by default),
       # so the Seoul step shadows AWS_REGION for that step only.
       - name: Login to Amazon ECR (Oregon)
-        uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd  # v2
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783  # v2
 
       - name: Login to Amazon ECR (Seoul)
-        uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd  # v2
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783  # v2
         env:
           AWS_REGION: ${{ env.SEOUL_REGION }}
           AWS_DEFAULT_REGION: ${{ env.SEOUL_REGION }}
