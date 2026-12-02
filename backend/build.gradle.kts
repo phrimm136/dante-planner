@@ -21,7 +21,7 @@ buildscript {
 
 plugins {
     java
-    id("org.springframework.boot") version "4.1.2"
+    id("org.springframework.boot") version "4.2.0"
     id("io.spring.dependency-management") version "1.1.7"
     id("org.sonarqube") version "7.5.0.8588"
     id("org.owasp.dependencycheck") version "13.0.0"
