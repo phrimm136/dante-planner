@@ -7,7 +7,10 @@ files:
 ignores:
   - src/test/java/org/danteplanner/backend/support/Garbage.java
 rule:
-  kind: method_invocation
-  has:
-    field: name
-    regex: ^gc$
+  any:
+    - kind: method_invocation
+      has:
+        field: name
+        regex: ^gc$
+    - kind: method_reference
+      regex: '::gc$'
