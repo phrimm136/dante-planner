@@ -278,7 +278,7 @@ events is what keeps it server-side.
 
 ## 8. Notification fan-out
 
-`NotificationService.notifyPlannerPublished` is one statement:
+`NotificationDispatchService.notifyPlannerPublished` is one statement:
 
 ```sql
 INSERT IGNORE INTO notifications (user_id, content_id, notification_type, public_id, planner_id, planner_title)
@@ -287,11 +287,11 @@ FROM user_settings s JOIN users u ON u.id = s.user_id
 WHERE s.notify_new_publications = true AND u.deleted_at IS NULL AND s.user_id <> :authorId
 ```
 
-The recipient filter runs in the database, so the request pays one round trip regardless of
+The recipient filter runs in the database, so the dispatch pays one round trip regardless of
 subscriber count. `INSERT IGNORE` against the `uk_notification_dedup` unique key
 `(user_id, content_id, notification_type)` makes a re-publish idempotent without a per-recipient
-probe. Annotated `REQUIRES_NEW` + `READ_COMMITTED` and invoked from the `AFTER_COMMIT` listener —
-see §6 for why all three matter.
+probe. `PlannerPublishedEffect` calls it inside the dispatch's transaction, after the publish has
+committed (§6).
 
 ---
 
