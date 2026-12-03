@@ -18,8 +18,20 @@ epic: none · pr: none · supersedes: 016 @title-search @fulltext @ngram
   in any order. The boolean expression is `+"w1" +"w2"`: each word is a required phrase.
   REJECTED: any word matches (the earlier expression, phrases joined by spaces) — `bleed squad`
   returned every title holding either word.
-  INVARIANT: the order of the words does not change the result, and a word absent from a title
-  excludes it — `PlannerTitleSearchIT`.
+  INVARIANT: the order of the words does not change the result, and a word of at most 129 code
+  points that is absent from a title excludes it — `PlannerTitleSearchIT`.
+- @title-search @phrase-limit — A word longer than 129 code points is required by its first 129.
+  MySQL refuses a longer single word as a phrase (error 191, "Too many words in a FTS phrase or
+  proximity search": at token size 2 a phrase holds at most 128 bigrams), and the request then
+  answered 500. The cut can only widen the result: a title holding the whole word holds its
+  first 129 code points too.
+  REJECTED: refusing the request — a title may hold a word that long, and its own text must find it.
+  REJECTED: dropping the word from the requirement — the result would then ignore the one word
+  the query is made of.
+  REJECTED: a lower bound on the query's length — the limit is per word, and 129 characters of
+  several words is an ordinary query.
+  INVARIANT: a word longer than the limit finds a title that holds it, and the request answers
+  200 — `PlannerTitleSearchIT`, `TitleSearchTest`.
 - @title-search @no-stop-words — The title index holds no stop words: the migration turns
   `innodb_ft_enable_stopword` off for its session and rebuilds `planner_catalog`, and a word is then
   found by all of its bigrams. InnoDB's default stop-word list has the one-letter words `a` and
