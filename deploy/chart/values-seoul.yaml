@@ -1,7 +1,7 @@
 # Names the cluster on metrics and logs, and selects the Cloudflare tunnel token.
 region: seoul
 image:
-  tag: "b96c7d2835889cefba815b1305291ba51e9c1967"
+  tag: "93db6c6d8478e2c7309fa0d9f813d28e4ac84578"
 # Seoul reads the LOCAL (ap-northeast-2) secret replicas, not Oregon's us-west-2
 # originals — that is the whole point of terraform/secrets multi-region
 # replication (chunk 2). With us-west-2 here Seoul's ESO would pull cross-region
