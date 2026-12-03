@@ -105,7 +105,6 @@ org.danteplanner.backend.planner.service.PublishedPlannerQueryService.searchPlan
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.upvotedIds(org.danteplanner.backend.shared.security.Viewer, java.util.List) # 1
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.visibilityOf(java.util.UUID) # 1
 org.danteplanner.backend.planner.service.ViewCountFlushService.applyBatch(java.util.UUID, java.util.Map) # 1
-org.danteplanner.backend.planner.service.ViewFlushBatchRetentionService.purgeExpired(java.util.Set) # 1
 org.danteplanner.backend.shared.config.ChosenReadSource.record(org.danteplanner.backend.shared.config.ReadSourceSelector$Source) # 1
 org.danteplanner.backend.shared.config.DeviceIdArgumentResolver.resolveArgument(org.springframework.core.MethodParameter, org.springframework.web.method.support.ModelAndViewContainer, org.springframework.web.context.request.NativeWebRequest, org.springframework.web.bind.support.WebDataBinderFactory) # 2
 org.danteplanner.backend.shared.config.DeviceIdResolver.resolve(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse) # 1
