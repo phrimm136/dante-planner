@@ -1,7 +1,6 @@
 package org.danteplanner.backend.repository;
 
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,15 +24,12 @@ import org.danteplanner.backend.planner.entity.PlannerEntityFilterId;
 import org.danteplanner.backend.planner.entity.PlannerKeywordFilter;
 import org.danteplanner.backend.planner.entity.PlannerKeywordFilterId;
 import org.danteplanner.backend.planner.entity.PlannerSubscriptionId;
-import org.danteplanner.backend.planner.entity.PlannerView;
-import org.danteplanner.backend.planner.entity.PlannerViewId;
 import org.danteplanner.backend.planner.entity.PlannerVote;
 import org.danteplanner.backend.planner.entity.PlannerVoteId;
 import org.danteplanner.backend.planner.entity.VoteType;
 import org.danteplanner.backend.planner.repository.PlannerEntityFilterRepository;
 import org.danteplanner.backend.planner.repository.PlannerKeywordFilterRepository;
 import org.danteplanner.backend.planner.repository.PlannerSubscriptionRepository;
-import org.danteplanner.backend.planner.repository.PlannerViewRepository;
 import org.danteplanner.backend.planner.repository.PlannerVoteRepository;
 import org.danteplanner.backend.shared.entity.ContentEntityType;
 import org.danteplanner.backend.support.PlannerSeeds;
@@ -60,9 +56,6 @@ class CompositeIdIT extends SharedMySqlContainerSupport {
 
     @Autowired
     private PlannerSubscriptionRepository subscriptionRepository;
-
-    @Autowired
-    private PlannerViewRepository viewRepository;
 
     @Autowired
     private PlannerEntityFilterRepository entityFilterRepository;
@@ -99,13 +92,6 @@ class CompositeIdIT extends SharedMySqlContainerSupport {
                 subscriptionRepository.insertIfAbsent(userId, plannerId, Instant.now()));
 
         assertLoadsAndDeletes(subscriptionRepository, new PlannerSubscriptionId(userId, plannerId));
-    }
-
-    @Test
-    void view_WhenAddressedByItsCompositeId_LoadsAndDeletes() {
-        LocalDate day = LocalDate.of(2026, 1, 1);
-        assertLoadsAndDeletes(viewRepository, new PlannerView(plannerId, "a".repeat(64), day),
-                new PlannerViewId(plannerId, "a".repeat(64), day));
     }
 
     @Test

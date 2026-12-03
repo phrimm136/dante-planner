@@ -26,7 +26,8 @@ import java.util.UUID;
 @Table(name = "planner_comments",
        indexes = {
            @Index(name = "idx_comment_user", columnList = "user_id"),
-           @Index(name = "idx_comment_parent", columnList = "parent_comment_id")
+           @Index(name = "idx_comment_parent", columnList = "parent_comment_id"),
+           @Index(name = "idx_comment_planner_created", columnList = "planner_id, created_at")
        })
 public class PlannerComment {
 

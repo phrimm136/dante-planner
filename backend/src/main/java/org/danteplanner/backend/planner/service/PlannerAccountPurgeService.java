@@ -11,7 +11,6 @@ import org.danteplanner.backend.planner.repository.PlannerModerationRepository;
 import org.danteplanner.backend.planner.repository.PlannerPublicationRepository;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
-import org.danteplanner.backend.planner.repository.PlannerViewRepository;
 import org.danteplanner.backend.planner.repository.PlannerVoteRepository;
 import org.danteplanner.backend.user.api.AccountLifecycleParticipant;
 import org.springframework.stereotype.Service;
@@ -36,7 +35,6 @@ public class PlannerAccountPurgeService implements AccountLifecycleParticipant {
     private final PlannerCatalogRepository plannerCatalogRepository;
     private final PlannerEntityFilterRepository plannerEntityFilterRepository;
     private final PlannerKeywordFilterRepository plannerKeywordFilterRepository;
-    private final PlannerViewRepository plannerViewRepository;
     private final PlannerVoteRepository plannerVoteRepository;
     private final PlannerReportPurge plannerReportPurge;
 
@@ -63,7 +61,6 @@ public class PlannerAccountPurgeService implements AccountLifecycleParticipant {
     }
 
     private void deleteProjectionsFor(List<UUID> plannerIds) {
-        plannerViewRepository.deleteViewsByPlannerIds(plannerIds);
         plannerEntityFilterRepository.deleteAllByPlannerIds(plannerIds);
         plannerKeywordFilterRepository.deleteAllByPlannerIds(plannerIds);
         plannerCatalogRepository.deleteAllByPlannerIds(plannerIds);

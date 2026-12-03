@@ -11,6 +11,9 @@ import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.Cookie;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +24,7 @@ import org.danteplanner.backend.auth.token.RevocationOutcome;
 import org.danteplanner.backend.auth.token.TokenBlacklistService;
 import org.danteplanner.backend.config.TestConfig;
 import org.danteplanner.backend.planner.dto.UpsertPlannerRequest;
+import org.danteplanner.backend.planner.scheduler.ViewFlushBatchCleanupJob;
 import org.danteplanner.backend.shared.config.FrontendProperties;
 import org.danteplanner.backend.shared.config.LoginRedirect;
 import org.danteplanner.backend.shared.ratelimit.ChargeKey;
@@ -67,6 +71,7 @@ import org.testcontainers.toxiproxy.ToxiproxyContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -268,6 +273,9 @@ class DegradationIT {
     @Autowired
     @Qualifier("degradationReplicaJdbcTemplate")
     private JdbcTemplate degradationReplicaJdbcTemplate;
+
+    @Autowired
+    private ViewFlushBatchCleanupJob viewFlushBatchCleanupJob;
 
     @DynamicPropertySource
     static void harnessProperties(DynamicPropertyRegistry registry) {
@@ -664,6 +672,24 @@ class DegradationIT {
 
         MarkerSourceBreakers.assertClosed(roleHealth,
                 "the next test reads through the freshness guard, which skips the replica while a marker breaker is open");
+    }
+
+    @Test
+    void cleanupAppliedBatches_WhenAuthRedisIsUnreachable_DeletesNothing() throws IOException {
+        String batchId = UUID.randomUUID().toString();
+        degradationPrimaryJdbcTemplate.update(
+                "INSERT INTO view_flush_batches (batch_id, applied_at) VALUES (UUID_TO_BIN(?), CURRENT_TIMESTAMP(6))",
+                batchId);
+        degradationPrimaryJdbcTemplate.update(
+                "UPDATE view_flush_batches SET applied_at = ? WHERE batch_id = UUID_TO_BIN(?)",
+                Timestamp.from(Instant.now().minus(30, ChronoUnit.DAYS)), batchId);
+
+        cutAuthRedis();
+
+        assertThatCode(viewFlushBatchCleanupJob::cleanupAppliedBatches).doesNotThrowAnyException();
+        assertThat(degradationPrimaryJdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM view_flush_batches WHERE batch_id = UUID_TO_BIN(?)", Integer.class, batchId))
+                .isEqualTo(1);
     }
 
     private double viewRecordFailedCount() {

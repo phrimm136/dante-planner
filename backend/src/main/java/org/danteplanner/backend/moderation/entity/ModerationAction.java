@@ -28,9 +28,7 @@ import java.time.Instant;
 @EntityListeners(AuditedTimestampListener.class)
 @Table(name = "moderation_actions",
        indexes = {
-           @Index(name = "idx_moderation_target_created", columnList = "target_id, created_at"),
-           @Index(name = "idx_moderation_actor", columnList = "actor_id"),
-           @Index(name = "idx_moderation_type", columnList = "action_type")
+           @Index(name = "idx_moderation_actor", columnList = "actor_id")
        })
 @Getter
 @Builder

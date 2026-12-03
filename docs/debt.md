@@ -311,11 +311,6 @@ asset pipeline.
   `rows.put(SseEventType.CREATED, ...)` as its matrix-test exemplar, a constant that no longer
   compiles.
   re-check: `rg -q 'Sync events \(.created./.updated./.deleted.' docs/multi-region-request-paths.md && rg -qF 'rows.put(SseEventType.CREATED' docs/testing-evidence.md && .claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/shared/entity/SseEventType.java -w 'CREATED'`
-- 2026-08-14 — The `planner_bookmarks` table has no writer left after RFC 0003 Stream 1
-  removed the bookmark write path, and the `KnownConstraint.PLANNER_BOOKMARK` mapping is gone.
-  The table is still created (V006), repointed (V052) and never dropped; only tests touch it.
-  Dropping it is one decision that was not in Stream 1's change list.
-  re-check: `rg -q 'CREATE TABLE planner_bookmarks' backend/src/main/resources/db/migration/V006__add_view_count_and_bookmarks.sql && .claude/skills/debt-ledger/bin/debt absent backend/src/main/resources/db/migration -i 'drop table (if exists )?planner_bookmarks' && .claude/skills/debt-ledger/bin/debt absent backend/src/main/java 'planner_bookmarks|PLANNER_BOOKMARK'`
 - 2026-08-14 — `docs/runbooks/schema-decomposition-migration.md` gates the deprecated-toggle
   retirement on `planner.legacy_toggle` reading ~0, but RFC 0003 Stream 1 removed the counter's
   last emitter, so the metric now reads *no data*, never zero — both gates are unactionable as
@@ -349,9 +344,8 @@ asset pipeline.
   domain_events and notifications nightly: domain_events indexes only (dispatched_at,
   created_at), no notifications index leads with content_id, and BIN_TO_UUID on the join
   expression forbids index use anyway. Small tables today; if either grows, add
-  INDEX (aggregate_id, event_type) on domain_events and either use
-  idx_notifications_planner(planner_id) (V029, BINARY(16) — NULL for pre-V029 rows) or add
-  INDEX (content_id, notification_type). A pass outgrowing lockAtMostFor=PT10M would also
+  INDEX (aggregate_id, event_type) on domain_events and
+  INDEX (content_id, notification_type) on notifications. A pass outgrowing lockAtMostFor=PT10M would also
   let a second pod double-count planner_reconciler_drift_total.
   re-check: `rg -qF 'ON n.content_id = BIN_TO_UUID(s.planner_id)' backend/src/main/java/org/danteplanner/backend/planner/repository/PlannerDriftAuditRepository.java && .claude/skills/debt-ledger/bin/debt absent backend/src/main/resources/db/migration -i 'index[^(]*\((aggregate_id|content_id)'`
 - 2026-08-14 — catalogKeywordPairs() materializes one row per catalogued planner (UUID + two
@@ -1129,10 +1123,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   classes that ran before it in the fork, check whether the outbox eager executor was saturated,
   then build the loop from them.
   re-check: `d=backend/src/test/java/org/danteplanner/backend/integration; test -f $d/SseFanoutIT.java && test -f $d/EffectPlacementIT.java`
-- The adr116-131 brief reserves migration V064 for J6 "drop planner_views", but V064 is taken by
-  the floor-count parameter on `rebuild_planner_filters` (V062 is burned per push-order). J6 must
-  renumber to the next free version when it starts.
-  re-check: `test -f backend/src/main/resources/db/migration/V064__rebuild_takes_floor_count.sql && .claude/skills/debt-ledger/bin/debt absent backend/src/main/resources/db/migration -i 'drop table.*planner_views'`
 - Refracted Railway planners are refused by `PlannerContentValidator` (`INVALID_CATEGORY`: the
   validator accepts MD categories only) yet the filter rebuild indexes their non-floor rows with
   floor count 0, and the drift reconciler skips them as unreadable, so the audit oracle never
@@ -1277,11 +1267,12 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   simply read through `AuthReadSources`.
   re-check: `rg -q 'public record Source\(RedisRole role' backend/src/main/java/org/danteplanner/backend/shared/freshness/MarkerStore.java`
 
-- `NotificationRepository.deleteReadBefore` deletes on `read_at < :cutoff` and no index leads with
-  `read_at`, so the nightly purge likely scans and locks the whole `notifications` table
-  (read from the schema, not EXPLAINed). Worth doing when the table grows past a size where the purge
-  holds locks long enough to stall notification inserts: EXPLAIN it, then add an index or batch it.
-  re-check: `rg -q 'n.readAt < :cutoff' backend/src/main/java/org/danteplanner/backend/notification/repository/NotificationRepository.java && .claude/skills/debt-ledger/bin/debt absent backend/src/main/resources/db/migration -i 'notifications ?\(read_at'`
+- The primary runs with `performance_schema` off, so the per-index usage counters
+  (`performance_schema.table_io_waits_summary_by_index_usage`) do not exist and an unused index can
+  be found only by reading every query. The variable is fixed at boot. Worth doing at the next
+  planned reboot of the primary: turn it on in the parameter group, then read the counters after
+  a week of traffic.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent terraform/rds -i 'performance_schema'`
 - `SentinelUserVerifier.java:15` says verification is skipped in tests because "TestDataInitializer
   handles it"; that class never loaded and the test overhaul deleted it. Fix the comment when the
   sentinel-user code is next touched.
@@ -1448,12 +1439,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   alerts fire with every role breaker closed: open a role from real command connection failures
   (passive detection) beside the probe, which reverses a rejected alternative of ADR 514.
   re-check: `rg -q 'new HeldConnection' backend/src/main/java/org/danteplanner/backend/shared/redis/RedisRoleProbe.java && .claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/shared/redis 'onError|recordFailure'`
-- The `planner_views` table has no writer left: the detail GET stopped recording views, and only
-  `PlannerAccountPurgeService` still deletes its rows. Dropping it in the same release would break
-  old pods, which keep inserting during a rolling deploy. Worth doing once the marker-reading
-  release is live in both regions: a migration drops the table, and the purge's delete and
-  `PlannerViewRepository` go with it.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/resources/db/migration -i 'drop table[^;]*planner_views'`
 - Access tokens carry no `jti` (`JwtTokenService.generateAccessToken` sets only type and role),
   so two tokens for the same user and role minted in the same second are byte-identical. Account
   deletion blacklists the request's access token, so a re-login in that same second gets the

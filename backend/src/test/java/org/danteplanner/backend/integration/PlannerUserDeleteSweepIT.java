@@ -23,12 +23,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import javax.sql.DataSource;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import java.time.ZoneOffset;
 
 /**
  * User hard-delete sweep: the FK-less satellite, projection, and filter rows
@@ -167,12 +165,7 @@ class PlannerUserDeleteSweepIT extends ExclusiveDatabaseSupport {
         TestDataFactory.addToCatalog(catalogService, published);
         FilterRowsSync.syncFilterRows(transactionManager, catalogService, published.id());
         insertPlannerVote(other.getId(), published.id());
-        jdbc.update("INSERT INTO planner_views (planner_id, viewer_hash, view_date, created_at) "
-                + "VALUES (UUID_TO_BIN(?), SHA2('viewer', 256), ?, NOW())",
-                published.id().toString(), LocalDate.now(ZoneOffset.UTC));
         Long sweptComment = insertComment(published.id(), other.getId());
-        jdbc.update("INSERT INTO planner_bookmarks (user_id, planner_id, created_at) "
-                + "VALUES (?, UUID_TO_BIN(?), NOW())", other.getId(), published.id().toString());
         jdbc.update("INSERT INTO planner_subscriptions (user_id, planner_id, enabled, created_at) "
                 + "VALUES (?, UUID_TO_BIN(?), TRUE, NOW())", other.getId(), published.id().toString());
         jdbc.update("INSERT INTO planner_reports (user_id, planner_id, created_at) "
@@ -195,8 +188,8 @@ class PlannerUserDeleteSweepIT extends ExclusiveDatabaseSupport {
             for (String table : List.of(
                     "planner", "planner_content", "planner_publication", "planner_moderation",
                     "planner_stats", "planner_catalog", "planner_entity_filter",
-                    "planner_keyword_filter", "planner_votes", "planner_views",
-                    "planner_comments", "planner_bookmarks", "planner_subscriptions",
+                    "planner_keyword_filter", "planner_votes",
+                    "planner_comments", "planner_subscriptions",
                     "planner_reports")) {
                 assertThat(rowsFor(table, plannerId))
                         .as("%s carries no rows for deleted planner %s", table, plannerId)

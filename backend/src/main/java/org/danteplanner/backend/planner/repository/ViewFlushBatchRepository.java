@@ -1,5 +1,7 @@
 package org.danteplanner.backend.planner.repository;
 
+import java.time.Instant;
+import java.util.Collection;
 import java.util.UUID;
 
 import org.danteplanner.backend.planner.entity.ViewFlushBatch;
@@ -14,4 +16,12 @@ public interface ViewFlushBatchRepository extends JpaRepository<ViewFlushBatch, 
     @Query(value = "INSERT IGNORE INTO view_flush_batches (batch_id, applied_at) "
             + "VALUES (:batchId, CURRENT_TIMESTAMP(6))", nativeQuery = true)
     int insertBatch(@Param("batchId") UUID batchId);
+
+    @Modifying
+    @Query("DELETE FROM ViewFlushBatch b WHERE b.appliedAt < :cutoff")
+    int deleteAppliedBefore(@Param("cutoff") Instant cutoff);
+
+    @Modifying
+    @Query("DELETE FROM ViewFlushBatch b WHERE b.appliedAt < :cutoff AND b.batchId NOT IN :pending")
+    int deleteAppliedBeforeExcept(@Param("cutoff") Instant cutoff, @Param("pending") Collection<UUID> pending);
 }

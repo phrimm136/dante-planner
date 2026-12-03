@@ -8,7 +8,6 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.Index;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
@@ -28,9 +27,6 @@ import java.util.UUID;
 @Immutable
 @EntityListeners(AuditedTimestampListener.class)
 @Table(name = "notifications",
-       indexes = {
-           @Index(name = "idx_notifications_created", columnList = "created_at")
-       },
        uniqueConstraints = {
            @UniqueConstraint(name = "uk_notification_dedup", columnNames = {"user_id", "content_id", "notification_type"})
        })
