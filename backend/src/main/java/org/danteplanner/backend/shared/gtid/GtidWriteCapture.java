@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import io.micrometer.core.instrument.Counter;
@@ -33,6 +34,7 @@ public class GtidWriteCapture {
     private static final Set<String> EMPTY = Set.of();
     private static final String SOURCE_SEPARATOR = ",";
     private static final String SEGMENT_SEPARATOR = ":";
+    private static final Comparator<KeyedInterval> BY_START = Comparator.comparingLong(KeyedInterval::start);
 
     private final Counter captures;
 
@@ -88,21 +90,27 @@ public class GtidWriteCapture {
      * {@code …:100-101}) and joins ranges from distinct sources comma-separated.
      */
     public static String unionGtidSets(Set<String> gtids) {
-        Map<String, List<long[]>> intervalsByKey = new TreeMap<>();
-        gtids.stream().flatMap(GtidWriteCapture::intervalsOf).forEach(interval -> intervalsByKey
-                .computeIfAbsent(interval.key(), key -> new ArrayList<>())
-                .add(new long[] {interval.start(), interval.end()}));
-        StringBuilder result = new StringBuilder();
-        for (Map.Entry<String, List<long[]>> entry : intervalsByKey.entrySet()) {
-            if (result.length() > 0) {
-                result.append(',');
-            }
-            result.append(entry.getKey());
-            for (long[] interval : coalesce(entry.getValue())) {
-                result.append(':').append(interval[0]).append('-').append(interval[1]);
+        Map<String, List<KeyedInterval>> intervalsByKey = gtids.stream()
+                .flatMap(GtidWriteCapture::intervalsOf)
+                .collect(Collectors.groupingBy(KeyedInterval::key, TreeMap::new, Collectors.toList()));
+        return intervalsByKey.values().stream()
+                .map(GtidWriteCapture::sourceSetText)
+                .collect(Collectors.joining(SOURCE_SEPARATOR));
+    }
+
+    private static String sourceSetText(List<KeyedInterval> intervals) {
+        List<KeyedInterval> sorted = intervals.stream().sorted(BY_START).toList();
+        KeyedInterval open = sorted.getFirst();
+        StringBuilder text = new StringBuilder(open.key());
+        for (KeyedInterval next : sorted.subList(1, sorted.size())) {
+            if (next.start() <= open.end() + 1) {
+                open = open.reachingTo(next.end());
+            } else {
+                text.append(open.segment());
+                open = next;
             }
         }
-        return result.toString();
+        return text.append(open.segment()).toString();
     }
 
     public static Stream<KeyedInterval> intervalsOf(String gtidSet) {
@@ -110,6 +118,14 @@ public class GtidWriteCapture {
     }
 
     public record KeyedInterval(String key, long start, long end) {
+
+        private KeyedInterval reachingTo(long newEnd) {
+            return new KeyedInterval(key, start, Math.max(end, newEnd));
+        }
+
+        private String segment() {
+            return SEGMENT_SEPARATOR + start + "-" + end;
+        }
     }
 
     private static Stream<KeyedInterval> sourceIntervals(String sourceSet) {
@@ -135,19 +151,5 @@ public class GtidWriteCapture {
             return new KeyedInterval(key, point, point);
         }
         return new KeyedInterval(key, Long.parseLong(range.substring(0, dash)), Long.parseLong(range.substring(dash + 1)));
-    }
-
-    private static List<long[]> coalesce(List<long[]> intervals) {
-        intervals.sort(Comparator.comparingLong(interval -> interval[0]));
-        List<long[]> merged = new ArrayList<>();
-        for (long[] interval : intervals) {
-            long[] last = merged.isEmpty() ? null : merged.get(merged.size() - 1);
-            if (last != null && interval[0] <= last[1] + 1) {
-                last[1] = Math.max(last[1], interval[1]);
-            } else {
-                merged.add(new long[] {interval[0], interval[1]});
-            }
-        }
-        return merged;
     }
 }

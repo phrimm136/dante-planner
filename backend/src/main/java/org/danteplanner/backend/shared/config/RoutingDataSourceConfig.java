@@ -96,7 +96,7 @@ public class RoutingDataSourceConfig {
 
     @Bean
     public TrackedPrimary trackedPrimary(@Qualifier("primaryPool") HikariDataSource primaryPool) throws SQLException {
-        return TrackedPrimary.of(TrackingFacts.read(primaryPool), primaryPool);
+        return TrackedPrimary.parse(TrackingFacts.read(primaryPool), primaryPool);
     }
 
     @Bean

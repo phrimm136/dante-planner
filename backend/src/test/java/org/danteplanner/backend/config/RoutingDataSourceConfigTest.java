@@ -81,7 +81,7 @@ class RoutingDataSourceConfigTest {
         DataSource dataSource = config.dataSource(
                 new GtidWriteCapture(meterRegistry),
                 new UndeclaredPrimaryAccessGuard(meterRegistry, OnUndeclared.COUNT),
-                TrackedPrimary.of(new TrackingFacts("OWN_GTID", true), new HikariDataSource()),
+                TrackedPrimary.parse(new TrackingFacts("OWN_GTID", true), new HikariDataSource()),
                 selector);
         LazyConnectionDataSourceProxy lazy = (LazyConnectionDataSourceProxy) dataSource;
         return (AbstractRoutingDataSource) lazy.getTargetDataSource();
