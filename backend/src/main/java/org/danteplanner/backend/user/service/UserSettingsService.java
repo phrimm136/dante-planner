@@ -84,6 +84,7 @@ public class UserSettingsService implements NotificationPreferenceProvider {
     private UserSettings createDefaultSettings(Long userId) {
         WrittenAccount written = WrittenAccount.of(userId,
                 WriteOutcome.of(userSettingsRepository.insertDefaults(userId)));
+        FreshnessDeclarations.declare(new FreshnessScope.User(written.userId()));
         log.info("Created default settings for user {}", written.userId());
         return userSettingsRepository.findWithLockByUserId(written.userId())
                 .orElseThrow(() -> new UserNotFoundException(userId));

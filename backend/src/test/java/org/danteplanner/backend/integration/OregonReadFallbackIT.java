@@ -106,7 +106,7 @@ class OregonReadFallbackIT {
     @DynamicPropertySource
     static void oregonProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
-                () -> CausalHarnessSupport.withSessionStateTracking(primaryUrlThroughProxy()));
+                () -> JdbcUrls.withSessionStateTracking(primaryUrlThroughProxy()));
         registry.add("spring.datasource.username", CausalHarnessSupport.PRIMARY::getUsername);
         registry.add("spring.datasource.password", CausalHarnessSupport.PRIMARY::getPassword);
         registry.add("spring.flyway.url", CausalHarnessSupport.PRIMARY::getJdbcUrl);
@@ -147,7 +147,7 @@ class OregonReadFallbackIT {
         primaryReadBreaker.reset();
         assertThat(primaryPool.getJdbcUrl())
                 .as("the Oregon primary must be reached through the proxy the test cuts")
-                .isEqualTo(CausalHarnessSupport.withSessionStateTracking(primaryUrlThroughProxy()));
+                .isEqualTo(JdbcUrls.withSessionStateTracking(primaryUrlThroughProxy()));
     }
 
     @Test

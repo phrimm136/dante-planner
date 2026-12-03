@@ -95,6 +95,14 @@ resource "aws_db_parameter_group" "replica" {
     name  = "require_secure_transport"
     value = "1"
   }
+  # Required by docs/multi-region-request-paths.md §4a, with trackSessionState=true on the app url.
+  # RDS types this boolean and rejects the MySQL enum names, so it takes the ordinal: 1 = OWN_GTID.
+  # Dynamic, but it seeds a SESSION variable at connect time, so pooled connections keep the old
+  # value until they rotate.
+  parameter {
+    name  = "session_track_gtids"
+    value = "1"
+  }
 
   tags = var.tags
 }

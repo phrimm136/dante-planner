@@ -3,6 +3,7 @@ import org.danteplanner.backend.user.service.UserSettingsService;
 
 import org.danteplanner.backend.user.dto.UpdateUserSettingsRequest;
 import org.danteplanner.backend.user.dto.UserSettingsResponse;
+import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
@@ -16,6 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.danteplanner.backend.support.Rejections.assertRejected;
@@ -272,6 +274,34 @@ class UserSettingsServiceTest {
             when(userSettingsRepository.insertDefaults(999L)).thenReturn(0);
 
             assertRejected(() -> userSettingsService.getOrCreateEntity(999L)).withCode("USER_NOT_FOUND");
+        }
+    }
+
+    @Test
+    void preferencesOf_WhenTheUserHasNoSettingsRow_DeclaresTheUsersScope() {
+        when(userSettingsRepository.findByUserId(7L)).thenReturn(Optional.empty());
+        when(userSettingsRepository.insertDefaults(7L)).thenReturn(1);
+        when(userSettingsRepository.findWithLockByUserId(7L)).thenReturn(Optional.of(existingSettings));
+        FreshnessDeclarations.begin();
+        try {
+            userSettingsService.preferencesOf(7L);
+
+            assertThat(FreshnessDeclarations.declared()).isEqualTo(Set.of(new FreshnessScope.User(7L)));
+        } finally {
+            FreshnessDeclarations.clear();
+        }
+    }
+
+    @Test
+    void preferencesOf_WhenTheSettingsRowExists_DeclaresNothing() {
+        when(userSettingsRepository.findByUserId(7L)).thenReturn(Optional.of(existingSettings));
+        FreshnessDeclarations.begin();
+        try {
+            userSettingsService.preferencesOf(7L);
+
+            assertThat(FreshnessDeclarations.declared()).isEmpty();
+        } finally {
+            FreshnessDeclarations.clear();
         }
     }
 }

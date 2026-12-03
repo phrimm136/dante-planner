@@ -142,9 +142,9 @@ org.danteplanner.backend.shared.freshness.FreshnessReadGuard.read(org.danteplann
 org.danteplanner.backend.shared.freshness.FreshnessReadGuard.settle(java.util.Collection, org.danteplanner.backend.shared.config.ReadSourceSelector$Source, java.util.Map, java.util.Set) # 2
 org.danteplanner.backend.shared.freshness.FreshnessReadGuard.settleOnce(java.util.Collection, java.util.Map, java.util.Set) # 2
 org.danteplanner.backend.shared.freshness.FreshnessReadGuard.viewsFor(java.util.Collection, org.danteplanner.backend.shared.config.ReadSourceSelector$Source) # 1
-org.danteplanner.backend.shared.freshness.MarkerStamp.judgeUndeclared(org.danteplanner.backend.shared.gtid.GtidWriteCapture$Capture) # 2
+org.danteplanner.backend.shared.freshness.MarkerStamp.judgeUndeclared() # 1
 org.danteplanner.backend.shared.freshness.MarkerStamp.stamp() # 1
-org.danteplanner.backend.shared.freshness.MarkerStamp.stamp(org.danteplanner.backend.shared.gtid.GtidWriteCapture$Capture) # 2
+org.danteplanner.backend.shared.freshness.MarkerStamp.stamp(java.lang.String) # 2
 org.danteplanner.backend.shared.freshness.MarkerStore.raise(java.util.Collection, java.lang.String) # 1
 org.danteplanner.backend.shared.freshness.MarkerStore.read(java.util.Collection) # 2
 org.danteplanner.backend.shared.freshness.RaiseBatcher.await(io.lettuce.core.RedisFuture, long) # 1
@@ -158,14 +158,9 @@ org.danteplanner.backend.shared.freshness.RaiseBatcher.raise([Ljava.lang.String;
 org.danteplanner.backend.shared.freshness.RaiseBatcher.relink(long) # 1
 org.danteplanner.backend.shared.freshness.RaiseBatcher.replicate(java.util.List, long) # 1
 org.danteplanner.backend.shared.freshness.ReplicaGtidWait.progress(org.springframework.jdbc.core.JdbcTemplate, java.lang.String, java.time.Duration) # 1
-org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.captureCommittedGtid(java.sql.Connection) # 3
-org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.invoke(java.sql.Connection, java.lang.reflect.Method, [Ljava.lang.Object;) # 3
 org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.isWrapperFor(java.lang.Class) # 1
-org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.probeTrackerOnceThenRecordGlobalUnlessTracked(java.sql.Connection) # 2
-org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.readGlobalGtidExecuted(java.sql.Connection) # 1
-org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.readOwnGtid(java.sql.Connection) # 2
 org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.unwrap(java.lang.Class) # 1
-org.danteplanner.backend.shared.gtid.GtidWriteCapture.recordCommit(java.lang.String, org.danteplanner.backend.shared.gtid.GtidOrigin) # 3
+org.danteplanner.backend.shared.gtid.GtidWriteCapture.recordCommit(java.lang.String) # 1
 org.danteplanner.backend.shared.gtid.GtidWriteCapture.takeCapture() # 1
 org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher.alarmIfSpent(long, int, java.lang.RuntimeException) # 1
 org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher.dispatchDomainEvent(long) # 1

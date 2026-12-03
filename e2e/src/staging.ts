@@ -38,5 +38,3 @@ export const SAFETY_PROBE_INTERVAL_MS = Number(process.env.E2E_SAFETY_PROBE_INTE
 /** How long a liveness property may take to become true before the suite calls it broken. */
 export const LIVENESS_DEADLINE_MS = Number(process.env.E2E_LIVENESS_DEADLINE_MS ?? 60_000)
 export const LIVENESS_POLL_INTERVAL_MS = Number(process.env.E2E_LIVENESS_POLL_INTERVAL_MS ?? 250)
-
-export const MAX_GTID_FALLBACK_RATIO = 0.05

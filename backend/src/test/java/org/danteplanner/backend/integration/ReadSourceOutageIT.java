@@ -385,7 +385,7 @@ class ReadSourceOutageIT extends ReplicaRoutingHarnessSupport {
         String primaryUrl = urlThroughProxy(CausalHarnessSupport.APP_TO_PRIMARY_PROXY);
         Map<String, Object> properties = new LinkedHashMap<>();
         properties.put("server.port", 0);
-        properties.put("spring.datasource.url", CausalHarnessSupport.withSessionStateTracking(primaryUrl));
+        properties.put("spring.datasource.url", JdbcUrls.withSessionStateTracking(primaryUrl));
         properties.put("spring.datasource.username", CausalHarnessSupport.PRIMARY.getUsername());
         properties.put("spring.datasource.password", CausalHarnessSupport.PRIMARY.getPassword());
         properties.put("spring.datasource.hikari.connection-timeout", OregonContext.CONNECTION_TIMEOUT_BUDGET_MS);

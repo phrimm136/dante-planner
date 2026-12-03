@@ -131,11 +131,6 @@ asset pipeline.
   the `/` route, a toast in `GlobalLayout`, and `login.*` copy in every locale. Worth doing
   when a user reports a silent failed login.
   re-check: `rg -qF '"/?login=error"' backend/src/main/java/org/danteplanner/backend/shared/config/LoginRedirect.java && .claude/skills/debt-ledger/bin/debt absent frontend/src -e 'rate_limited' -e 'login='`
-- `DegradationIT.evictPooledPrimaryConnections` still cannot evict the primary pool: the
-  routing target for PRIMARY is the `GtidCapturingDataSource` wrapper, not a
-  `HikariDataSource`, so the helper's instanceof walk skips it. The replica is
-  covered since the lazy-proxy descent fix; the primary needs an unwrap step.
-  re-check: `rg -qF 'new GtidCapturingDataSource(primaryPool' backend/src/main/java/org/danteplanner/backend/shared/config/RoutingDataSourceConfig.java && .claude/skills/debt-ledger/bin/debt absent backend/src/test/java/org/danteplanner/backend/integration/DegradationIT.java 'GtidCapturingDataSource|unwrap\('`
 - No circuit breaker fronts the primary datasource's writes: each still waits Hikari's connection
   timeout before its typed 503. The Redis role breakers cover the auth reads and writes and the
   rate-limit charge, and a probe opens them, so a role that answers PING but stays slow is not
@@ -958,12 +953,10 @@ guards the parse but likewise skips the schema gate.
   (`SET autocommit=0`, `SET autocommit=1`, `COMMIT`, Hikari's validation ping after 500 ms
   idle, and two `SELECT @@session.transaction_read_only`). Settings counts 9, matching
   production; publish counts 32. Every read inside a write request goes to the primary. The
-  read-only probes come from `Connection.isReadOnly()`, one of them
-  `GtidCapturingDataSource.captureCommittedGtid`, which also runs on every read-only
-  transaction where REPLICA maps onto the capturing wrapper. A raw-driver probe shows
-  `useLocalSessionState=true` removes both probes and the setup `SET autocommit=1`;
-  `TransactionSynchronizationManager.isCurrentTransactionReadOnly()` would answer the
-  wrapper's question without the driver. The per-transaction autocommit pair needs the pool
+  read-only probes come from `Connection.isReadOnly()`; one of the two was the GTID capture's
+  and no longer runs, so the counts above are one high per committed transaction. A raw-driver
+  probe shows `useLocalSessionState=true` removes the remaining probe and the setup
+  `SET autocommit=1`. The per-transaction autocommit pair needs the pool
   to start with autocommit off plus `hibernate.connection.provider_disables_autocommit`,
   untested. Across both regions the primary receives 2.3 `SET` statements per `COMMIT`
   (`SHOW GLOBAL STATUS` over 20.9 days of uptime, 71,487 connections). Saving a published
@@ -977,18 +970,13 @@ guards the parse but likewise skips the schema gate.
   average 7 KB (maximum 29.7 KB), so TCP slow start is at most a minor term. ADR 122 bans the
   chatter and ADR 123 moves writes beside the primary, where each round trip costs about 1 ms.
   Worth doing if write forwarding is rolled back, or when ADR 122's command-count test is built.
-  re-check: `rg -q 'target.isReadOnly\(\)' backend/src/main/java/org/danteplanner/backend/shared/gtid/GtidCapturingDataSource.java && .claude/skills/debt-ledger/bin/debt absent backend/src/main/resources 'useLocalSessionState'`
+  re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/resources 'useLocalSessionState'`
 - **The marker wait assumes the wait and the read reach the same replica.** `WAIT_FOR_EXECUTED_
 GTID_SET` runs on one pooled connection and the request's read uses another; sound with
   one replica behind the endpoint, void the day the endpoint resolves to more than one host.
   No guard and no ADR names the assumption. Worth an ADR line the moment a second replica or
   a reader endpoint is proposed.
   re-check: `rg -qF 'new JdbcTemplate(source.dataSource())' backend/src/main/java/org/danteplanner/backend/shared/freshness/ReplicaGtidWait.java && .claude/skills/debt-ledger/bin/debt absent docs/adr -i 'probe and the read'`
-- **Tagged GTIDs crash a committed write.** `GtidWriteCapture.parseInterval` parses every
-  colon segment as a number; a MySQL 8.3+ tagged GTID (`uuid:tag:1-3`) throws, and the
-  exception escapes the filter as a 500 after the commit. Only reachable if something sets a
-  tagged `gtid_next`, which nothing does; worth a guard when the union parser is next touched.
-  re-check: `rg -qF 'intervals.add(parseInterval(parts[i]));' backend/src/main/java/org/danteplanner/backend/shared/gtid/GtidWriteCapture.java`
 
 ## 2026-09-18 rate-limit read-through (shared/ratelimit)
 
@@ -1322,11 +1310,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   `["seoul", "oregon"]`. Session affinity is `cookie`, so record whether the client holds a `__cflb`
   cookie. Expect 2-3 minutes of errors for Asian users (inferred from the monitor settings).
   re-check: `rg -q 'NEAS = \["seoul", "oregon"\]' terraform/cloudflare/variables.tf && .claude/skills/debt-ledger/bin/debt absent docs/runbooks -i 'scale the Seoul backend'`
-- 2026-10-13 — `GtidCapturingDataSource`'s class comment and the 39d9fc41 message say the
-  `afterCommit` lookup ran on a fresh pooled connection; the 2026-10-08 reproduction showed the
-  same connection, with the GTID overwritten by Hibernate's post-commit `SET autocommit=1`. Worth
-  doing whenever that class is next touched.
-  re-check: `rg -q 'fresh pooled connection' backend/src/main/java/org/danteplanner/backend/shared/gtid/GtidCapturingDataSource.java`
 
 
 - The backend's start-buff rule parses each season's buff ids with `Long.parseLong` on every check,

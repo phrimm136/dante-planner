@@ -13,7 +13,7 @@ import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
 
 final class RecordingGtidWriteCapture extends GtidWriteCapture {
 
-    private final ThreadLocal<List<Capture>> taken = ThreadLocal.withInitial(ArrayList::new);
+    private final ThreadLocal<List<String>> taken = ThreadLocal.withInitial(ArrayList::new);
 
     private RecordingGtidWriteCapture(MeterRegistry meterRegistry) {
         super(meterRegistry);
@@ -22,7 +22,7 @@ final class RecordingGtidWriteCapture extends GtidWriteCapture {
     @Override
     public CaptureOutcome takeCapture() {
         CaptureOutcome capture = super.takeCapture();
-        if (capture instanceof CaptureOutcome.Taken(Capture captured)) {
+        if (capture instanceof CaptureOutcome.Taken(String captured)) {
             taken.get().add(captured);
         }
         return capture;
@@ -32,7 +32,7 @@ final class RecordingGtidWriteCapture extends GtidWriteCapture {
         taken.remove();
     }
 
-    List<Capture> taken() {
+    List<String> taken() {
         return List.copyOf(taken.get());
     }
 

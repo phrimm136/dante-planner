@@ -2,10 +2,10 @@ import { test, expect } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { authHeaders, createAuthenticatedApi } from '../src/auth'
-import { gtidFallbackRatio, metricsSourceConfigured } from '../src/metrics'
+import { gtidCaptureTotal, metricsSourceConfigured } from '../src/metrics'
 import { plannerPayload } from '../src/plannerContent'
 import { closeSeedPool, createUser, deleteUser, type SeededUser } from '../src/seed'
-import { MAX_GTID_FALLBACK_RATIO, OREGON_API, SEOUL_API } from '../src/staging'
+import { OREGON_API, SEOUL_API } from '../src/staging'
 import { edgeContext } from '../src/edge'
 
 test.describe.configure({ mode: 'default' })
@@ -84,10 +84,8 @@ test('a settings save in one region is read in the other at once', async () => {
   }
 })
 
-test('the GTID capture takes the tracker path rather than the fallback', async () => {
+test("a scrape taken after the suite's writes carries capture samples", async () => {
   test.skip(!metricsSourceConfigured(), 'E2E_METRICS_SOURCE is unset')
 
-  const ratio = await gtidFallbackRatio()
-  expect(ratio, 'the scrape carries no gtid.capture samples').not.toBeNull()
-  expect(ratio!).toBeLessThanOrEqual(MAX_GTID_FALLBACK_RATIO)
+  expect(await gtidCaptureTotal()).toBeGreaterThan(0)
 })

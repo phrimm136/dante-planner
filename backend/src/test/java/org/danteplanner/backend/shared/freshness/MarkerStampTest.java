@@ -19,7 +19,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import org.danteplanner.backend.shared.failure.OnUndeclared;
-import org.danteplanner.backend.shared.gtid.GtidOrigin;
 import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
 import org.danteplanner.backend.shared.redis.RedisRoleHealth;
 
@@ -31,7 +30,6 @@ class MarkerStampTest {
     private static final String ON_UNDECLARED = "freshness.marker.on-undeclared";
     private static final String SOURCE = "3e11fa47-71ca-11e1-9e33-c80aa9429562";
     private static final String TRACKED_GTID = SOURCE + ":7";
-    private static final String FALLBACK_GTID = SOURCE + ":1-6";
 
     private record Raise(Set<FreshnessScope> scopes, String gtidSet) {
     }
@@ -78,12 +76,11 @@ class MarkerStampTest {
     @Test
     void stamp_WhenFailFastAndATrackedCommitDeclaredNothing_ThrowsAndRaisesNothing() {
         MarkerStamp stamp = stamp(OnUndeclared.FAIL);
-        writeCapture.recordCommit(TRACKED_GTID, GtidOrigin.TRACKER);
+        writeCapture.recordCommit(TRACKED_GTID);
 
         assertThatThrownBy(stamp::stamp)
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("a window committed a write and declared no freshness scope: call "
-                        + "FreshnessDeclarations.declare(...) or declareNone(reason) in the service that wrote");
+                .hasMessage(MarkerStamp.UNDECLARED_MESSAGE);
         assertThat(markerStore.raises).isEmpty();
         assertThat(undeclared()).isZero();
     }
@@ -91,7 +88,7 @@ class MarkerStampTest {
     @Test
     void stamp_WhenNotFailFastAndATrackedCommitDeclaredNothing_CountsIt() {
         MarkerStamp stamp = stamp(OnUndeclared.COUNT);
-        writeCapture.recordCommit(TRACKED_GTID, GtidOrigin.TRACKER);
+        writeCapture.recordCommit(TRACKED_GTID);
 
         stamp.stamp();
 
@@ -113,7 +110,7 @@ class MarkerStampTest {
     void stamp_WhenScopesAreDeclared_RaisesThemToTheGtidOnceAndNothingOnTheSecondStamp() {
         MarkerStamp stamp = stamp(OnUndeclared.FAIL);
         FreshnessScope user = new FreshnessScope.User(7);
-        writeCapture.recordCommit(TRACKED_GTID, GtidOrigin.TRACKER);
+        writeCapture.recordCommit(TRACKED_GTID);
         FreshnessDeclarations.declare(user);
 
         stamp.stamp();
@@ -125,46 +122,13 @@ class MarkerStampTest {
     @Test
     void stamp_WhenNoneIsDeclaredInFailFast_RaisesNothing() {
         MarkerStamp stamp = stamp(OnUndeclared.FAIL);
-        writeCapture.recordCommit(TRACKED_GTID, GtidOrigin.TRACKER);
+        writeCapture.recordCommit(TRACKED_GTID);
         FreshnessDeclarations.declareNone("no read renders it");
 
         stamp.stamp();
 
         assertThat(markerStore.raises).isEmpty();
         assertThat(undeclared()).isZero();
-    }
-
-    @Test
-    void stamp_WhenOnlyTheFallbackCapturedAndNothingIsDeclaredInFailFast_RaisesAndCountsNothing() {
-        MarkerStamp stamp = stamp(OnUndeclared.FAIL);
-        writeCapture.recordCommit(FALLBACK_GTID, GtidOrigin.FALLBACK);
-
-        stamp.stamp();
-
-        assertThat(markerStore.raises).isEmpty();
-        assertThat(undeclared()).isZero();
-    }
-
-    @Test
-    void stamp_WhenOnlyTheFallbackCapturedAndNothingIsDeclaredOutsideFailFast_RaisesAndCountsNothing() {
-        MarkerStamp stamp = stamp(OnUndeclared.COUNT);
-        writeCapture.recordCommit(FALLBACK_GTID, GtidOrigin.FALLBACK);
-
-        stamp.stamp();
-
-        assertThat(markerStore.raises).isEmpty();
-        assertThat(undeclared()).isZero();
-    }
-
-    @Test
-    void stamp_WhenAFallbackAndATrackedCommitDeclaredNothingInFailFast_Throws() {
-        MarkerStamp stamp = stamp(OnUndeclared.FAIL);
-        writeCapture.recordCommit(FALLBACK_GTID, GtidOrigin.FALLBACK);
-        writeCapture.recordCommit(TRACKED_GTID, GtidOrigin.TRACKER);
-
-        assertThatThrownBy(stamp::stamp).isInstanceOf(IllegalStateException.class)
-                .hasMessage(MarkerStamp.UNDECLARED_MESSAGE);
-        assertThat(markerStore.raises).isEmpty();
     }
 
     private static ApplicationContextRunner settings() {
@@ -180,7 +144,7 @@ class MarkerStampTest {
     @Test
     void onUndeclared_WhenThePropertyIsFail_Throws() {
         settings().withPropertyValues(ON_UNDECLARED + "=fail").run(context -> {
-            writeCapture.recordCommit(TRACKED_GTID, GtidOrigin.TRACKER);
+            writeCapture.recordCommit(TRACKED_GTID);
 
             assertThatThrownBy(configuredStamp(context.getBean(MarkerStore.Settings.class))::stamp)
                     .isInstanceOf(IllegalStateException.class)
@@ -191,7 +155,7 @@ class MarkerStampTest {
     @Test
     void onUndeclared_WhenThePropertyIsCount_Counts() {
         settings().withPropertyValues(ON_UNDECLARED + "=count").run(context -> {
-            writeCapture.recordCommit(TRACKED_GTID, GtidOrigin.TRACKER);
+            writeCapture.recordCommit(TRACKED_GTID);
 
             configuredStamp(context.getBean(MarkerStore.Settings.class)).stamp();
 

@@ -877,7 +877,7 @@ class FreshnessReadIT extends ReplicaRoutingHarnessSupport {
     }
 
     private String requestGtid() {
-        return writeCapture.taken().getFirst().gtidSet();
+        return writeCapture.taken().getFirst();
     }
 
     private long recordCommentReceived(UUID plannerId, Long commentId) {
@@ -895,7 +895,7 @@ class FreshnessReadIT extends ReplicaRoutingHarnessSupport {
         FreshnessDeclarations.begin();
         try {
             User created = userService.findOrCreateUser("google", "freshness-read-describe-" + UUID.randomUUID(), email);
-            String gtid = ((GtidWriteCapture.CaptureOutcome.Taken) writeCapture.takeCapture()).capture().gtidSet();
+            String gtid = ((GtidWriteCapture.CaptureOutcome.Taken) writeCapture.takeCapture()).gtidSet();
             markerStore.raise(FreshnessDeclarations.declared(), gtid);
             return created;
         } finally {
@@ -909,7 +909,7 @@ class FreshnessReadIT extends ReplicaRoutingHarnessSupport {
         FreshnessDeclarations.begin();
         try {
             lifecycleService.reactivateAccount(userId);
-            String gtid = ((GtidWriteCapture.CaptureOutcome.Taken) writeCapture.takeCapture()).capture().gtidSet();
+            String gtid = ((GtidWriteCapture.CaptureOutcome.Taken) writeCapture.takeCapture()).gtidSet();
             markerStore.raise(FreshnessDeclarations.declared(), gtid);
         } finally {
             writeCapture.clear();

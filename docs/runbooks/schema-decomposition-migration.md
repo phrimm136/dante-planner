@@ -77,11 +77,11 @@ it is the cheapest thing to be holding when something else goes wrong.
    rotate. Inside this window every pod restarts anyway; outside it, a `rollout restart` is what
    makes the change observable.
 
-   Until this is set, the application silently falls back to reading the primary's entire
-   `@@gtid_executed` for every write. That is *correct*, and a marker keeps only the highest number per
-   server, so the cost is a number that other clients' commits have raised too. The application side
-   of the pair (`trackSessionState=true` on the JDBC url) ships in the image; both are required
-   before any of it does anything.
+   Until this is set, an application pod with routing enabled refuses to boot: it reads
+   `@@session_track_gtids` and the driver's `trackSessionState` on a primary connection at startup and
+   stops unless they are `OWN_GTID` and `true`. The application side of the pair
+   (`trackSessionState=true` on the JDBC url) ships in the image; both are required before a pod
+   starts.
 
 6. No step: the rotation flag no longer exists.
 
@@ -226,7 +226,7 @@ edge is detached and hours once traffic resumes. After reopening, fix forward.
 
 A restore creates a **new instance with a new endpoint**, and it attaches the *default* parameter
 group unless told otherwise — which would silently set `gtid_mode=OFF` (breaking the Seoul replica),
-`session_track_gtids=OFF` (breaking read-your-writes) and `require_secure_transport=0`. Pin all three
+`session_track_gtids=OFF` (the backend then refuses to boot) and `require_secure_transport=0`. Pin all three
 attachments:
 
 ```bash
@@ -239,8 +239,8 @@ aws rds restore-db-instance-from-db-snapshot --region us-west-2 \
   --multi-az
 # Then repoint MYSQL_HOST in the runtime-config bundle (Secrets Manager) and restart the app pods. session_track_gtids seeds a
 # SESSION variable at connect time, so pooled connections opened against the old instance keep the
-# old value; without a restart the capture silently runs on the wide @@gtid_executed fallback.
-# gtid.capture{source=fallback} is the check.
+# old value; a pod that boots against an instance without OWN_GTID stops at startup, so the
+# restarted pods coming up is the check.
 ```
 
 ### B3. Run the migration
@@ -329,9 +329,9 @@ back with it until each is observed:
 
 None of this is visible until exercised, and all of it fails silently:
 
-- **The capture uses the tracker.** A marker cannot show it, since it keeps only the highest number
-  per server. After the RDS parameter from prep is live, `gtid_capture_total{source="tracker"}` must
-  rise with writes and `source="fallback"` must not.
+- **The capture records own GTIDs.** A marker cannot show it, since it keeps only the highest number
+  per server. An untracked primary stops the boot, so a running pod tracks; after the RDS parameter
+  from prep is live, `gtid_capture_total` must rise with writes.
 - **`/api/internal/*` answers 404.** The endpoints are gone, and so are the authentication bypass
   and CSRF exemption that used to sit on that path prefix.
 - **A `static` submodule bump on `main` triggers a deploy.** The trigger used to match only paths
@@ -387,5 +387,5 @@ older boot script than the code holds.
 | Tunnel health | ≥4 edge connections per tunnel, always |
 | Quiesce order | detach edge → drain ≥5s → freeze Seoul → freeze Oregon → assert GTID + Redis offset parity |
 | Bring-back order | Oregon (RDS primary + auth Redis) → smoke → Seoul → re-attach the front door |
-| RYW parameter | `SELECT @@session_track_gtids` → `OWN_GTID`, else every capture is the fallback |
+| RYW parameter | `SELECT @@session_track_gtids` → `OWN_GTID`, else a routing-enabled pod refuses to boot |
 | Retire deprecated toggles | when `planner.legacy_toggle` reads ~0 |

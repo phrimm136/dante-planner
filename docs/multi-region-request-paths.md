@@ -110,26 +110,27 @@ the request's commits. This section is how those GTIDs are known.
 | Step | Code | What happens |
 |---|---|---|
 | 1 | `FreshnessStampFilter.doFilterInternal` | calls `writeCapture.begin()` — opens a capture window on this thread |
-| 2 | `GtidCapturingDataSource` | wraps the PRIMARY pool; every connection it lends is a proxy that intercepts `commit()` |
-| 3 | `GtidCapturingDataSource.captureCommittedGtid` | on that same physical connection, reads the OWN_GTID the server attributed to the transaction; falls back to `SELECT @@gtid_executed` when the tracker names none |
-| 4 | `GtidWriteCapture.recordCommit(gtid, fromTracker)` | accumulates into the request-scoped `Accumulator` and counts `gtid.capture{source}` |
+| 2 | `GtidCapturingDataSource.getConnection` | lends the PRIMARY pool's own connection, after registering the data source's one session-state listener on its physical `JdbcConnection` |
+| 3 | the listener, `GtidCapturingDataSource.ownGtidsOf` | the driver calls it inline while it parses each statement response, on the thread that sent the statement; it yields the OWN_GTID each `SESSION_TRACK_GTIDS` change names, and nothing for a response that names none |
+| 4 | `GtidWriteCapture.recordCommit(gtid)` | accumulates into this thread's capture window and counts `gtid.capture`; a thread with no open window records and counts nothing |
 | 5 | `FreshnessStampAdvice` before a body is written, else `FreshnessStampFilter` after the chain | `MarkerStamp.stamp()`: raises the markers of the declared scopes to the captured GTID set, then waits for a Redis replica |
 | 6 | `FreshnessStampFilter` finally | `writeCapture.clear()` |
 
-Why the datasource and not a transaction-manager synchronization: the GTID lives as session state on
-the **physical connection that committed**, and an `afterCommit` callback can only look that
-connection up again. Under `JpaTransactionManager` the lookup answers wrongly — Hibernate commits on
-a connection taken from the `EntityManager`, while the `ConnectionHolder` bound for the
-`LazyConnectionDataSourceProxy` is never materialised, so unwrapping it borrows a *fresh* pooled
-connection carrying no session state. Intercepting `commit()` holds the right connection by
-construction rather than by inference. It also covers every transaction the request commits,
-including the `REQUIRES_NEW` transaction an `AFTER_COMMIT` listener opens: a publish commits twice —
-the main transaction and the filter-index rebuild — and the marker must cover both or a follow-up
-read waits only for the first.
+Why a listener on the connection and not a transaction-manager synchronization: the GTID arrives on
+the OK packet of the statement that committed, on the **physical connection that committed**, and an
+`afterCommit` callback can only look that connection up again. Under `JpaTransactionManager` the
+lookup answers wrongly — Hibernate commits on a connection taken from the `EntityManager`, while the
+`ConnectionHolder` bound for the `LazyConnectionDataSourceProxy` is never materialised, so unwrapping
+it borrows a *fresh* pooled connection carrying no session state. The listener is handed the
+response itself, so it needs no lookup, and it hears every statement that commits: an explicit
+`commit()`, an autocommit write, and every transaction the request commits, including the
+`REQUIRES_NEW` transaction an `AFTER_COMMIT` listener opens: a publish commits twice — the main
+transaction and the filter-index rebuild — and the marker must cover both or a follow-up read waits
+only for the first.
 
 Why a window rather than a bare ThreadLocal: scheduled tasks and Flyway commit transactions too, on
-threads that never enter the filter. `isWindowOpen()` gates accumulation, so those commits cost
-nothing and leave no state behind.
+threads that never enter the filter. `recordCommit` returns when no window is open, so those commits
+cost nothing and leave no state behind.
 
 **Two switches must both be on** for OWN_GTID to work:
 
@@ -139,32 +140,19 @@ nothing and leave no state behind.
 - driver: `trackSessionState=true` on the **application** JDBC url — see
   `application-prod.properties`. Not on Flyway's url.
 
-**And the capture must be the first call on the connection after `commit()` returns.** Connector/J
-replaces the stored session-state changes on *every* OK packet with no emptiness guard, so any
-intervening round trip destroys the GTID — including `Connection.isReadOnly()`, which queries
-`@@session.transaction_read_only` unless `useLocalSessionState` is on. This is why `readOwnGtid`
-runs before the read-only check rather than after it.
+Connector/J holds its session-state listeners through weak references and skips a listener equal to
+one already registered, so the data source keeps one listener in a field and registers it on every
+lease: a connection lent again is not listened twice, and the listener is never collected while the
+data source lives.
 
-If either switch is off, every commit takes the fallback below: correct, because the primary's
-executed set is a superset. It degrades silently — the `gtid.capture{source=tracker|fallback}` counter is what makes
-it visible. The capture's place is not covered by that fallback: with both switches on, a capture
-that a round trip preceded reads as a commit that wrote nothing, and raises no marker.
-
-### 4b. The fallback, and what it costs
-
-When the tracker names no GTID for a commit, `GtidCapturingDataSource` reads
-`SELECT @@gtid_executed` on that same connection — the entire primary's GTID set, every transaction
-from every client. That is *correct* (it is a superset of the user's write). A
-marker stores only the highest number per server uuid and reads it back as `uuid:1-N`, so the
-superset costs the numbers other clients have committed by then, plus the uuids of earlier
-primaries.
-
-"The transaction wrote nothing" and "the tracker is off" both present as a
-tracker that names no GTID. The capture tells them apart with one `SELECT @@session_track_gtids`
-probe per physical connection and the driver's own `trackSessionState`, run strictly AFTER the tracker read (the probe's own OK packet
-would wipe the state it judges): tracker verified active means the commit wrote nothing and no marker is raised — a write-shaped request that commits an empty transaction must not slow a follow-up read — while a tracker that is
-genuinely off takes the superset, since a missing marker costs correctness. `gtid.capture{source=fallback}` is the metric
-that says which world you are in; a ratio near 1 means the precise path is not working.
+**The application refuses to boot unless both switches are on.** The `trackedPrimary` bean
+(`RoutingDataSourceConfig`) reads `SELECT @@session_track_gtids` and the driver's `trackSessionState`
+on one primary connection, and `TrackedPrimary.of` throws unless they are `OWN_GTID` and `true`; the
+capturing data source takes only a `TrackedPrimary`. A response that names no GTID therefore means the
+statement wrote nothing, and raises no marker. A tracking setting changed after boot is not detected:
+writes on connections that no longer track raise no markers, and a read after such a write can be
+served stale from a lagging source until replication applies it. `gtid.capture` counts the GTIDs
+recorded into open windows; a fleet that writes and counts none is the sign.
 
 ## 5. Read consistency: freshness markers
 
@@ -219,7 +207,7 @@ body's `published` flag to one of the two handlers above and is charged against 
      ├─ plannerCatalogService.onBecameVisible
      ├─ subscriptionService.createSubscription
      └─ first publish? publishEvent(PlannerPublishedEvent)
-4. transaction commits  → GtidCapturingDataSource intercepts commit() → capture (§4a)
+4. transaction commits  → the GtidCapturingDataSource listener reads the OK packet → capture (§4a)
 5. AFTER_COMMIT: PlannerPublishingService.onPlannerPublished
      ├─ ssePublisher.publishBroadcast(...)                Redis, cross-region (§7)
      └─ notificationService.notifyPlannerPublished(...)   REQUIRES_NEW, READ COMMITTED (§8)

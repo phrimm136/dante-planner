@@ -678,7 +678,7 @@
   {
    "id": 19,
    "type": "timeseries",
-   "title": "GTID capture fallback share",
+   "title": "GTID captures (per min)",
    "datasource": {
     "type": "prometheus",
     "uid": "${DS_PROM}"
@@ -692,14 +692,13 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "sum(rate(gtid_capture_total{source=\"fallback\"}[5m])) by (cluster) / clamp_min(sum(rate(gtid_capture_total[5m])) by (cluster), 1e-9)",
+     "expr": "sum(rate(gtid_capture_total[5m])) by (cluster) * 60",
      "legendFormat": "{{cluster}}"
     }
    ],
    "fieldConfig": {
     "defaults": {
-     "unit": "percentunit",
-     "max": 1
+     "unit": "short"
     },
     "overrides": []
    }

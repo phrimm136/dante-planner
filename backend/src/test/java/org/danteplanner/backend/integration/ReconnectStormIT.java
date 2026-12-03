@@ -162,7 +162,8 @@ class ReconnectStormIT {
 
     @DynamicPropertySource
     static void harnessProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", PRIMARY::getJdbcUrl);
+        registry.add("spring.datasource.url",
+                () -> JdbcUrls.withSessionStateTracking(PRIMARY.getJdbcUrl()));
         registry.add("spring.datasource.username", PRIMARY::getUsername);
         registry.add("spring.datasource.password", PRIMARY::getPassword);
         registry.add("spring.flyway.url", PRIMARY::getJdbcUrl);
@@ -358,6 +359,7 @@ class ReconnectStormIT {
                         "--log-bin=mysql-bin",
                         "--binlog-format=ROW",
                         "--gtid-mode=ON",
+                        "--session-track-gtids=OWN_GTID",
                         "--enforce-gtid-consistency=ON",
                         "--innodb-buffer-pool-size=64M",
                         "--innodb-flush-log-at-trx-commit=0",

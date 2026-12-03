@@ -9,8 +9,6 @@ import org.danteplanner.backend.auth.token.JwtTokenService;
 import org.danteplanner.backend.config.TestConfig;
 import org.danteplanner.backend.planner.dto.UpsertPlannerRequest;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
-import org.danteplanner.backend.shared.gtid.GtidOrigin;
-import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
 import org.danteplanner.backend.support.AuthCookies;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
@@ -101,10 +99,6 @@ class CausalReadIT extends ReplicaRoutingHarnessSupport {
         assertThat(writeCapture.taken()).isEmpty();
     }
 
-    /**
-     * Coverage assertions cannot catch a capture that reads session state off the wrong connection:
-     * every commit then takes the superset fallback, and a superset still marks correctly.
-     */
     @Test
     void ownGtidTracker_WhenWriteCommits_RaisesTheMarkerToTheTransactionsOwnGtid() throws Exception {
         Session author = session("causal-tracker-");
@@ -113,18 +107,14 @@ class CausalReadIT extends ReplicaRoutingHarnessSupport {
 
         save(author, plannerId, PRIMARY_ONLY_TITLE);
 
-        GtidWriteCapture.Capture capture = writeCapture.taken().getFirst();
-        assertThat(capture.origin())
-                .as("the write's GTID must come from the OWN_GTID tracker; a fallback to SELECT @@gtid_executed "
-                        + "still marks correctly and so passes every other assertion here")
-                .isEqualTo(GtidOrigin.TRACKER);
-        assertThat(capture.gtidSet())
+        String gtidSet = writeCapture.taken().getFirst();
+        assertThat(gtidSet)
                 .as("a tracker-sourced capture names this request's commits, not the primary's whole history")
                 .doesNotMatch(REACHES_THE_FIRST_TRANSACTION);
         assertThat(markerRedis.<String, String>opsForHash().entries(new FreshnessScope.Planner(plannerId).key()))
                 .containsExactlyEntriesOf(Map.of(
-                        capture.gtidSet().substring(0, capture.gtidSet().indexOf(':')).toLowerCase(Locale.ROOT),
-                        capture.gtidSet().substring(capture.gtidSet().lastIndexOf('-') + 1)));
+                        gtidSet.substring(0, gtidSet.indexOf(':')).toLowerCase(Locale.ROOT),
+                        gtidSet.substring(gtidSet.lastIndexOf('-') + 1)));
     }
 
     private Session session(String emailPrefix) {
