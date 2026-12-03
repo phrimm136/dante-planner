@@ -82,7 +82,7 @@ class AccountSuspendedEffectTest {
     @ParameterizedTest
     @MethodSource("noticeTable")
     void noticeDecision_WhenEvaluated_FollowsTheTable(RecordedSuspension recorded, Option<UserSummary> target,
-            Option<Long> latestActionIdOfKind, SuspensionNotice expected) {
+            long latestActionIdOfKind, SuspensionNotice expected) {
         assertThat(SuspensionNotice.of(recorded, target, latestActionIdOfKind, NOW))
                 .isEqualTo(expected);
     }
@@ -90,31 +90,27 @@ class AccountSuspendedEffectTest {
     static Stream<Arguments> noticeTable() {
         RecordedSuspension timeout = RecordedSuspension.parse(timeoutAction());
         RecordedSuspension ban = RecordedSuspension.parse(banAction());
-        Option<Long> thisAction = new Option.Some<>(ACTION_ID);
-        Option<Long> laterAction = new Option.Some<>(LATER_ACTION_ID);
         return Stream.of(
                 Arguments.of(Named.of("timeout, timed out", timeout), target(null, NOW.plusSeconds(600)),
-                        thisAction, new SuspensionNotice.InForce(SuspensionType.TIMED_OUT, REASON, TIMEOUT_MINUTES)),
+                        ACTION_ID, new SuspensionNotice.InForce(SuspensionType.TIMED_OUT, REASON, TIMEOUT_MINUTES)),
                 Arguments.of(Named.of("ban, banned", ban), target(NOW.minusSeconds(60), null),
-                        thisAction, new SuspensionNotice.InForce(SuspensionType.BAN, REASON, 0)),
+                        ACTION_ID, new SuspensionNotice.InForce(SuspensionType.BAN, REASON, 0)),
                 Arguments.of(Named.of("timeout, account gone", timeout), new Option.None<UserSummary>(),
-                        thisAction, new SuspensionNotice.TargetGone()),
+                        ACTION_ID, new SuspensionNotice.TargetGone()),
                 Arguments.of(Named.of("timeout, active", timeout), target(null, null),
-                        thisAction, new SuspensionNotice.Lifted()),
+                        ACTION_ID, new SuspensionNotice.Lifted()),
                 Arguments.of(Named.of("timeout, banned", timeout), target(NOW.minusSeconds(60), NOW.plusSeconds(600)),
-                        thisAction, new SuspensionNotice.Lifted()),
+                        ACTION_ID, new SuspensionNotice.Lifted()),
                 Arguments.of(Named.of("ban, timed out", ban), target(null, NOW.plusSeconds(600)),
-                        thisAction, new SuspensionNotice.Lifted()),
+                        ACTION_ID, new SuspensionNotice.Lifted()),
                 Arguments.of(Named.of("timeout, a later timeout", timeout), target(null, NOW.plusSeconds(600)),
-                        laterAction, new SuspensionNotice.Superseded()),
-                Arguments.of(Named.of("timeout, no action of the kind found", timeout),
-                        target(null, NOW.plusSeconds(600)), new Option.None<Long>(), new SuspensionNotice.Superseded()));
+                        LATER_ACTION_ID, new SuspensionNotice.Superseded()));
     }
 
     @Test
     void noticeDecision_WhenTheTimeoutExpiredBeforeDispatch_IsLifted() {
         assertThat(SuspensionNotice.of(RecordedSuspension.parse(timeoutAction()), target(null, NOW),
-                new Option.Some<>(ACTION_ID), NOW))
+                ACTION_ID, NOW))
                 .isEqualTo(new SuspensionNotice.Lifted());
     }
 
@@ -190,6 +186,19 @@ class AccountSuspendedEffectTest {
         assertThatThrownBy(() -> effect.applyEffect(event(timedOut), new EffectPushQueue(ssePublisher)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageEndingWith("names moderation action 41, which does not exist");
+    }
+
+    @Test
+    void applyEffect_WhenTheActionIsMissingFromItsTargetsHistory_Throws() {
+        User timedOut = givenATimedOutUser();
+        ModerationAction action = timeoutAction(timedOut);
+        when(moderationActionRepository.findById(ACTION_ID)).thenReturn(Optional.of(action));
+        when(moderationActionRepository.findFirstByTargetUuidAndActionTypeOrderByCreatedAtDesc(
+                action.getTargetUuid(), action.getActionType())).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> effect.applyEffect(event(timedOut), new EffectPushQueue(ssePublisher)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("moderation action 41 is missing from its target's TIMEOUT history");
     }
 
     @Test

@@ -53,6 +53,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>no arm depends on {@code SsePublisher} at all. That is what makes the first rule true of
  *       the outbox rather than merely unreached by it — an arm that published would be caught by
  *       the walk, and an arm that cannot name the publisher cannot publish.</li>
+ *   <li>no production class but {@code EffectPushQueue}, with its nested push records, calls or references an
+ *       {@code SsePublisher} method, so a controller or service cannot publish around the outbox.</li>
  * </ul>
  */
 class EffectPlacementTest {

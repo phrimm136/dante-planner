@@ -40,14 +40,8 @@ public class AccountSuspendedEffect implements DomainEffectHandler {
     public void applyEffect(DomainEvent event, EffectPushQueue pushes) {
         long userId = payloads.requireId(event, "userId");
         long actionId = payloads.requireId(event, "actionId");
-        RecordedSuspension recorded = RecordedSuspension.parse(Option.from(moderationActionRepository.findById(actionId))
-                .orElseThrow(() -> new IllegalStateException(
-                        "domain event " + event.getId() + " names moderation action " + actionId
-                                + ", which does not exist")));
-        Option<Long> latestActionIdOfKind = Option.from(moderationActionRepository
-                        .findFirstByTargetUuidAndActionTypeOrderByCreatedAtDesc(
-                                recorded.targetUuid(), recorded.actionType()))
-                .map(ModerationAction::getId);
+        RecordedSuspension recorded = RecordedSuspension.parse(requireAction(event, actionId));
+        long latestActionIdOfKind = requireLatestOfKind(recorded).getId();
 
         switch (SuspensionNotice.of(recorded, users.findActiveById(userId), latestActionIdOfKind, clock.instant())) {
             case SuspensionNotice.InForce(SuspensionType type, String reason, int durationMinutes) -> {
@@ -62,6 +56,21 @@ public class AccountSuspendedEffect implements DomainEffectHandler {
                     log.info("Moderation action {} on user {} was superseded before it was announced",
                             actionId, userId);
         }
+    }
+
+    private ModerationAction requireAction(DomainEvent event, long actionId) {
+        return Option.from(moderationActionRepository.findById(actionId))
+                .orElseThrow(() -> new IllegalStateException(
+                        "domain event " + event.getId() + " names moderation action " + actionId
+                                + ", which does not exist"));
+    }
+
+    private ModerationAction requireLatestOfKind(RecordedSuspension recorded) {
+        return Option.from(moderationActionRepository.findFirstByTargetUuidAndActionTypeOrderByCreatedAtDesc(
+                        recorded.targetUuid(), recorded.actionType()))
+                .orElseThrow(() -> new IllegalStateException(
+                        "moderation action " + recorded.actionId() + " is missing from its target's "
+                                + recorded.actionType() + " history"));
     }
 
     sealed interface SuspensionNotice {
@@ -79,19 +88,16 @@ public class AccountSuspendedEffect implements DomainEffectHandler {
         }
 
         static SuspensionNotice of(RecordedSuspension recorded, Option<UserSummary> target,
-                Option<Long> latestActionIdOfKind, Instant now) {
+                long latestActionIdOfKind, Instant now) {
             return target.fold(found -> ofActive(recorded, found.restriction(now), latestActionIdOfKind),
                     TargetGone::new);
         }
 
         private static SuspensionNotice ofActive(RecordedSuspension recorded, Restriction restriction,
-                Option<Long> latestActionIdOfKind) {
-            if (!imposes(recorded.type(), restriction)) {
-                return new Lifted();
-            }
-            return latestActionIdOfKind.filter(latest -> latest == recorded.actionId()).fold(
-                    latest -> new InForce(recorded.type(), recorded.reason(), recorded.durationMinutes()),
-                    Superseded::new);
+                long latestActionIdOfKind) {
+            return !imposes(recorded.type(), restriction) ? new Lifted()
+                    : latestActionIdOfKind != recorded.actionId() ? new Superseded()
+                    : new InForce(recorded.type(), recorded.reason(), recorded.durationMinutes());
         }
 
         private static boolean imposes(SuspensionType type, Restriction restriction) {
