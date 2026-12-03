@@ -19,9 +19,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>An untransacted scan inherits
  * {@code SimpleJpaRepository}'s {@code readOnly = true}, which is this tree's replica-routing
  * signal, and the recovery scan would then ask a lagging replica which rows still need recovering —
- * silently concluding there are none. An attempt counter written in the dispatch transaction is
- * rolled back by the very failure it records, so a permanently failing row is retried forever with
- * its counter at zero.</p>
+ * silently concluding there are none. A lease taken or released inside a caller's transaction
+ * commits or rolls back with that caller: the attempt count is erased by the caller's rollback, or
+ * the lease stays held until it expires.</p>
  */
 class OutboxRoutingTest {
 
@@ -49,8 +49,8 @@ class OutboxRoutingTest {
 
         assertThat(declared).isNotNull();
         assertThat(declared.propagation())
-                .as("joined to the dispatch, the increment is undone by the failure it exists to "
-                        + "record, and the relay never stops retrying the row")
+                .as("joined to a caller's transaction, the attempt is erased when that caller rolls "
+                        + "back, and the relay never stops retrying the row")
                 .isEqualTo(Propagation.REQUIRES_NEW);
     }
 
@@ -63,8 +63,8 @@ class OutboxRoutingTest {
 
         assertThat(declared).isNotNull();
         assertThat(declared.propagation())
-                .as("joined to the failed dispatch, the release is rolled back with it and the "
-                        + "event waits out its lease")
+                .as("joined to a caller's transaction, the release is undone when that caller rolls "
+                        + "back, and the event waits out its lease")
                 .isEqualTo(Propagation.REQUIRES_NEW);
     }
 
