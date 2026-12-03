@@ -23,10 +23,7 @@ public record RecordedSuspension(
                         "moderation action " + action.getId() + " names no target"));
         return switch (action.getActionType()) {
             case TIMEOUT -> new RecordedSuspension(action.getId(), targetUuid, ModerationActionType.TIMEOUT,
-                    SuspensionType.TIMED_OUT, action.getReason(),
-                    Option.fromNullable(action.getDurationMinutes())
-                            .orElseThrow(() -> new IllegalStateException(
-                                    "timeout " + action.getId() + " carries no duration")));
+                    SuspensionType.TIMED_OUT, action.getReason(), requireDuration(action));
             case BAN -> new RecordedSuspension(action.getId(), targetUuid, ModerationActionType.BAN,
                     SuspensionType.BAN, action.getReason(), BAN_DURATION_MINUTES);
             case UNBAN, CLEAR_TIMEOUT, PROMOTE, DEMOTE, DELETE_PLANNER, DELETE_COMMENT, UNPUBLISH_PLANNER,
@@ -34,5 +31,10 @@ public record RecordedSuspension(
                     "moderation action " + action.getId() + " is a " + action.getActionType()
                             + ", not a suspension");
         };
+    }
+
+    private static int requireDuration(ModerationAction action) {
+        return Option.fromNullable(action.getDurationMinutes())
+                .orElseThrow(() -> new IllegalStateException("timeout " + action.getId() + " carries no duration"));
     }
 }

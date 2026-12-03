@@ -206,11 +206,11 @@ body's `published` flag to one of the two handlers above and is charged against 
      ├─ plannerRepository.save
      ├─ plannerCatalogService.onBecameVisible
      ├─ subscriptionService.createSubscription
-     └─ first publish? publishEvent(PlannerPublishedEvent)
+     └─ first publish? recordDomainEvent(PLANNER_PUBLISHED)   same transaction as the write
 4. transaction commits  → the GtidCapturingDataSource listener reads the OK packet → capture (§4a)
-5. AFTER_COMMIT: PlannerPublishingService.onPlannerPublished
-     ├─ ssePublisher.publishBroadcast(...)                Redis, cross-region (§7)
-     └─ notificationService.notifyPlannerPublished(...)   REQUIRES_NEW, READ COMMITTED (§8)
+5. AFTER_COMMIT: DomainEventDispatcher derives PlannerPublishedEffect in its own transaction
+     ├─ notifications.notifyPlannerPublished(...)         (§8)
+     └─ EffectPushQueue.broadcast(...)                    sent after the dispatch commits; Redis, cross-region (§7)
 6. FreshnessStampAdvice (or the filter, for a bodiless answer) raises the markers of the changed
    scopes for every commit in steps 3–5
 ```
@@ -227,9 +227,9 @@ Three design points that are load-bearing:
   refused without a write, so a rejected publish raises no marker. The rollback is not
   what keeps the stored state intact.
 - **The fan-out runs after commit, not inside.** An `INSERT ... SELECT` nested inside the publish
-  transaction takes locks on rows that transaction already holds and self-deadlocks. Running it
-  from the `AFTER_COMMIT` listener also means notifications never persist for a publish that rolled
-  back.
+  transaction takes locks on rows that transaction already holds and self-deadlocks. The publish
+  commits a `PLANNER_PUBLISHED` event row and the dispatcher runs the fan-out in a transaction of
+  its own, so notifications never persist for a publish that rolled back.
 
 ---
 
@@ -336,14 +336,14 @@ expected states, not defects.
 | Base path | Controller | Region-relevant behavior |
 |---|---|---|
 | `/api/planner/md` | `PlannerCommandController` (`PUT /{id}` upsert) | write → primary; raises its markers |
-| | `PlannerPublishingController` (`POST /{id}/publish`, `POST /{id}/unpublish`; `PUT /{id}/publish` a deprecated one-release delegate) | §6; publish publishes SSE + notifications after commit |
+| | `PlannerPublishingController` (`POST /{id}/publish`, `POST /{id}/unpublish`; `PUT /{id}/publish` a deprecated one-release delegate) | §6; publish records a PLANNER_PUBLISHED event whose arm notifies and broadcasts after the dispatch commits |
 | | `PlannerEngagementController` (vote, `PUT` and `DELETE /{id}/subscription`) | writes → primary; the subscription requests are state-targeted and idempotent |
 | | `PlannerQueryController`, `PublishedPlannerController` | reads → replica; each read is decided by its freshness markers (§5) |
 | `/api/sse` | `SseController` (`GET /subscribe`) | subscribes to local Redis fan-out |
 | `/api/auth` | `AuthController` (`GET /google/callback`) | a **mutating GET** — commits a user row, so it raises that user's marker (the capture is transaction-driven, not method-driven) |
-| `/api/user` | `UserController` (settings) | write → primary; publishes settings invalidation so other pods drop cached settings |
+| `/api/user` | `UserController` (settings) | write → primary; records a SETTINGS_CHANGED event whose arm invalidates every pod's cached settings after the dispatch commits |
 | `/api/notifications` | `NotificationController` | inbox reads → replica |
-| `/api/moderation`, `/api/admin` | `ModerationController`, `AdminController` | writes → primary; suspension publishes SSE |
+| `/api/moderation`, `/api/admin` | `ModerationController`, `AdminController` | writes → primary; a timeout or ban records an ACCOUNT_SUSPENDED event whose arm sends the notice |
 | `/api` | `CommentController` | writes → primary; comment events fan out on `sse:comment` |
 
 ---
