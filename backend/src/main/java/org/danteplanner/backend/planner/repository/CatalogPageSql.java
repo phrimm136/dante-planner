@@ -93,10 +93,14 @@ public record CatalogPageSql(String idPage, String count, Map<String, Object> pa
 
     private static List<String> catalogConditions(CatalogFilters filters, String alias, Map<String, Object> params) {
         List<String> conditions = new ArrayList<>();
-        filters.category().ifSome(category -> {
-            params.put("category", category);
-            conditions.add(alias + ".category = :category");
-        });
+        switch (filters.category()) {
+            case CatalogQuery.TextFilter.Any any -> {
+            }
+            case CatalogQuery.TextFilter.Text text -> {
+                params.put("category", text.value());
+                conditions.add(alias + ".category = :category");
+            }
+        }
         if (filters.shelf() == CatalogQuery.Shelf.RECOMMENDED) {
             conditions.add(alias + ".recommended = TRUE");
         }
