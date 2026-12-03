@@ -100,7 +100,7 @@ org.danteplanner.backend.planner.service.PlannerSubscriptionService.createSubscr
 org.danteplanner.backend.planner.service.PlannerSubscriptionService.subscriptionOf(java.lang.Long, java.util.UUID) # 1
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.getPublishedPlanner(java.util.UUID, org.danteplanner.backend.shared.security.Viewer) # 1
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.getPublishedPlannerFlags(java.util.UUID, org.danteplanner.backend.shared.security.Viewer) # 1
-org.danteplanner.backend.planner.service.PublishedPlannerQueryService.listCatalog(org.danteplanner.backend.planner.dto.CatalogQuery, org.springframework.data.jpa.domain.Specification, org.springframework.data.jpa.domain.Specification, org.springframework.data.domain.Pageable, org.danteplanner.backend.shared.security.Viewer) # 2
+org.danteplanner.backend.planner.service.PublishedPlannerQueryService.listCatalog(org.danteplanner.backend.planner.repository.CatalogFilters, org.springframework.data.domain.Pageable, org.danteplanner.backend.shared.security.Viewer) # 1
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.mapCatalogWithUserContext(org.springframework.data.domain.Page, org.danteplanner.backend.shared.security.Viewer) # 3
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.recordView(java.util.UUID, org.danteplanner.backend.shared.security.Viewer, java.lang.String, java.lang.String) # 1
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.searchPlanners(org.danteplanner.backend.planner.dto.CatalogQuery, org.springframework.data.domain.Pageable, org.danteplanner.backend.shared.security.Viewer) # 2

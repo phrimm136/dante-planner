@@ -2,7 +2,6 @@ package org.danteplanner.backend.planner.repository;
 
 import org.danteplanner.backend.planner.entity.PlannerCatalog;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -14,7 +13,7 @@ import java.util.UUID;
 
 @Repository
 public interface PlannerCatalogRepository
-        extends JpaRepository<PlannerCatalog, UUID>, JpaSpecificationExecutor<PlannerCatalog> {
+        extends JpaRepository<PlannerCatalog, UUID>, PlannerCatalogPages {
 
     @Modifying
     @Query(value = RecommendedSql.REFRESH_RECOMMENDED, nativeQuery = true)

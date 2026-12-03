@@ -16,15 +16,12 @@ import org.danteplanner.backend.planner.dto.PublicPlannerResponse;
 import org.danteplanner.backend.planner.dto.PublishedPlannerDetailResponse;
 import org.danteplanner.backend.planner.dto.TitleSearch;
 import org.danteplanner.backend.shared.entity.ContentEntityType;
-import org.danteplanner.backend.planner.specification.CatalogSpecifications;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.jpa.domain.Specification;
 import org.danteplanner.backend.planner.entity.PlannerCatalog;
-import org.danteplanner.backend.planner.entity.PlannerKeywords;
 import org.danteplanner.backend.planner.entity.PlannerVote;
 import org.danteplanner.backend.planner.entity.PlannerStats;
 import org.danteplanner.backend.planner.entity.Upvote;
+import org.danteplanner.backend.planner.repository.CatalogFilters;
+import org.danteplanner.backend.planner.repository.CatalogPageSql;
 import org.danteplanner.backend.planner.repository.PlannerCatalogRepository;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
@@ -42,7 +39,9 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.support.PageableExecutionUtils;
 
 import java.time.Clock;
 import java.time.LocalDate;
@@ -107,53 +106,40 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
     @Transactional(readOnly = true)
     public ScopedRead<Page<PublicPlannerResponse>> searchPlanners(
             CatalogQuery catalogQuery, Pageable pageable, Viewer viewer) {
-        Specification<PlannerCatalog> entities = parseEntityFilters(catalogQuery.entityFilters());
+        List<CatalogFilters.EntityRef> entities = parseEntityFilters(catalogQuery.entityFilters());
         return switch (catalogQuery.searchTerm()) {
             case CatalogQuery.TextFilter.Any any ->
-                    listCatalog(catalogQuery, Specification.unrestricted(), entities, pageable, viewer);
+                    listCatalog(CatalogFilters.of(catalogQuery, new Option.None<>(), entities), pageable, viewer);
             case CatalogQuery.TextFilter.Text text -> switch (TitleSearch.parse(text.value())) {
-                case TitleSearch.Searchable searchable -> listCatalog(catalogQuery,
-                        CatalogSpecifications.matchesTitle(searchable), entities, pageable, viewer);
+                case TitleSearch.Searchable searchable -> listCatalog(
+                        CatalogFilters.of(catalogQuery, new Option.Some<>(searchable), entities), pageable, viewer);
                 case TitleSearch.Unsearchable unsearchable -> mapCatalogWithUserContext(Page.empty(pageable), viewer);
             };
         };
     }
 
-    private Specification<PlannerCatalog> parseEntityFilters(Map<ContentEntityType, List<String>> entityFilters) {
-        Specification<PlannerCatalog> spec = Specification.unrestricted();
-        for (Map.Entry<ContentEntityType, List<String>> filter : entityFilters.entrySet()) {
-            for (String id : filter.getValue()) {
-                spec = spec.and(CatalogSpecifications.containsEntity(
-                        filter.getKey(), catalogReadValidator.requireNumericEntityId(id)));
-            }
-        }
-        return spec;
+    private List<CatalogFilters.EntityRef> parseEntityFilters(Map<ContentEntityType, List<String>> entityFilters) {
+        return entityFilters.entrySet().stream()
+                .flatMap(filter -> filter.getValue().stream().map(id -> new CatalogFilters.EntityRef(
+                        filter.getKey(), catalogReadValidator.requireNumericEntityId(id))))
+                .toList();
     }
 
-    private ScopedRead<Page<PublicPlannerResponse>> listCatalog(CatalogQuery catalogQuery,
-            Specification<PlannerCatalog> title, Specification<PlannerCatalog> entities,
-            Pageable pageable, Viewer viewer) {
-        Specification<PlannerCatalog> spec = switch (catalogQuery.shelf()) {
-            case ALL_PUBLISHED -> (root, query, cb) -> cb.conjunction();
-            case RECOMMENDED -> CatalogSpecifications.isRecommended();
+    private ScopedRead<Page<PublicPlannerResponse>> listCatalog(CatalogFilters filters, Pageable pageable,
+            Viewer viewer) {
+        CatalogPageSql sql = CatalogPageSql.of(filters, pageable);
+        List<UUID> ids = catalogRepository.pageIds(sql);
+        Map<UUID, PlannerCatalog> rows = switch (PageFill.of(ids)) {
+            case EMPTY -> Map.of();
+            case ROWS -> catalogRepository.findAllById(ids).stream()
+                    .collect(Collectors.toMap(PlannerCatalog::getPlannerId, Function.identity()));
         };
-        spec = switch (catalogQuery.category()) {
-            case CatalogQuery.TextFilter.Any any -> spec;
-            case CatalogQuery.TextFilter.Text text -> spec.and(CatalogSpecifications.hasCategory(text.value()));
-        };
-        spec = spec.and(title);
-        for (String keyword : catalogQuery.keywords()) {
-            spec = spec.and(CatalogSpecifications.hasKeyword(PlannerKeywords.filterKeyword(keyword)));
-        }
-        spec = spec.and(entities);
-
-        Page<PlannerCatalog> rows = catalogRepository.findAll(spec, recencySorted(pageable));
-        return mapCatalogWithUserContext(rows, viewer);
-    }
-
-    private static Pageable recencySorted(Pageable pageable) {
-        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
-                Sort.by(Sort.Direction.DESC, "firstPublishedAt"));
+        List<PlannerCatalog> content = ids.stream()
+                .flatMap(id -> Option.fromNullable(rows.get(id)).stream())
+                .toList();
+        long total = PageableExecutionUtils.getPage(ids, pageable, () -> catalogRepository.totalOf(sql))
+                .getTotalElements();
+        return mapCatalogWithUserContext(new PageImpl<>(content, pageable, total), viewer);
     }
 
     private enum PageFill {

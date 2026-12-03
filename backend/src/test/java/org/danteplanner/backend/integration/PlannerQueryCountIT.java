@@ -81,10 +81,10 @@ class PlannerQueryCountIT extends ExclusiveDatabaseSupport {
     // Seeded titles all carry this token so the title-search shape returns this class's rows.
     private static final String SEARCH_MARKER = "querycountmarker";
 
-    // Page + count + core info + stats + votes.
-    private static final long PUBLISHED_LIST_STATEMENTS = 5;
-    private static final long RECOMMENDED_LIST_STATEMENTS = 5;
-    private static final long SEARCH_LIST_STATEMENTS = 5;
+    // Id page + count + catalog rows + core info + stats + votes
+    private static final long PUBLISHED_LIST_STATEMENTS = 6;
+    private static final long RECOMMENDED_LIST_STATEMENTS = 6;
+    private static final long SEARCH_LIST_STATEMENTS = 6;
     private static final long THREAD_STATEMENTS = 4;
 
     @Autowired

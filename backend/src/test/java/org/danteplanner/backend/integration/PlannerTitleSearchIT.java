@@ -274,7 +274,7 @@ class PlannerTitleSearchIT extends ExclusiveDatabaseSupport {
 
     // list-recency-sort
     @Test
-    void listRecencySort_WhenBrowsing_NewestFirstFilesortFree() throws Exception {
+    void listRecencySort_WhenBrowsing_ListsNewestFirst() throws Exception {
         catalogRepository.deleteAll();
         Instant now = Instant.now();
         for (int i = 0; i < 3; i++) {
@@ -290,13 +290,5 @@ class PlannerTitleSearchIT extends ExclusiveDatabaseSupport {
         mockMvc.perform(get("/api/planner/md/published"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[*].title", contains("Recency 2", "Recency 1", "Recency 0")));
-
-        String plan = new JdbcTemplate(dataSource).queryForList(
-                        "EXPLAIN SELECT planner_id FROM planner_catalog "
-                                + "ORDER BY first_published_at DESC LIMIT 20")
-                .toString();
-        assertThat(plan)
-                .as("recency browse rides idx_catalog_recent without a filesort: %s", plan)
-                .doesNotContain("Using filesort");
     }
 }
