@@ -84,10 +84,6 @@ asset pipeline.
   insert left to serve and no test guarding them since the import endpoint was removed. Worth doing when they are
   next touched: drop the settings, or add the bulk path that needs them.
   re-check: `rg -q '^spring.jpa.properties.hibernate.jdbc.batch_size=' backend/src/main/resources/application.properties`
-- The migration smoke seed's planner 1 still carries enhanced gift ids (19001, 29004) in its
-  entity filter rows, which `rebuild_planner_filters` has collapsed to base ids since V055, so
-  the seed is not a faithful post-migration state. Worth doing the next time the seed changes.
-  re-check: `rg -q "'EGO_GIFT', +(19001|29004), UNHEX" backend/src/test/resources/db/seed/migration-test-seed.sql`
 - Rate-limit assertions flake under full-suite load: a charge that times out on the rate-limit
   Redis fails open, so a test expecting a refusal or a charged bucket sees none
   (`PublishedPlannerDeviceCookieIT` device bucket, `PlannerCommentSseControllerIT` 429). Both pass
@@ -1115,12 +1111,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   constants. Worth moving to a declared `org.ow2.asm` test dependency if a Spring upgrade
   breaks the package.
   re-check: `rg -q '^import org\.springframework\.asm\.' backend/src/test/java/org/danteplanner/backend/architecture/FloorBoundaryConfinementTest.java`
-- `rebuild_planner_filters` (one argument, V061's CASE floor table) is kept beside
-  `rebuild_planner_filters_scoped` (V065) so pods on the previous image keep rebuilding during
-  the rollout. Drop the one-argument procedure in a later migration once no pod runs an image
-  older than V065; until then the CASE table is a third copy of the floor counts, held equal to
-  the shared table by `PlannerFilterRebuildIT`.
-  re-check: `.claude/skills/debt-ledger/bin/debt python 'import glob,re,sys; s=sorted((int(re.search(r"/V(\d+)__",f).group(1)),i,m.upper()) for f in glob.glob("backend/src/main/resources/db/migration/V*.sql") for i,m in enumerate(re.findall(r"(?i)\b(create|drop) procedure (?:if exists )?rebuild_planner_filters\b",open(f).read()))); sys.exit(0 if s[-1][2]=="CREATE" else 1)'`
 - 사영전투 turn-cut planner: up to three formations of up to
   twelve turns each against an 18/24-turn full-reward cut, phase-specific decks, and bosses that
   return on rotation, so a plan must render against the data version it was written for. Carry
