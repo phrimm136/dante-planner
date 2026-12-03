@@ -12,6 +12,7 @@ import org.springframework.data.domain.Persistable;
 
 import org.hibernate.annotations.Immutable;
 
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -29,6 +30,10 @@ public class PlannerKeywordFilter implements Persistable<PlannerKeywordFilterId>
     private String keyword;
 
     @Id
+    @Column(name = "first_published_at", nullable = false)
+    private Instant firstPublishedAt;
+
+    @Id
     @Column(name = "planner_id", columnDefinition = "BINARY(16)", nullable = false)
     private UUID plannerId;
 
@@ -38,15 +43,16 @@ public class PlannerKeywordFilter implements Persistable<PlannerKeywordFilterId>
     public PlannerKeywordFilter() {
     }
 
-    public PlannerKeywordFilter(String keyword, UUID plannerId) {
+    public PlannerKeywordFilter(String keyword, Instant firstPublishedAt, UUID plannerId) {
         this.keyword = keyword;
+        this.firstPublishedAt = firstPublishedAt;
         this.plannerId = plannerId;
         this.isNew = true;
     }
 
     @Override
     public PlannerKeywordFilterId getId() {
-        return new PlannerKeywordFilterId(keyword, plannerId);
+        return new PlannerKeywordFilterId(keyword, firstPublishedAt, plannerId);
     }
 
     @Override
@@ -62,6 +68,10 @@ public class PlannerKeywordFilter implements Persistable<PlannerKeywordFilterId>
 
     public String getKeyword() {
         return keyword;
+    }
+
+    public Instant getFirstPublishedAt() {
+        return firstPublishedAt;
     }
 
     public UUID getPlannerId() {

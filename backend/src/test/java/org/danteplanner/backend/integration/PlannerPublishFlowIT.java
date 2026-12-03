@@ -8,11 +8,14 @@ import org.danteplanner.backend.planner.dto.UpsertPlannerRequest;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.planner.entity.PlannerEntityFilter;
 import org.danteplanner.backend.planner.entity.PlannerEntityFilterId;
+import org.danteplanner.backend.planner.entity.PlannerKeywordFilter;
+import org.danteplanner.backend.planner.entity.PlannerKeywordFilterId;
 import org.danteplanner.backend.planner.entity.PlannerStats;
 import org.danteplanner.backend.planner.entity.PlannerStatus;
 import org.danteplanner.backend.planner.entity.PlannerType;
 import org.danteplanner.backend.planner.repository.PlannerCatalogRepository;
 import org.danteplanner.backend.planner.repository.PlannerEntityFilterRepository;
+import org.danteplanner.backend.planner.repository.PlannerKeywordFilterRepository;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
 import org.danteplanner.backend.planner.service.PlannerCatalogService;
@@ -35,9 +38,11 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
@@ -76,6 +81,9 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
 
     @Autowired
     private PlannerEntityFilterRepository entityFilterRepository;
+
+    @Autowired
+    private PlannerKeywordFilterRepository keywordFilterRepository;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -132,7 +140,8 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
         TestDataFactory.addToCatalog(catalogService, planner);
         FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
         PlannerEntityFilter planted = entityFilterRepository.save(
-                new PlannerEntityFilter(ContentEntityType.THEME_PACK, UNREACHABLE_ENTITY_ID, planner.id()));
+                new PlannerEntityFilter(ContentEntityType.THEME_PACK, UNREACHABLE_ENTITY_ID,
+                        TestDataFactory.firstPublishedAt(planner), planner.id()));
         long filterRowsBefore = entityFilterRows(planner.id());
         assertThat(filterRowsBefore).isGreaterThan(1);
 
@@ -481,7 +490,8 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
         statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
         TestDataFactory.addToCatalog(catalogService, planner);
         JsonNode received = ownerCopy(planner.id());
-        PlannerEntityFilterId added = new PlannerEntityFilterId(ContentEntityType.IDENTITY, 10102, planner.id());
+        PlannerEntityFilterId added = new PlannerEntityFilterId(ContentEntityType.IDENTITY, 10102,
+                TestDataFactory.firstPublishedAt(planner), planner.id());
         assertThat(entityFilterRepository.existsById(added)).isFalse();
 
         ObjectNode edited = (ObjectNode) objectMapper.readTree(received.get("content").asString());
@@ -495,6 +505,68 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.page.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].id").value(planner.id().toString()));
+    }
+
+    @Test
+    void republish_WhenUnpublishedAndPublishedAgain_FilterRowsKeepTheFirstPublicationTime() throws Exception {
+        StoredPlanner planner = TestDataFactory.planner(owner)
+                .selectedKeywords(Set.of("Sinking"))
+                .published(true)
+                .save(plannerSeeds);
+        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(catalogService, planner);
+        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        Instant firstPublishedAt = TestDataFactory.firstPublishedAt(planner);
+
+        mockMvc.perform(post("/api/planner/md/{id}/unpublish", planner.id())
+                        .cookie(AuthCookies.accessToken(token))
+                        .with(withCsrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.published").value(false));
+        assertThat(filterRowTimes(planner.id())).as("unpublishing deleted the filter rows").isEmpty();
+        mockMvc.perform(post("/api/planner/md/{id}/publish", planner.id())
+                        .cookie(AuthCookies.accessToken(token))
+                        .with(withCsrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.published").value(true));
+
+        assertThat(entityFilterRepository.existsById(new PlannerEntityFilterId(
+                ContentEntityType.IDENTITY, 10101, firstPublishedAt, planner.id()))).isTrue();
+        assertThat(keywordFilterRepository.existsById(
+                new PlannerKeywordFilterId("Sinking", firstPublishedAt, planner.id()))).isTrue();
+        assertThat(filterRowTimes(planner.id())).containsOnly(firstPublishedAt);
+    }
+
+    @Test
+    void rebuildFilters_WhenAPublishedPlannerGainsAnIdentity_WritesItsRowWithTheOriginalTime() {
+        StoredPlanner planner = TestDataFactory.planner(owner)
+                .published(true)
+                .save(plannerSeeds);
+        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(catalogService, planner);
+        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        Instant firstPublishedAt = TestDataFactory.firstPublishedAt(planner);
+
+        jdbcTemplate.update("UPDATE planner_content SET content = ? WHERE planner_id = UUID_TO_BIN(?)",
+                planner.content().json().replace("{\"id\":\"10101\"", "{\"id\":\"10102\""), planner.id().toString());
+        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+
+        assertThat(entityFilterRepository.findAll().stream()
+                .filter(row -> row.getPlannerId().equals(planner.id()))
+                .filter(row -> row.getEntityType() == ContentEntityType.IDENTITY && row.getEntityId() == 10102)
+                .map(PlannerEntityFilter::getFirstPublishedAt))
+                .containsExactly(firstPublishedAt);
+    }
+
+    private List<Instant> filterRowTimes(UUID plannerId) {
+        return Stream.concat(
+                entityFilterRepository.findAll().stream()
+                        .filter(row -> row.getPlannerId().equals(plannerId))
+                        .map(PlannerEntityFilter::getFirstPublishedAt),
+                keywordFilterRepository.findAll().stream()
+                        .filter(row -> row.getPlannerId().equals(plannerId))
+                        .map(PlannerKeywordFilter::getFirstPublishedAt))
+                .toList();
     }
 
     @Test

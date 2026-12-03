@@ -2,6 +2,7 @@ package org.danteplanner.backend.integration;
 
 import tools.jackson.databind.ObjectMapper;
 import org.danteplanner.backend.planner.entity.MDCategory;
+import org.danteplanner.backend.planner.entity.PlannerKeywords;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.planner.entity.PlannerStats;
 import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
@@ -15,16 +16,21 @@ import org.danteplanner.backend.support.PlannerSeeds;
 import org.danteplanner.backend.support.TransactionSpans;
 import org.danteplanner.backend.support.TransactionSpans.Span;
 import org.danteplanner.backend.support.TestDataFactory;
+import org.danteplanner.backend.support.TestDataFactory.PlannerBuilder;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -91,16 +97,21 @@ class PlannerFilterRowsConcurrencyIT extends ExclusiveDatabaseSupport {
         owner = TestDataFactory.createTestUser(userRepository, "filter-rows-concurrency@example.com");
     }
 
-    @Test
-    void syncFilterRows_WhenTwoNeverSyncedPlannersShareAnIndexGap_BothCommitEveryRound() throws Exception {
-        long high = ThreadLocalRandom.current().nextLong();
-        long low = ThreadLocalRandom.current().nextLong(0, Long.MAX_VALUE / 2);
-        UUID first = publish(new UUID(high, low + 2));
-        UUID second = publish(new UUID(high, low + 3));
-        for (UUID neighbour : List.of(new UUID(high, low), new UUID(high, low + 10))) {
-            FilterRowsSync.syncFilterRows(transactionManager, catalogService, publish(neighbour));
+    @ParameterizedTest
+    @EnumSource(Adjacency.class)
+    void syncFilterRows_WhenTwoNeverSyncedPlannersShareAnIndexGap_BothCommitEveryRound(Adjacency adjacency)
+            throws Exception {
+        Instant t = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        UUID base = new UUID(ThreadLocalRandom.current().nextLong(),
+                ThreadLocalRandom.current().nextLong(0, Long.MAX_VALUE / 2));
+        UUID first = publish(adjacency.position(2, t, base));
+        UUID second = publish(adjacency.position(3, t, base));
+        for (long offset : List.of(0L, 10L)) {
+            FilterRowsSync.syncFilterRows(transactionManager, catalogService,
+                    publish(adjacency.position(offset, t, base)));
         }
         Set<String> expected = oracleEntities(first);
+        Set<String> expectedKeywords = oracleKeywords(first);
 
         List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
         int overlapped = 0;
@@ -123,17 +134,21 @@ class PlannerFilterRowsConcurrencyIT extends ExclusiveDatabaseSupport {
         }
 
         assertThat(failures).as("no rebuild lost a lock conflict to its neighbour").isEmpty();
-        System.out.println("filter rows race: " + overlapped + " of " + ROUNDS + " rounds overlapped");
+        System.out.println("filter rows race (" + adjacency + "): " + overlapped + " of " + ROUNDS
+                + " rounds overlapped");
         assertThat(overlapped).as("rounds whose rebuild transactions overlapped").isGreaterThanOrEqualTo(
                 MIN_OVERLAPPING_ROUNDS);
         assertThat(indexedEntities(first)).isEqualTo(expected);
         assertThat(indexedEntities(second)).isEqualTo(expected);
+        assertThat(expectedKeywords).containsExactlyInAnyOrder("Sinking", "Combustion");
+        assertThat(indexedKeywords(first)).isEqualTo(expectedKeywords);
+        assertThat(indexedKeywords(second)).isEqualTo(expectedKeywords);
     }
 
     @Test
     void syncFilterRows_WhenTheContentChangesBetweenTwoConcurrentRebuilds_CommitsEveryRoundWithOnlyTheFinalContentsRows()
             throws Exception {
-        UUID planner = publish(UUID.randomUUID());
+        UUID planner = publish(new Position(UUID.randomUUID(), Instant.now().truncatedTo(ChronoUnit.MICROS)));
         FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner);
         String original = contentOf(planner);
         Set<String> originalRows = oracleEntities(planner);
@@ -238,19 +253,18 @@ class PlannerFilterRowsConcurrencyIT extends ExclusiveDatabaseSupport {
         }
     }
 
-    private UUID publish(UUID id) {
-        return planner(id, true);
+    private UUID publish(Position position) {
+        return planner(TestDataFactory.planner(owner).id(position.id()).firstPublishedAt(position.firstPublishedAt())
+                .published(true));
     }
 
     private UUID draft(UUID id) {
-        return planner(id, false);
+        return planner(TestDataFactory.planner(owner).id(id).published(false));
     }
 
-    private UUID planner(UUID id, boolean published) {
-        StoredPlanner planner = TestDataFactory.planner(owner)
-                .id(id)
+    private UUID planner(PlannerBuilder builder) {
+        StoredPlanner planner = builder
                 .selectedKeywords(Set.of("Sinking", "Combustion"))
-                .published(published)
                 .save(plannerSeeds);
         statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
         return planner.id();
@@ -273,6 +287,15 @@ class PlannerFilterRowsConcurrencyIT extends ExclusiveDatabaseSupport {
                 + "WHERE planner_id = UUID_TO_BIN(?)", String.class, plannerId.toString()));
     }
 
+    private Set<String> indexedKeywords(UUID plannerId) {
+        return Set.copyOf(jdbc.queryForList("SELECT keyword FROM planner_keyword_filter "
+                + "WHERE planner_id = UUID_TO_BIN(?)", String.class, plannerId.toString()));
+    }
+
+    private Set<String> oracleKeywords(UUID plannerId) {
+        return Set.copyOf(PlannerKeywords.fromContent(contentOf(plannerId)).asSet());
+    }
+
     private Set<String> oracleEntities(UUID plannerId) throws Exception {
         Map<String, Object> row = jdbc.queryForMap("SELECT content, category FROM planner_content "
                 + "WHERE planner_id = UUID_TO_BIN(?)", plannerId.toString());
@@ -281,5 +304,26 @@ class PlannerFilterRowsConcurrencyIT extends ExclusiveDatabaseSupport {
                 .stream()
                 .map(ref -> ref.type().name() + ":" + ref.id())
                 .collect(Collectors.toSet());
+    }
+
+    private record Position(UUID id, Instant firstPublishedAt) {
+    }
+
+    private enum Adjacency {
+        PUBLICATION_TIME {
+            @Override
+            Position position(long offset, Instant t, UUID base) {
+                return new Position(UUID.randomUUID(), t.plus(offset, ChronoUnit.MICROS));
+            }
+        },
+        PLANNER_ID {
+            @Override
+            Position position(long offset, Instant t, UUID base) {
+                return new Position(
+                        new UUID(base.getMostSignificantBits(), base.getLeastSignificantBits() + offset), t);
+            }
+        };
+
+        abstract Position position(long offset, Instant t, UUID base);
     }
 }
