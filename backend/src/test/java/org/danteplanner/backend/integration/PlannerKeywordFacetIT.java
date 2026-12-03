@@ -373,8 +373,10 @@ class PlannerKeywordFacetIT extends ExclusiveDatabaseSupport {
     void backfill_WhenTheOwnerDeletedTheirAccount_CorrectsTheColumnAndLeavesNoFilterRows() {
         StoredPlanner planner = publishedWithoutColumn("Backfill Deleted Owner", List.of("Burst"));
         lifecycleService.deleteAccount(owner.getId());
-        jdbc().update("INSERT INTO planner_keyword_filter (keyword, planner_id) VALUES ('Burst', UUID_TO_BIN(?))",
-                planner.id().toString());
+        jdbc().update("INSERT INTO planner_keyword_filter (keyword, first_published_at, planner_id) VALUES ('Burst', "
+                        + "(SELECT first_published_at FROM planner_publication WHERE planner_id = UUID_TO_BIN(?)), "
+                        + "UUID_TO_BIN(?))",
+                planner.id().toString(), planner.id().toString());
 
         runBackfill();
 

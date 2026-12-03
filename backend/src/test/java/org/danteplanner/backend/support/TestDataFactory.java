@@ -238,6 +238,15 @@ public class TestDataFactory {
                 (Publication.Published) planner.publication());
     }
 
+    public static Instant firstPublishedAt(StoredPlanner planner) {
+        return switch (planner.publication()) {
+            case Publication.Published(Instant firstAt) -> firstAt;
+            case Publication.Unpublished(Instant firstAt) -> firstAt;
+            case Publication.Draft draft ->
+                    throw new IllegalStateException("planner " + planner.id() + " was never published");
+        };
+    }
+
     public static PlannerBuilder planner(User owner) {
         return new PlannerBuilder(owner);
     }

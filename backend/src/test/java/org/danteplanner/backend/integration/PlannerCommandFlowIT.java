@@ -155,9 +155,9 @@ class PlannerCommandFlowIT extends SharedMySqlContainerSupport {
         return plannerRepository.findAggregateForOwner(planner.id(), owner.getId()).orElseThrow();
     }
 
-    private void plantUnreachableEntityRow(UUID plannerId) {
-        entityFilterRepository.save(
-                new PlannerEntityFilter(ContentEntityType.THEME_PACK, UNREACHABLE_ENTITY_ID, plannerId));
+    private void plantUnreachableEntityRow(StoredPlanner planner) {
+        entityFilterRepository.save(new PlannerEntityFilter(ContentEntityType.THEME_PACK, UNREACHABLE_ENTITY_ID,
+                TestDataFactory.firstPublishedAt(planner), planner.id()));
     }
 
     private Set<String> entityIndex(UUID plannerId) {
@@ -195,7 +195,7 @@ class PlannerCommandFlowIT extends SharedMySqlContainerSupport {
     void edit_WhenCompositionUnchanged_LeavesFilterIndexUntouched() {
         StoredPlanner planner = publishedPlanner("Before Edit", Set.of("Sinking", "Combustion"));
         UUID plannerId = planner.id();
-        plantUnreachableEntityRow(plannerId);
+        plantUnreachableEntityRow(planner);
         Set<String> entityIndexBefore = entityIndex(plannerId);
 
         commandService.upsertPlanner(owner.getId(), deviceId, plannerId,
@@ -221,7 +221,7 @@ class PlannerCommandFlowIT extends SharedMySqlContainerSupport {
     void edit_WhenCompositionChanged_RebuildsBothFilterIndexes() throws Exception {
         StoredPlanner planner = publishedPlanner("Keyword Edit", Set.of("Sinking"));
         UUID plannerId = planner.id();
-        plantUnreachableEntityRow(plannerId);
+        plantUnreachableEntityRow(planner);
 
         // Re-read: publishing fires AFTER_COMMIT listeners that bump this row's version, so the
         // instance returned by publishedPlanner() is already stale by the time the edit is built.

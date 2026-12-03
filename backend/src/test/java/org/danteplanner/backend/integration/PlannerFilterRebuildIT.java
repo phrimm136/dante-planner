@@ -384,50 +384,6 @@ class PlannerFilterRebuildIT extends ExclusiveDatabaseSupport {
                 .noneMatch(row -> row.startsWith("THEME_PACK:"));
     }
 
-    private void callRolloutProcedure(StoredPlanner planner) {
-        new JdbcTemplate(dataSource).update("CALL rebuild_planner_filters(UUID_TO_BIN(?))", planner.id().toString());
-    }
-
-    @Test
-    void rebuildPlannerFilters_WhenThePreviousImageCallsTheOneArgumentProcedure_IndexesWhatTheScopedOneDoes()
-            throws Exception {
-        for (MDCategory category : MDCategory.values()) {
-            StoredPlanner planner = TestDataFactory.planner(owner)
-                    .category(category.getValue())
-                    .content(FIFTEEN_FLOORS)
-                    .published(true)
-                    .save(plannerSeeds);
-
-            FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
-            Set<String> scoped = indexedRows(planner);
-            callRolloutProcedure(planner);
-
-            assertThat(indexedRows(planner)).as(category.getValue())
-                    .isEqualTo(scoped)
-                    .isEqualTo(floorRows(0, gameDataRegistry.floorRules().floorCount(category)))
-                    .isEqualTo(oracleRows(planner));
-        }
-    }
-
-    @Test
-    void rebuildPlannerFilters_WhenTheOneArgumentProcedureMeetsARefractedRailwayPlanner_IndexesNoFloor() {
-        StoredPlanner planner = TestDataFactory.planner(owner)
-                .plannerType(PlannerType.REFRACTED_RAILWAY)
-                .category("RR_PLACEHOLDER")
-                .content(SIX_FLOOR_CONTENT)
-                .published(true)
-                .save(plannerSeeds);
-
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
-        Set<String> scoped = indexedRows(planner);
-        callRolloutProcedure(planner);
-
-        assertThat(indexedRows(planner))
-                .isEqualTo(scoped)
-                .contains("IDENTITY:10101", "EGO_GIFT:9001")
-                .noneMatch(row -> row.startsWith("THEME_PACK:"));
-    }
-
     @Test
     void rebuildFilters_WhenObjectFloorsFailTheBoundary_IndexesTheSalvagedFieldsTheExtractorIndexes() throws Exception {
         StoredPlanner planner = TestDataFactory.planner(owner)

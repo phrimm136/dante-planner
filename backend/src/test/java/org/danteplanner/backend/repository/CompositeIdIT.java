@@ -71,6 +71,7 @@ class CompositeIdIT extends SharedMySqlContainerSupport {
 
     private Long userId;
     private UUID plannerId;
+    private Instant firstPublishedAt;
 
     @BeforeEach
     void setUp() {
@@ -78,6 +79,7 @@ class CompositeIdIT extends SharedMySqlContainerSupport {
         StoredPlanner planner = TestDataFactory.planner(user).published(true).save(plannerSeeds);
         userId = user.getId();
         plannerId = planner.id();
+        firstPublishedAt = TestDataFactory.firstPublishedAt(planner);
     }
 
     @Test
@@ -97,14 +99,15 @@ class CompositeIdIT extends SharedMySqlContainerSupport {
     @Test
     void entityFilter_WhenAddressedByItsCompositeId_LoadsAndDeletes() {
         assertLoadsAndDeletes(entityFilterRepository,
-                new PlannerEntityFilter(ContentEntityType.EGO_GIFT, 9001, plannerId),
-                new PlannerEntityFilterId(ContentEntityType.EGO_GIFT, 9001, plannerId));
+                new PlannerEntityFilter(ContentEntityType.EGO_GIFT, 9001, firstPublishedAt, plannerId),
+                new PlannerEntityFilterId(ContentEntityType.EGO_GIFT, 9001, firstPublishedAt, plannerId));
     }
 
     @Test
     void keywordFilter_WhenAddressedByItsCompositeId_LoadsAndDeletes() {
-        assertLoadsAndDeletes(keywordFilterRepository, new PlannerKeywordFilter("Burst", plannerId),
-                new PlannerKeywordFilterId("Burst", plannerId));
+        assertLoadsAndDeletes(keywordFilterRepository,
+                new PlannerKeywordFilter("Burst", firstPublishedAt, plannerId),
+                new PlannerKeywordFilterId("Burst", firstPublishedAt, plannerId));
     }
 
     private <T, I> void assertLoadsAndDeletes(JpaRepository<T, I> repository, T row, I id) {

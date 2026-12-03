@@ -167,8 +167,10 @@ class PlannerReconcilerIT extends ExclusiveDatabaseSupport {
         StoredPlanner filterDrift = publishClean("Filter Drift");
         jdbc.update("DELETE FROM planner_entity_filter WHERE planner_id = UUID_TO_BIN(?) LIMIT 1",
                 filterDrift.id().toString());
-        jdbc.update("INSERT INTO planner_keyword_filter (keyword, planner_id) "
-                + "VALUES ('DawnTeam', UUID_TO_BIN(?))", filterDrift.id().toString());
+        jdbc.update("INSERT INTO planner_keyword_filter (keyword, first_published_at, planner_id) "
+                + "VALUES ('DawnTeam', (SELECT first_published_at FROM planner_publication "
+                + "WHERE planner_id = UUID_TO_BIN(?)), UUID_TO_BIN(?))",
+                filterDrift.id().toString(), filterDrift.id().toString());
 
         // Recommended drift: flagged recommended while far below the threshold
         StoredPlanner recommendedDrift = publishClean("Recommended Drift");

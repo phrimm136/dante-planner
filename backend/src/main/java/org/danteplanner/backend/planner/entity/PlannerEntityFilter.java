@@ -18,6 +18,7 @@ import org.hibernate.annotations.Immutable;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -41,6 +42,10 @@ public class PlannerEntityFilter implements Persistable<PlannerEntityFilterId> {
     private Integer entityId;
 
     @Id
+    @Column(name = "first_published_at", nullable = false)
+    private Instant firstPublishedAt;
+
+    @Id
     @Column(name = "planner_id", columnDefinition = "BINARY(16)", nullable = false)
     private UUID plannerId;
 
@@ -50,16 +55,18 @@ public class PlannerEntityFilter implements Persistable<PlannerEntityFilterId> {
     public PlannerEntityFilter() {
     }
 
-    public PlannerEntityFilter(ContentEntityType entityType, Integer entityId, UUID plannerId) {
+    public PlannerEntityFilter(ContentEntityType entityType, Integer entityId, Instant firstPublishedAt,
+            UUID plannerId) {
         this.entityType = entityType;
         this.entityId = entityId;
+        this.firstPublishedAt = firstPublishedAt;
         this.plannerId = plannerId;
         this.isNew = true;
     }
 
     @Override
     public PlannerEntityFilterId getId() {
-        return new PlannerEntityFilterId(entityType, entityId, plannerId);
+        return new PlannerEntityFilterId(entityType, entityId, firstPublishedAt, plannerId);
     }
 
     @Override
@@ -79,6 +86,10 @@ public class PlannerEntityFilter implements Persistable<PlannerEntityFilterId> {
 
     public Integer getEntityId() {
         return entityId;
+    }
+
+    public Instant getFirstPublishedAt() {
+        return firstPublishedAt;
     }
 
     public UUID getPlannerId() {
