@@ -1,6 +1,7 @@
 package org.danteplanner.backend.integration;
 
 import org.danteplanner.backend.planner.dto.CatalogQuery.Shelf;
+import org.danteplanner.backend.planner.dto.CatalogQuery.TextFilter;
 import org.danteplanner.backend.planner.dto.TitleSearch;
 import org.danteplanner.backend.planner.repository.CatalogFilters;
 import org.danteplanner.backend.planner.repository.CatalogFilters.EntityRef;
@@ -24,6 +25,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
@@ -37,6 +39,8 @@ class CatalogAccessPathIT extends ExclusiveDatabaseSupport {
     private static final int IDENTITY_POOL = 150;
     private static final int FIRST_IDENTITY = 10101;
     private static final LocalDateTime FIRST_PUBLICATION = LocalDateTime.of(2026, 1, 1, 0, 0);
+
+    private static final Set<String> POINT_LOOKUPS = Set.of("eq_ref", "ref", "const");
 
     private static final EntityRef IDENTITY = new EntityRef(ContentEntityType.IDENTITY, 10101);
     private static final EntityRef SECOND_IDENTITY = new EntityRef(ContentEntityType.IDENTITY, 10102);
@@ -145,17 +149,17 @@ class CatalogAccessPathIT extends ExclusiveDatabaseSupport {
                         "PRIMARY"));
     }
 
-    private static CatalogFilters filters(Shelf shelf, Option<String> category, List<String> keywords,
+    private static CatalogFilters filters(Shelf shelf, TextFilter category, List<String> keywords,
             List<EntityRef> entities) {
         return new CatalogFilters(shelf, category, new Option.None<>(), keywords, entities);
     }
 
-    private static Option<String> anyCategory() {
-        return new Option.None<>();
+    private static TextFilter anyCategory() {
+        return new TextFilter.Any();
     }
 
-    private static Option<String> inCategory(String category) {
-        return new Option.Some<>(category);
+    private static TextFilter inCategory(String category) {
+        return new TextFilter.Text(category);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -167,19 +171,21 @@ class CatalogAccessPathIT extends ExclusiveDatabaseSupport {
 
         assertThat(plan).as(shape).noneMatch(row -> String.valueOf(row.get("Extra")).contains("Using filesort")
                 || String.valueOf(row.get("Extra")).contains("Using temporary"));
+        assertThat(plan).as(shape).noneMatch(row -> "ALL".equals(row.get("type")));
         assertThat(plan.getFirst()).as(shape)
                 .containsEntry("table", "d")
-                .containsEntry("key", key)
-                .doesNotContainEntry("type", "ALL");
+                .containsEntry("key", key);
+        assertThat(plan.subList(1, plan.size())).as(shape)
+                .allMatch(row -> POINT_LOOKUPS.contains(String.valueOf(row.get("type"))));
     }
 
     @Test
     void idPage_WhenTheListIsATitleSearch_DrivesFromTheTitleIndex() {
         TitleSearch.Searchable search = (TitleSearch.Searchable) TitleSearch.parse("Access Path");
         for (CatalogFilters filters : List.of(
-                new CatalogFilters(Shelf.ALL_PUBLISHED, new Option.None<>(), new Option.Some<>(search), List.of(),
+                new CatalogFilters(Shelf.ALL_PUBLISHED, new TextFilter.Any(), new Option.Some<>(search), List.of(),
                         List.of()),
-                new CatalogFilters(Shelf.ALL_PUBLISHED, new Option.None<>(), new Option.Some<>(search),
+                new CatalogFilters(Shelf.ALL_PUBLISHED, new TextFilter.Any(), new Option.Some<>(search),
                         List.of("Sinking"), List.of(IDENTITY)))) {
             List<Map<String, Object>> plan = explain(filters);
             System.out.println("access path (title search, " + filters.entities().size() + " entity, "

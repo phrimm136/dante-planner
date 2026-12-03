@@ -1,6 +1,7 @@
 package org.danteplanner.backend.repository;
 
 import org.danteplanner.backend.planner.dto.CatalogQuery.Shelf;
+import org.danteplanner.backend.planner.dto.CatalogQuery.TextFilter;
 import org.danteplanner.backend.planner.dto.TitleSearch;
 import org.danteplanner.backend.planner.repository.CatalogFilters;
 import org.danteplanner.backend.planner.repository.CatalogFilters.EntityRef;
@@ -23,13 +24,13 @@ class CatalogPageSqlTest {
     private static final EntityRef GIFT = new EntityRef(ContentEntityType.EGO_GIFT, 9001);
     private static final TitleSearch.Searchable BLEED = new TitleSearch.Searchable("+\"bleed\"");
 
-    private static CatalogFilters filters(Shelf shelf, Option<String> category, Option<TitleSearch.Searchable> search,
+    private static CatalogFilters filters(Shelf shelf, TextFilter category, Option<TitleSearch.Searchable> search,
             List<String> keywords, List<EntityRef> entities) {
         return new CatalogFilters(shelf, category, search, keywords, entities);
     }
 
     private static CatalogFilters browse() {
-        return filters(Shelf.ALL_PUBLISHED, new Option.None<>(), new Option.None<>(), List.of(), List.of());
+        return filters(Shelf.ALL_PUBLISHED, new TextFilter.Any(), new Option.None<>(), List.of(), List.of());
     }
 
     @Test
@@ -39,19 +40,19 @@ class CatalogPageSqlTest {
 
     @Test
     void driver_WhenASearchMeetsFacets_DrivesFromTheCatalog() {
-        assertThat(Driver.of(filters(Shelf.ALL_PUBLISHED, new Option.None<>(), new Option.Some<>(BLEED),
+        assertThat(Driver.of(filters(Shelf.ALL_PUBLISHED, new TextFilter.Any(), new Option.Some<>(BLEED),
                 List.of("Sinking"), List.of(IDENTITY)))).isEqualTo(new Driver.ByCatalog());
     }
 
     @Test
     void driver_WhenEntitiesAndKeywords_DrivesFromTheFirstEntity() {
-        assertThat(Driver.of(filters(Shelf.ALL_PUBLISHED, new Option.None<>(), new Option.None<>(),
+        assertThat(Driver.of(filters(Shelf.ALL_PUBLISHED, new TextFilter.Any(), new Option.None<>(),
                 List.of("Sinking"), List.of(GIFT, IDENTITY)))).isEqualTo(new Driver.ByEntity(GIFT));
     }
 
     @Test
     void driver_WhenOnlyKeywords_DrivesFromTheFirstKeyword() {
-        assertThat(Driver.of(filters(Shelf.RECOMMENDED, new Option.Some<>("5F"), new Option.None<>(),
+        assertThat(Driver.of(filters(Shelf.RECOMMENDED, new TextFilter.Text("5F"), new Option.None<>(),
                 List.of("Combustion", "Sinking"), List.of()))).isEqualTo(new Driver.ByKeyword("Combustion"));
     }
 
@@ -67,7 +68,7 @@ class CatalogPageSqlTest {
 
     @Test
     void of_WhenRecommendedInACategoryWithASearch_TestsThemOnTheCatalogRow() {
-        CatalogPageSql sql = CatalogPageSql.of(filters(Shelf.RECOMMENDED, new Option.Some<>("5F"),
+        CatalogPageSql sql = CatalogPageSql.of(filters(Shelf.RECOMMENDED, new TextFilter.Text("5F"),
                 new Option.Some<>(BLEED), List.of(), List.of()), PageRequest.of(0, 20));
 
         assertThat(sql.count()).isEqualTo("SELECT COUNT(*) FROM planner_catalog d WHERE 1 = 1"
@@ -79,7 +80,7 @@ class CatalogPageSqlTest {
 
     @Test
     void of_WhenEntitiesKeywordAndCategory_DrivesFromTheFirstEntityAndProbesTheRest() {
-        CatalogPageSql sql = CatalogPageSql.of(filters(Shelf.ALL_PUBLISHED, new Option.Some<>("5F"),
+        CatalogPageSql sql = CatalogPageSql.of(filters(Shelf.ALL_PUBLISHED, new TextFilter.Text("5F"),
                 new Option.None<>(), List.of("Sinking"), List.of(IDENTITY, GIFT)), PageRequest.of(0, 20));
 
         assertThat(sql.idPage()).isEqualTo("SELECT BIN_TO_UUID(d.planner_id) FROM planner_entity_filter d"
@@ -100,7 +101,7 @@ class CatalogPageSqlTest {
 
     @Test
     void of_WhenOnlyKeywordsOnTheRecommendedShelf_DrivesFromTheFirstKeyword() {
-        CatalogPageSql sql = CatalogPageSql.of(filters(Shelf.RECOMMENDED, new Option.None<>(), new Option.None<>(),
+        CatalogPageSql sql = CatalogPageSql.of(filters(Shelf.RECOMMENDED, new TextFilter.Any(), new Option.None<>(),
                 List.of("Sinking", "Combustion"), List.of()), PageRequest.of(0, 20));
 
         assertThat(sql.count()).isEqualTo("SELECT COUNT(*) FROM planner_keyword_filter d WHERE d.keyword = :k0"
@@ -116,7 +117,7 @@ class CatalogPageSqlTest {
     @Test
     void of_WhenRequestValuesCarrySql_KeepsThemOutOfTheStatement() {
         String hostile = "x' OR 1=1 -- ";
-        CatalogPageSql sql = CatalogPageSql.of(filters(Shelf.ALL_PUBLISHED, new Option.Some<>(hostile),
+        CatalogPageSql sql = CatalogPageSql.of(filters(Shelf.ALL_PUBLISHED, new TextFilter.Text(hostile),
                 new Option.Some<>(new TitleSearch.Searchable(hostile)), List.of(hostile),
                 List.of(IDENTITY)), PageRequest.of(0, 20));
 
