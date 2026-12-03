@@ -1,7 +1,9 @@
 package org.danteplanner.backend.shared.outbox;
 
-import org.danteplanner.backend.shared.outbox.service.DomainEventAttemptRecorder;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.danteplanner.backend.shared.outbox.scheduler.DomainEventRelay;
 import org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher;
+import org.danteplanner.backend.shared.outbox.service.DomainEventLeases;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,9 +14,9 @@ import java.time.Instant;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The two transaction declarations the outbox cannot be refactored out of.
+ * The declarations the outbox cannot be refactored out of.
  *
- * <p>Neither is visible in behaviour a functional test could catch. An untransacted scan inherits
+ * <p>An untransacted scan inherits
  * {@code SimpleJpaRepository}'s {@code readOnly = true}, which is this tree's replica-routing
  * signal, and the recovery scan would then ask a lagging replica which rows still need recovering —
  * silently concluding there are none. An attempt counter written in the dispatch transaction is
@@ -40,16 +42,38 @@ class OutboxRoutingTest {
     }
 
     @Test
-    void recordAttempt_WhenDeclared_RunsRequiresNew() throws NoSuchMethodException {
-        Method recordAttempt = DomainEventAttemptRecorder.class.getMethod(
-                "recordAttempt", long.class);
+    void take_WhenDeclared_RunsRequiresNew() throws NoSuchMethodException {
+        Method take = DomainEventLeases.class.getMethod("take", long.class);
 
-        Transactional declared = recordAttempt.getAnnotation(Transactional.class);
+        Transactional declared = take.getAnnotation(Transactional.class);
 
         assertThat(declared).isNotNull();
         assertThat(declared.propagation())
                 .as("joined to the dispatch, the increment is undone by the failure it exists to "
                         + "record, and the relay never stops retrying the row")
                 .isEqualTo(Propagation.REQUIRES_NEW);
+    }
+
+    @Test
+    void release_WhenDeclared_RunsRequiresNew() throws NoSuchMethodException {
+        Method release = DomainEventLeases.class.getMethod(
+                "release", long.class, DomainEventLeases.LeaseOutcome.Taken.class);
+
+        Transactional declared = release.getAnnotation(Transactional.class);
+
+        assertThat(declared).isNotNull();
+        assertThat(declared.propagation())
+                .as("joined to the failed dispatch, the release is rolled back with it and the "
+                        + "event waits out its lease")
+                .isEqualTo(Propagation.REQUIRES_NEW);
+    }
+
+    @Test
+    void dispatchPendingEvents_WhenDeclared_CarriesNoSchedulerLock() throws NoSuchMethodException {
+        Method relay = DomainEventRelay.class.getMethod("dispatchPendingEvents");
+
+        assertThat(relay.getAnnotation(SchedulerLock.class))
+                .as("a lock store that cannot be reached stops the relay that exists to outlive it")
+                .isNull();
     }
 }

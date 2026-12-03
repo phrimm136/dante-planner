@@ -57,6 +57,9 @@ public class DomainEvent {
     @Column(name = "attempts", nullable = false)
     private int attempts;
 
+    @Column(name = "leased_until")
+    private @Nullable Instant leasedUntil;
+
     private DomainEvent(DomainEventType eventType, UUID aggregateId, String payload) {
         this.eventType = eventType;
         this.aggregateId = aggregateId;

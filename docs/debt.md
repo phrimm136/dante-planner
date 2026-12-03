@@ -312,15 +312,13 @@ asset pipeline.
   written and the runbook needs its retirement condition restated (arguably: satisfied).
   re-check: `rg -q 'when .planner.legacy_toggle. reads ~0' docs/runbooks/schema-decomposition-migration.md && .claude/skills/debt-ledger/bin/debt absent backend/src/main 'legacy_toggle'`
 - 2026-08-14 — Outbox operational couplings accepted as specced by RFC 0003, worth revisiting
-  together: the relay's ShedLock lease lives in Redis, so a Redis outage disables the component
-  that exists to survive push loss (a JDBC lock provider would decouple recovery from the
-  degraded dependency); application-wide `@EnableResilientMethods` (the retry switch) rides in `OutboxAsyncConfig`, so
+  together: application-wide `@EnableResilientMethods` (the retry switch) rides in `OutboxAsyncConfig`, so
   deleting the outbox would silently un-retry every SSE publish; `INSERT IGNORE` reports any
   suppressed error as "duplicate" (an FK violation from a hard-deleted recipient is
   indistinguishable from dedup — benign today because arm eligibility re-reads filter deleted
   users first); the eager executor's DiscardPolicy has no rejection counter, so pool
   saturation is observable only as relay-late notifications.
-  re-check: `rg -qF 'new RedisLockProvider' backend/src/main/java/org/danteplanner/backend/shared/config/ShedLockConfig.java && rg -q '^@EnableResilientMethods' backend/src/main/java/org/danteplanner/backend/shared/outbox/config/OutboxAsyncConfig.java && rg -qF 'ThreadPoolExecutor.DiscardPolicy()' backend/src/main/java/org/danteplanner/backend/shared/outbox/config/OutboxAsyncConfig.java && rg -qF 'INSERT IGNORE INTO notifications' backend/src/main/java/org/danteplanner/backend/notification/repository/NotificationRepository.java`
+  re-check: `rg -q '^@EnableResilientMethods' backend/src/main/java/org/danteplanner/backend/shared/outbox/config/OutboxAsyncConfig.java && rg -qF 'ThreadPoolExecutor.DiscardPolicy()' backend/src/main/java/org/danteplanner/backend/shared/outbox/config/OutboxAsyncConfig.java && rg -qF 'INSERT IGNORE INTO notifications' backend/src/main/java/org/danteplanner/backend/notification/repository/NotificationRepository.java`
 - 2026-08-14 — Outbox pushes leave on the dispatch thread after commit, so a client refetch
   triggered by NOTIFY_* carries no GTID from the write that caused it; on a lagging replica
   the refetch can miss the just-committed notification row until the next natural refetch.
@@ -1812,3 +1810,10 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   hidden planner whose moderator is unknown is a null inside the code, not a case. Worth a case of
   its own (a moderator, or none recorded) when the hide history is next read or written.
   re-check: `rg -q 'record Hidden\(@Nullable Long by' backend/src/main/java/org/danteplanner/backend/moderation/api/Listing.java`
+- The checks CLI names a log by lane, check and the second it started, in one directory for every
+  worktree, so two runs started in the same second from two worktrees write one file and each
+  prints the other's summary line as its own (seen with six worktrees running at once: a run
+  reported another worktree's `staticLockCheck` failure). A result is safe to read only from the
+  worktree's own `build/test-results`. Worth doing before the next unit that runs several
+  worktrees at once: put the worktree's name or the process id in the log name.
+  re-check: `rg -qF 'checks-<lane>-<check>-<YYYYMMDD-HHMMSS>.log' .claude/skills/checks/bin/checks`

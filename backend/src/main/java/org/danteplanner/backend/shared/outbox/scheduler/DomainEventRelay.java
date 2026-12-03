@@ -2,7 +2,6 @@ package org.danteplanner.backend.shared.outbox.scheduler;
 
 import io.sentry.Sentry;
 import lombok.extern.slf4j.Slf4j;
-import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.danteplanner.backend.shared.freshness.DispatchStamp;
 import org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher;
 import org.springframework.beans.factory.annotation.Value;
@@ -41,7 +40,6 @@ public class DomainEventRelay {
      */
     @Scheduled(initialDelayString = "${outbox.relay.fixed-delay-ms:60000}",
             fixedDelayString = "${outbox.relay.fixed-delay-ms:60000}")
-    @SchedulerLock(name = "dispatchDomainEvents", lockAtMostFor = "PT30M", lockAtLeastFor = "PT30S")
     public void dispatchPendingEvents() {
         Instant cutoff = clock.instant().minus(graceDuration);
         dispatcher.pendingEventIds(cutoff, batchSize).forEach(this::relayOne);

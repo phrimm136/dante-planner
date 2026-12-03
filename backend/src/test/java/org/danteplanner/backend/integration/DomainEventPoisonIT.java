@@ -26,6 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
@@ -169,11 +170,24 @@ class DomainEventPoisonIT extends ExclusiveDatabaseSupport {
         dispatcher.dispatchDomainEvent(eventId);
 
         assertThat(attemptsOf(eventId))
-                .as("the attempt is counted before the dispatched check, so a redundant pass still "
-                        + "climbs past the cap")
-                .isEqualTo(OutboxConstants.DISPATCH_ATTEMPT_CAP + 1);
+                .as("a dispatched row takes no lease, so a redundant pass counts no attempt")
+                .isEqualTo(OutboxConstants.DISPATCH_ATTEMPT_CAP);
         assertThat(alarmsFor(eventId))
                 .as("nothing failed, and the row was closed long before this pass touched it")
+                .isEmpty();
+    }
+
+    @Test
+    void dispatch_WhenTheRowIsSpent_TakesNoLeaseAndRaisesNoAlarm() {
+        long eventId = undispatchableEvent(OutboxConstants.DISPATCH_ATTEMPT_CAP);
+
+        assertThatCode(() -> dispatcher.dispatchDomainEvent(eventId)).doesNotThrowAnyException();
+
+        assertThat(attemptsOf(eventId))
+                .as("a spent row is refused its lease, so the arm never runs and nothing is counted")
+                .isEqualTo(OutboxConstants.DISPATCH_ATTEMPT_CAP);
+        assertThat(alarmsFor(eventId))
+                .as("the alarm fired when the cap was reached; a refused lease repeats nothing")
                 .isEmpty();
     }
 
