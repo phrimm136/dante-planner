@@ -23,6 +23,7 @@ import org.danteplanner.backend.planner.entity.VoteType;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.planner.exception.PlannerValidationException;
 import org.danteplanner.backend.shared.entity.ContentEntityType;
+import org.danteplanner.backend.planner.repository.CatalogPageSql;
 import org.danteplanner.backend.planner.repository.PlannerCatalogRepository;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.repository.PublishedPlannerRow;
@@ -43,7 +44,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.domain.Specification;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -54,6 +54,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.danteplanner.backend.support.Rejections.assertRejected;
 import org.danteplanner.backend.planner.service.PlannerAccessGuard;
@@ -119,14 +120,12 @@ class PublishedPlannerQueryServiceTest {
                 .build();
     }
 
-    /**
-     * Every listing composes one Specification over the catalog projection; the mocked executor
-     * answers whatever page the case seeds, so these assert the composition and the mapping, not
-     * the predicate\u2019s SQL (which belongs to the containerized tier).
-     */
     private void stubCatalogPage(Page<PlannerCatalog> page) {
-        when(catalogRepository.findAll(any(Specification.class), any(Pageable.class)))
-                .thenReturn(page);
+        List<UUID> ids = page.getContent().stream().map(PlannerCatalog::getPlannerId).toList();
+        when(catalogRepository.pageIds(any(CatalogPageSql.class))).thenReturn(ids);
+        if (!ids.isEmpty()) {
+            when(catalogRepository.findAllById(ids)).thenReturn(page.getContent());
+        }
     }
 
     private Page<PlannerCatalog> pageOf(Pageable pageable, PlannerCatalog... rows) {
@@ -389,6 +388,57 @@ class PublishedPlannerQueryServiceTest {
             assertThat(card.id()).isEqualTo(row.getPlannerId());
             assertThat(card.title()).isEqualTo("Test Planner");
             assertThat(card.hasUpvoted()).isFalse();
+        }
+
+        @Test
+        void searchPlanners_WhenAPlannerLeftBetweenTheIdPageAndTheRowLoad_SkipsIt() {
+            Pageable pageable = PageRequest.of(0, 10);
+            PlannerCatalog left = catalogRow("Unpublished Meanwhile", false);
+            PlannerCatalog kept = catalogRow("Still Published", false);
+            when(catalogRepository.pageIds(any(CatalogPageSql.class)))
+                    .thenReturn(List.of(left.getPlannerId(), kept.getPlannerId()));
+            when(catalogRepository.findAllById(List.of(left.getPlannerId(), kept.getPlannerId())))
+                    .thenReturn(List.of(kept));
+
+            Page<PublicPlannerResponse> result = publishedQueryService.searchPlanners(
+                    new CatalogQuery(Shelf.ALL_PUBLISHED, TextFilter.exactly(null), TextFilter.nonBlank(null),
+                            List.of(), Map.of()), pageable, new Viewer.Guest()).value();
+
+            assertThat(result.getContent()).extracting(PublicPlannerResponse::id)
+                    .containsExactly(kept.getPlannerId());
+        }
+
+        @Test
+        void searchPlanners_WhenAFullIdPageLosesARow_ReportsTheCountedTotal() {
+            Pageable pageable = PageRequest.of(0, 2);
+            PlannerCatalog left = catalogRow("Unpublished Meanwhile", false);
+            PlannerCatalog kept = catalogRow("Still Published", false);
+            when(catalogRepository.pageIds(any(CatalogPageSql.class)))
+                    .thenReturn(List.of(left.getPlannerId(), kept.getPlannerId()));
+            when(catalogRepository.findAllById(List.of(left.getPlannerId(), kept.getPlannerId())))
+                    .thenReturn(List.of(kept));
+            when(catalogRepository.totalOf(any(CatalogPageSql.class))).thenReturn(7L);
+
+            Page<PublicPlannerResponse> result = publishedQueryService.searchPlanners(
+                    new CatalogQuery(Shelf.ALL_PUBLISHED, TextFilter.exactly(null), TextFilter.nonBlank(null),
+                            List.of(), Map.of()), pageable, new Viewer.Guest()).value();
+
+            assertThat(result.getContent()).extracting(PublicPlannerResponse::id)
+                    .containsExactly(kept.getPlannerId());
+            assertThat(result.getTotalElements()).isEqualTo(7);
+        }
+
+        @Test
+        void searchPlanners_WhenTheSearchTermIsUnsearchable_AnswersAnEmptyPageWithoutARepositoryCall() {
+            Pageable pageable = PageRequest.of(0, 10);
+
+            Page<PublicPlannerResponse> result = publishedQueryService.searchPlanners(
+                    new CatalogQuery(Shelf.ALL_PUBLISHED, TextFilter.exactly(null), TextFilter.nonBlank("a"),
+                            List.of(), Map.of()), pageable, new Viewer.Member(testUser.getId())).value();
+
+            assertThat(result.getContent()).isEmpty();
+            assertThat(result.getTotalElements()).isZero();
+            verifyNoInteractions(catalogRepository, plannerRepository, plannerStatsRepository, plannerVoteRepository);
         }
 
         @Test

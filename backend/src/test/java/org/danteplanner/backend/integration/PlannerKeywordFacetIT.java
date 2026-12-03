@@ -28,12 +28,15 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import javax.sql.DataSource;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -496,5 +499,65 @@ class PlannerKeywordFacetIT extends ExclusiveDatabaseSupport {
         mockMvc.perform(get("/api/planner/md/published").param("q", "accelbullet"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.page.totalElements").value(0));
+    }
+
+    @Test
+    void titleSearch_WhenCombinedWithAnEntityFilter_ListsOnlyTitlesHoldingTheEntity() throws Exception {
+        publishWithFilters("Bleed Team", Set.of());
+        publishWithFilters("Rupture Team", Set.of());
+        StoredPlanner without = TestDataFactory.planner(owner)
+                .title("Bleed Deck")
+                .content(TestDataFactory.VALID_CONTENT.replace("{\"id\":\"10101\"", "{\"id\":\"10102\""))
+                .published(true)
+                .save(plannerSeeds);
+        statsRepository.save(PlannerStats.builder().plannerId(without.id()).build());
+        TestDataFactory.addToCatalog(catalogService, without);
+        FilterRowsSync.syncFilterRows(transactionManager, catalogService, without.id());
+
+        mockMvc.perform(get("/api/planner/md/published").param("q", "bleed").param("identity", "10101"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].title").value("Bleed Team"));
+    }
+
+    @Test
+    void facetFilters_WhenAnEntityAKeywordAndACategoryCombine_ListOnlyPlannersMatchingAllNewestFirst()
+            throws Exception {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        publishedAt("A", "5F", Set.of("Sinking"), now.minus(2, ChronoUnit.HOURS));
+        publishedAt("B", "15F", Set.of("Sinking"), now.minus(1, ChronoUnit.HOURS));
+        publishedAt("C", "5F", Set.of(), now);
+
+        mockMvc.perform(get("/api/planner/md/published").param("identity", "10101").param("keyword", "Sinking")
+                        .param("category", "5F"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].title", contains("A")))
+                .andExpect(jsonPath("$.page.totalElements").value(1));
+        mockMvc.perform(get("/api/planner/md/published").param("identity", "10101"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].title", contains("C", "B", "A")));
+    }
+
+    @Test
+    void entityFacetFilter_WhenThePlannerLeftTheCatalog_DoesNotListIt() throws Exception {
+        StoredPlanner planner = publishWithFilters("Left The Catalog", Set.of());
+        jdbc().update("DELETE FROM planner_catalog WHERE planner_id = UUID_TO_BIN(?)", planner.id().toString());
+
+        mockMvc.perform(get("/api/planner/md/published").param("identity", "10101"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page.totalElements").value(0));
+    }
+
+    private void publishedAt(String title, String category, Set<String> keywords, Instant firstPublishedAt) {
+        StoredPlanner planner = TestDataFactory.planner(owner)
+                .title(title)
+                .category(category)
+                .selectedKeywords(keywords)
+                .firstPublishedAt(firstPublishedAt)
+                .published(true)
+                .save(plannerSeeds);
+        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(catalogService, planner);
+        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
     }
 }

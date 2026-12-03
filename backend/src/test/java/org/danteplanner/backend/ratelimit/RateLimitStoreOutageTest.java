@@ -8,9 +8,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -18,6 +15,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import org.danteplanner.backend.auth.controller.AuthController;
 import org.danteplanner.backend.planner.controller.PublishedPlannerController;
+import org.danteplanner.backend.planner.repository.CatalogPageSql;
 import org.danteplanner.backend.planner.repository.PlannerCatalogRepository;
 import org.danteplanner.backend.planner.service.PublishedPlannerQueryService;
 import org.danteplanner.backend.shared.config.DeviceIdResolver;
@@ -402,10 +400,8 @@ class RateLimitStoreOutageTest {
         }
     }
 
-    @SuppressWarnings("unchecked")
     private void catalogHasNoPlanners() {
-        when(catalogRepository.findAll(any(Specification.class), any(Pageable.class)))
-                .thenAnswer(invocation -> new PageImpl<>(List.of(), invocation.<Pageable>getArgument(1), 0));
+        when(catalogRepository.pageIds(any(CatalogPageSql.class))).thenReturn(List.of());
     }
 
     private List<String> chargedKeys() {

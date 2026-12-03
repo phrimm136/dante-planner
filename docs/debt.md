@@ -199,12 +199,6 @@ asset pipeline.
   `sessionStorage` access without a `typeof window` guard, and `useTranslation()` without an
   explicit namespace (escape comment `// i18n-ok`; `i18n.ts` and `LanguageSync.tsx` excluded).
   re-check: `.claude/skills/debt-ledger/bin/debt absent backend/config/checkstyle -e 'EmptyCatchBlock' -e 'Boolean\.TRUE' || .claude/skills/debt-ledger/bin/debt absent frontend/.oxlintrc.json -e 'useQuery' -e 'sessionStorage' -e 'PropTypes'`
-- No CI lane asserts access paths against seeded, ANALYZE'd data: statement counts are pinned
-  (`PlannerQueryCountIT`) and one EXPLAIN check pins the recency browse (`PlannerTitleSearchIT`),
-  but the pagination-depth and FULLTEXT checks exist only as measurement-form prose in the
-  portfolio catalog. A regression in pagination depth cost or FULLTEXT access path ships
-  silently today.
-  re-check: `test -f backend/src/test/java/org/danteplanner/backend/integration/PlannerQueryCountIT.java && .claude/skills/debt-ledger/bin/debt absent backend/src/test -i 'ANALYZE TABLE'`
 - `local-multiregion-up.sh` step 5 verifies replication with a fixed `sleep 4`, which is
   too short under load (transient "did not start" failures on a busy box) — replace with
   a bounded poll of `Replica_SQL_Running`. Step 2's flyway grep was fixed 2026-08-13 to
@@ -1009,13 +1003,18 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   runs when the rollout wait fails. Worth doing before the next deploy that ships a schema-coupled change, or once a
   failed rollout is observed in production.
   re-check: `.claude/skills/debt-ledger/bin/debt absent deploy/chart/templates/spring-daemonset.yaml 'updateStrategy' && rg -q 'rollout status ds/backend -n danteplanner --timeout=600s' .github/workflows/deploy-fleet.yml && .claude/skills/debt-ledger/bin/debt absent deploy 'kind: Rollout'`
-- 2026-09-22 — `GET /api/planner/md/published` returns `Page<...>`, so every list request
-  issues a `COUNT(*)` over the filtered `planner_catalog` set
-  (`PublishedPlannerQueryService.java:129`), and `recencySorted` orders by
-  `firstPublishedAt DESC` with no unique tiebreaker, so rows sharing a timestamp can shift
-  between pages. Worth doing when list p99 becomes a reported problem or a duplicate-across-
-  pages report arrives: return a slice (limit+1) and append `plannerId` to the sort.
-  re-check: `rg -qF 'Page<PlannerCatalog> rows = catalogRepository.findAll(spec, recencySorted(pageable));' backend/src/main/java/org/danteplanner/backend/planner/service/PublishedPlannerQueryService.java && rg -qF 'Sort.by(Sort.Direction.DESC, "firstPublishedAt"));' backend/src/main/java/org/danteplanner/backend/planner/service/PublishedPlannerQueryService.java`
+- 2026-09-22 — The catalog-driven list (`GET /api/planner/md/published` with no entity or keyword
+  filter) orders by `first_published_at DESC` with no unique tiebreaker, so rows sharing a
+  timestamp can shift between pages; the facet-driven lists break the tie by planner id (ADR 589
+  @list @driver). Worth doing when a duplicate-across-pages report arrives: put `planner_id` next
+  to the time in `idx_catalog_recent` and in the order.
+  re-check: `rg -qF '" ORDER BY d.first_published_at DESC";' backend/src/main/java/org/danteplanner/backend/planner/repository/CatalogPageSql.java`
+- No test sees the catalog list statement as Hibernate sends it: `CatalogAccessPathIT` explains the
+  text `CatalogPageSql` builds through a JDBC template, and `ThreadStatementCounter` only counts.
+  A driver or Hibernate upgrade that strips the `/*+ NO_SEMIJOIN() */` hint would leave every gate
+  green while the facet-driven lists sort again. Worth doing with the next change to the statement
+  capture: record the statement text and assert the hint on a facet-driven list.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/test/java/org/danteplanner/backend/integration 'NO_SEMIJOIN'`
 - 2026-09-22 — `PlannerDriftAuditRepository.driftedUpvoteCounters` joins `planner_votes`
   without a `deleted_at IS NULL` predicate while `driftedCommentCounters` filters
   `planner_comment_content.deleted_at IS NULL`; V018 made votes immutable so the asymmetry may be
@@ -1421,7 +1420,7 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   doing when a user reports a planner missing from search, or before search matters for
   correctness: pick a search that does not depend on in-place title updates under MATCH, then add
   the catalog "contains" rule.
-  re-check: `rg -qF 'MATCH (?1) AGAINST (?2 IN BOOLEAN MODE)' backend/src/main/java/org/danteplanner/backend/shared/config/MySqlFunctionContributor.java`
+  re-check: `rg -qF 'MATCH (d.title) AGAINST (:title IN BOOLEAN MODE)' backend/src/main/java/org/danteplanner/backend/planner/repository/CatalogPageSql.java`
 - The consistency run has one user: its four author devices share an account, and the planner's
   owner is every commenter. A write that declares the owner's `User` scope where it owes the
   `Planner` scope goes unseen, because every planner and thread read also names the owner's `User`
@@ -1477,13 +1476,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   `PlannerStatsRepositoryIT` do not follow it. Worth doing when import churn shows up in review:
   add the checkstyle module with the stated order (and reorder once), or drop the claim.
   re-check: `.claude/skills/debt-ledger/bin/debt absent backend/config/checkstyle 'ImportOrder'`
-- The catalog keyword- and dense-entity-filter pages let MySQL drive from the filter table and
-  sort, which grows with every match (measured 59 ms at 100x synthetic data; 0.38 ms when forced
-  to walk `idx_catalog_recent` with NO_SEMIJOIN). The title-search count ORs a FULLTEXT MATCH
-  with a keyword EXISTS, so it scans the whole catalog (237 ms at 100x). Both are under 5 ms at
-  prod size today. Worth doing when catalog list p95 rises or the published count passes ~10k:
-  hint or rewrite the filter page, and split the search predicate into a UNION.
-  re-check: `rg -q 'match_against' backend/src/main/java/org/danteplanner/backend/planner/specification/CatalogSpecifications.java`
 - The last-administrator guard runs role changes (`AdminService.changeRole`) and account
   withdrawal (`UserAccountLifecycleService.deleteAccount`) at SERIALIZABLE (ADR 001, 173), so
   withdrawal also holds S locks across its planner clear (ADR 185's flush-first order). A guard row
