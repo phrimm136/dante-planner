@@ -1807,10 +1807,11 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   and give the frontend its message.
   re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/planner/exception/PlannerValidationException.java -U 'USER_FACING_ERROR_CODES[^;]*INVALID_FILTER_ID'`
 - Two first saves of one planner id by the same user answer the loser in three ways, by where the
-  winner's commit lands: `SYNC_CONFLICT` (before the loser's first read, the conflict dialog),
-  `CONCURRENT_WRITE` (between its two reads, a "changed elsewhere" toast) or `UUID_COLLISION`
-  (after both, at the primary key: "Plan ID already exists", with the contact-support hint, which
-  is wrong when the other save was the user's own). `PlannerUpsertConflictIT` accepts all three.
+  winner's commit lands among the loser's reads: `SYNC_CONFLICT` (before its aggregate read, the
+  conflict dialog), `CONCURRENT_WRITE` (between the aggregate read and the create path's
+  ownership read, a "changed elsewhere" toast) or `UUID_COLLISION` (after that read, at the
+  primary key: "Plan ID already exists", with the contact-support hint, which is wrong when the
+  other save was the user's own). `PlannerUpsertConflictIT` accepts all three.
   Worth doing when a user reports the id-exists error on a planner they just created, or when the
   save flow's error handling is next changed: give the lost create one answer (retry it once in a
   fresh transaction so it takes the update path, as the OAuth race does in ADR 023, or answer the
