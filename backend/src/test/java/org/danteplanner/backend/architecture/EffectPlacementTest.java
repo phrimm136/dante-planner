@@ -6,7 +6,10 @@ import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.domain.JavaModifier;
+import com.tngtech.archunit.core.importer.ClassFileImporter;
 
+import org.danteplanner.fixture.publishercaller.DirectPublisherCallFixture;
+import org.danteplanner.fixture.publishercaller.PublisherMethodReferenceFixture;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayDeque;
@@ -19,6 +22,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -35,8 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>An observer effect reaches that after-commit position through the outbox: the causing
  * transaction commits a {@code domain_events} row, {@code DomainEventDispatcher} derives the effect
  * in a transaction of its own, and the arm enqueues its pushes on an {@code EffectPushQueue} that
- * an after-commit synchronization releases. The two remaining after-commit listeners that publish
- * directly are suspension and settings invalidation, which carry no durable row.</p>
+ * an after-commit synchronization releases. No after-commit listener publishes directly.</p>
  *
  * <p>The rules below are the negative form of that split, and each is stated at the width it can
  * actually check:</p>
@@ -269,6 +272,37 @@ class EffectPlacementTest {
                         + "announce a row the dispatch may still roll back; enqueue on the "
                         + "EffectPushQueue the dispatcher hands it, which is released after commit")
                 .isEmpty();
+    }
+
+    private static final String EFFECT_PUSH_QUEUE =
+            "org.danteplanner.backend.shared.outbox.service.EffectPushQueue";
+
+    @Test
+    void publisher_WhenCalledOutsideTheEffectPushQueue_IsRejected() {
+        assertThat(publisherCallers(MAIN_CLASSES))
+                .as("a publish from anywhere but the queue leaves the request or listener thread with no "
+                        + "durable row behind it; record a domain event and let its arm enqueue the push")
+                .containsExactly(EFFECT_PUSH_QUEUE);
+    }
+
+    @Test
+    void publisherCallers_WhenAClassCallsOrReferencesThePublisher_NamesIt() {
+        JavaClasses classes = new ClassFileImporter()
+                .importClasses(DirectPublisherCallFixture.class, PublisherMethodReferenceFixture.class);
+
+        assertThat(publisherCallers(classes)).containsExactlyInAnyOrder(
+                DirectPublisherCallFixture.class.getName(), PublisherMethodReferenceFixture.class.getName());
+    }
+
+    private static Set<String> publisherCallers(JavaClasses classes) {
+        return classes.stream()
+                .filter(javaClass -> !SSE_PUBLISHER.equals(javaClass.getFullName()))
+                .filter(javaClass -> Stream.concat(
+                                javaClass.getMethodCallsFromSelf().stream(),
+                                javaClass.getMethodReferencesFromSelf().stream())
+                        .anyMatch(access -> SSE_PUBLISHER.equals(access.getTargetOwner().getFullName())))
+                .map(EffectPlacementTest::topLevel)
+                .collect(Collectors.toCollection(TreeSet::new));
     }
 
     /**

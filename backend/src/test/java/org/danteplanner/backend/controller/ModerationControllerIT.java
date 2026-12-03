@@ -31,6 +31,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -315,6 +316,20 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Ban evasion and repeated violations\"}"))
                     .andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        void banUser_WhenTheReasonIsBlank_IsRefused() throws Exception {
+            mockMvc.perform(post("/api/moderation/user/{suffix}/ban", regularUser.getUsernameSuffix()).with(withCsrf())
+                            .cookie(adminCookie())
+                            .contentType(APPLICATION_JSON)
+                            .content("{\"reason\":\"   \"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+            assertThat(new JdbcTemplate(dataSource).queryForObject(
+                    "SELECT COUNT(*) FROM moderation_actions WHERE target_uuid = ?",
+                    Integer.class, regularUser.getPublicId().toString())).isZero();
         }
     }
 

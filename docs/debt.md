@@ -311,13 +311,6 @@ asset pipeline.
   last emitter, so the metric now reads *no data*, never zero — both gates are unactionable as
   written and the runbook needs its retirement condition restated (arguably: satisfied).
   re-check: `rg -q 'when .planner.legacy_toggle. reads ~0' docs/runbooks/schema-decomposition-migration.md && .claude/skills/debt-ledger/bin/debt absent backend/src/main 'legacy_toggle'`
-- 2026-08-14 — Two observer effects remain outside the RFC 0003 outbox: the account-suspension
-  push (`moderation/listener/AccountSuspensionEventListener`, after-commit) and the settings
-  invalidation published inline from `UserController`. Both lose their push if the process dies
-  in the commit-to-listener window — the failure the outbox closes for the four planner/comment
-  effects. Bringing them in means new `DomainEventType` values and arms: a future ADR, not a
-  retrofit.
-  re-check: `rg -qF 'phase = TransactionPhase.AFTER_COMMIT' backend/src/main/java/org/danteplanner/backend/moderation/listener/AccountSuspensionEventListener.java && rg -qF 'ssePublisher.publishSettingsInvalidation' backend/src/main/java/org/danteplanner/backend/user/controller/UserController.java && .claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/shared/outbox/entity/DomainEventType.java -i 'suspen|settings'`
 - 2026-08-14 — Outbox operational couplings accepted as specced by RFC 0003, worth revisiting
   together: the relay's ShedLock lease lives in Redis, so a Redis outage disables the component
   that exists to survive push loss (a JDBC lock provider would decouple recovery from the
@@ -1450,12 +1443,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   another reason: let it comment on the first account's planners, judge the inbox, and plant a
   write that declares the wrong scope.
   re-check: `rg -q 'AUTHOR_DEVICES' backend/src/test/java/org/danteplanner/backend/integration/consistency/ConsistencyBudget.java`
-- Two pushes leave the request thread before that request raises its freshness markers: the
-  settings invalidation in `UserController` and the suspension push in
-  `AccountSuspensionEventListener`. A receiver that refetches at once can read the state before
-  the write from a lagging replica. Worth doing with the push payloads: a push that carries the
-  saved state needs no refetch, or send both after the stamp.
-  re-check: `rg -q 'publishSettingsInvalidation' backend/src/main/java/org/danteplanner/backend/user/controller/UserController.java`
 - Editing a comment on a deleted planner answers 200: `CommentCommandService.updateComment` loads
   the comment and never the planner (seen in the consistency run, where an edit followed the
   planner's delete). Nobody can read the result, since the thread answers 404. Worth doing when

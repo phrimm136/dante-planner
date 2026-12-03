@@ -11,7 +11,9 @@ public enum DomainEventType {
     PLANNER_PUBLISHED,
     PLANNER_RECOMMENDED,
     COMMENT_RECEIVED,
-    REPLY_RECEIVED;
+    REPLY_RECEIVED,
+    ACCOUNT_SUSPENDED,
+    SETTINGS_CHANGED;
 
     public static List<String> dispatchedNames() {
         return Arrays.stream(values()).map(Enum::name).toList();

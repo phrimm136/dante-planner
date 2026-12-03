@@ -20,6 +20,7 @@ import org.springframework.data.annotation.CreatedDate;
 import org.danteplanner.backend.shared.entity.AuditedTimestampListener;
 import org.danteplanner.backend.moderation.api.ModerationActionType;
 import org.danteplanner.backend.moderation.api.ModerationTargetType;
+import org.danteplanner.backend.moderation.util.ModerationConstants;
 
 import java.time.Instant;
 
@@ -50,8 +51,9 @@ public class ModerationAction {
     @Column(name = "target_uuid", length = 36)
     private @Nullable String targetUuid;
 
-    @Column(length = 500)
-    private @Nullable String reason;
+    @Builder.Default
+    @Column(nullable = false, length = 500)
+    private String reason = ModerationConstants.NO_REASON;
 
     @Column(name = "duration_minutes")
     private @Nullable Integer durationMinutes;

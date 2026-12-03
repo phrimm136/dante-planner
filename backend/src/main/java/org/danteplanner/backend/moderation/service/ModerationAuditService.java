@@ -67,15 +67,15 @@ public class ModerationAuditService implements ModerationAudit, RestrictionReaso
         insert(action(actorId, targetUuid, actionType, targetType).reason(reason));
     }
 
-    public void record(Long actorId, String targetUuid, Suspension suspension) {
+    public long record(Long actorId, String targetUuid, Suspension suspension) {
         ModerationAction.ModerationActionBuilder action =
                 action(actorId, targetUuid, suspension.action(), ModerationTargetType.USER).reason(suspension.reason());
-        insert(switch (suspension) {
+        return insert(switch (suspension) {
             case Suspension.Timeout timeout -> action.durationMinutes(timeout.durationMinutes());
             case Suspension.ClearTimeout clear -> action;
             case Suspension.Ban ban -> action;
             case Suspension.Unban unban -> action;
-        });
+        }).getId();
     }
 
     private static ModerationAction.ModerationActionBuilder action(Long actorId, String targetUuid,
@@ -87,9 +87,10 @@ public class ModerationAuditService implements ModerationAudit, RestrictionReaso
                 .targetType(targetType);
     }
 
-    private void insert(ModerationAction.ModerationActionBuilder action) {
-        moderationActionRepository.insert(action.build());
+    private ModerationAction insert(ModerationAction.ModerationActionBuilder action) {
+        ModerationAction inserted = moderationActionRepository.insert(action.build());
         FreshnessDeclarations.declare(new FreshnessScope.Global());
+        return inserted;
     }
 
     @Override
@@ -107,6 +108,6 @@ public class ModerationAuditService implements ModerationAudit, RestrictionReaso
     private Option<String> latestReason(UUID targetPublicId, ModerationActionType type) {
         return Option.from(moderationActionRepository
                         .findFirstByTargetUuidAndActionTypeOrderByCreatedAtDesc(targetPublicId.toString(), type))
-                .flatMap(action -> Option.fromNullable(action.getReason()));
+                .map(ModerationAction::getReason);
     }
 }

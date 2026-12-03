@@ -9,9 +9,10 @@ import org.danteplanner.backend.moderation.repository.ModerationActionRepository
 import org.danteplanner.backend.moderation.service.ModerationAuditService;
 import org.danteplanner.backend.moderation.service.ModerationPolicy;
 import org.danteplanner.backend.moderation.service.UserModerationService;
-import org.danteplanner.backend.moderation.event.AccountSuspendedEvent;
-import org.springframework.context.ApplicationEventPublisher;
-import org.danteplanner.backend.shared.sse.SuspensionType;
+import org.danteplanner.backend.shared.outbox.entity.DomainEvent;
+import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
+import org.danteplanner.backend.shared.outbox.repository.DomainEventRepository;
+import org.danteplanner.backend.shared.outbox.service.DomainEventRecorder;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.api.UserRole;
 import org.danteplanner.backend.user.repository.UserRepository;
@@ -24,6 +25,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.util.Optional;
@@ -48,7 +51,9 @@ class UserModerationServiceTest {
     private ModerationActionRepository moderationActionRepository;
 
     @Mock
-    private ApplicationEventPublisher eventPublisher;
+    private DomainEventRepository domainEventRepository;
+
+    private static final Long ACTION_ID = 41L;
 
     private UserModerationService moderationService;
 
@@ -59,7 +64,8 @@ class UserModerationServiceTest {
     @BeforeEach
     void setUp() {
         moderationService = new UserModerationService(new UserService(userRepository, null, null, null, null, null, Clock.systemUTC()),
-                new ModerationAuditService(moderationActionRepository), eventPublisher,
+                new ModerationAuditService(moderationActionRepository),
+                new DomainEventRecorder(domainEventRepository, new ObjectMapper(), event -> { }),
                 new ModerationPolicy(), Clock.systemUTC());
 
         adminUser = TestDataFactory.unsavedUser(UserRole.ADMIN);
@@ -71,6 +77,7 @@ class UserModerationServiceTest {
 
     @Test
     void record_WhenTimeoutIsAudited_CarriesItsMinutes() {
+        givenTheActionInsertAssignsAnId();
         new ModerationAuditService(moderationActionRepository).record(1L, "target",
                 new ModerationAuditService.Suspension.Timeout(60, "spam"));
 
@@ -79,10 +86,41 @@ class UserModerationServiceTest {
 
     @Test
     void record_WhenBanIsAudited_CarriesNoMinutes() {
+        givenTheActionInsertAssignsAnId();
         new ModerationAuditService(moderationActionRepository).record(1L, "target",
                 new ModerationAuditService.Suspension.Ban("abuse"));
 
         assertThat(persistedAction().getDurationMinutes()).isNull();
+    }
+
+    @Test
+    void record_WhenTheActionKindCarriesNoReason_StoresTheEmptyString() {
+        new ModerationAuditService(moderationActionRepository).record(1L, "planner-uuid",
+                ModerationActionType.UNPUBLISH_PLANNER, ModerationTargetType.PLANNER);
+
+        assertThat(persistedAction().getReason()).isEqualTo("");
+    }
+
+    private void givenTheActionInsertAssignsAnId() {
+        when(moderationActionRepository.insert(any(ModerationAction.class))).thenAnswer(invocation -> {
+            ModerationAction action = invocation.getArgument(0);
+            ReflectionTestUtils.setField(action, "id", ACTION_ID);
+            return action;
+        });
+    }
+
+    private void givenTheEventInsertAssignsAnId() {
+        when(domainEventRepository.insert(any(DomainEvent.class))).thenAnswer(invocation -> {
+            DomainEvent event = invocation.getArgument(0);
+            ReflectionTestUtils.setField(event, "id", 1L);
+            return event;
+        });
+    }
+
+    private DomainEvent recordedEvent() {
+        ArgumentCaptor<DomainEvent> captor = ArgumentCaptor.forClass(DomainEvent.class);
+        verify(domainEventRepository).insert(captor.capture());
+        return captor.getValue();
     }
 
     private ModerationAction persistedAction() {
@@ -102,6 +140,8 @@ class UserModerationServiceTest {
             when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
                     .thenReturn(Optional.of(normalUser));
             when(userRepository.timeOut(eq(normalUser.getId()), eq(normalUser.getRole()), any(), any())).thenReturn(1);
+            givenTheActionInsertAssignsAnId();
+            givenTheEventInsertAssignsAnId();
 
             // Act
             RestrictedAccount result = moderationService.timeoutUser(moderatorUser.getId(), normalUser.getId(), 60, "Test timeout");
@@ -121,6 +161,8 @@ class UserModerationServiceTest {
             when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
                     .thenReturn(Optional.of(normalUser));
             when(userRepository.timeOut(eq(normalUser.getId()), eq(normalUser.getRole()), any(), any())).thenReturn(1);
+            givenTheActionInsertAssignsAnId();
+            givenTheEventInsertAssignsAnId();
 
             // Act
             RestrictedAccount result = moderationService.timeoutUser(adminUser.getId(), normalUser.getId(), 60, "Test timeout");
@@ -137,6 +179,8 @@ class UserModerationServiceTest {
             when(userRepository.findByIdAndDeletedAtIsNull(moderatorUser.getId()))
                     .thenReturn(Optional.of(moderatorUser));
             when(userRepository.timeOut(eq(moderatorUser.getId()), eq(moderatorUser.getRole()), any(), any())).thenReturn(1);
+            givenTheActionInsertAssignsAnId();
+            givenTheEventInsertAssignsAnId();
 
             // Act
             RestrictedAccount result = moderationService.timeoutUser(adminUser.getId(), moderatorUser.getId(), 60, "Test timeout");
@@ -222,6 +266,7 @@ class UserModerationServiceTest {
             when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
                     .thenReturn(Optional.of(normalUser));
             when(userRepository.clearTimeout(eq(normalUser.getId()), eq(normalUser.getRole()), any())).thenReturn(1);
+            givenTheActionInsertAssignsAnId();
 
             // Act
             RestrictedAccount result = moderationService.removeTimeout(moderatorUser.getId(), normalUser.getId(), "Test clear timeout");
@@ -229,6 +274,21 @@ class UserModerationServiceTest {
             // Assert
             assertThat(result.timeoutUntil()).isNull();
             assertThat(result.restriction()).isEqualTo(new Restriction.Active());
+        }
+
+        @Test
+        void removeTimeout_WhenApplied_RecordsNoEvent() {
+            TestDataFactory.timeOut(normalUser, java.time.Instant.now().plusSeconds(3600));
+            when(userRepository.findByIdAndDeletedAtIsNull(moderatorUser.getId()))
+                    .thenReturn(Optional.of(moderatorUser));
+            when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
+                    .thenReturn(Optional.of(normalUser));
+            when(userRepository.clearTimeout(eq(normalUser.getId()), eq(normalUser.getRole()), any())).thenReturn(1);
+            givenTheActionInsertAssignsAnId();
+
+            moderationService.removeTimeout(moderatorUser.getId(), normalUser.getId(), "Test clear timeout");
+
+            verifyNoInteractions(domainEventRepository);
         }
 
         @Test
@@ -295,6 +355,8 @@ class UserModerationServiceTest {
             when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
                     .thenReturn(Optional.of(normalUser));
             when(userRepository.ban(eq(normalUser.getId()), eq(normalUser.getRole()), eq(adminUser.getId()), any())).thenReturn(1);
+            givenTheActionInsertAssignsAnId();
+            givenTheEventInsertAssignsAnId();
 
             // Act
             RestrictedAccount result = moderationService.banUser(adminUser.getId(), normalUser.getId(), "Test ban reason");
@@ -308,8 +370,11 @@ class UserModerationServiceTest {
             assertThat(action.getActorId()).isEqualTo(adminUser.getId());
             assertThat(action.getReason()).isEqualTo("Test ban reason");
 
-            verify(eventPublisher).publishEvent(new AccountSuspendedEvent(
-                    normalUser.getId(), "Test ban reason", SuspensionType.BAN, 0));
+            DomainEvent event = recordedEvent();
+            assertThat(event.getEventType()).isEqualTo(DomainEventType.ACCOUNT_SUSPENDED);
+            assertThat(event.getAggregateId()).isEqualTo(normalUser.getPublicId());
+            assertThat(new ObjectMapper().readTree(event.getPayload())).isEqualTo(new ObjectMapper().readTree(
+                    "{\"userId\":" + normalUser.getId() + ",\"actionId\":" + ACTION_ID + "}"));
         }
 
         @Test
@@ -320,9 +385,11 @@ class UserModerationServiceTest {
             when(userRepository.findByIdAndDeletedAtIsNull(moderatorUser.getId()))
                     .thenReturn(Optional.of(moderatorUser));
             when(userRepository.ban(eq(moderatorUser.getId()), eq(moderatorUser.getRole()), eq(adminUser.getId()), any())).thenReturn(1);
+            givenTheActionInsertAssignsAnId();
+            givenTheEventInsertAssignsAnId();
 
             // Act
-            RestrictedAccount result = moderationService.banUser(adminUser.getId(), moderatorUser.getId(), null);
+            RestrictedAccount result = moderationService.banUser(adminUser.getId(), moderatorUser.getId(), "Test ban reason");
 
             // Assert
             assertThat(result.restriction()).isInstanceOf(Restriction.Banned.class);
@@ -330,7 +397,7 @@ class UserModerationServiceTest {
             ModerationAction action = persistedAction();
             assertThat(action.getActionType()).isEqualTo(ModerationActionType.BAN);
             assertThat(action.getActorId()).isEqualTo(adminUser.getId());
-            assertThat(action.getReason()).isNull();
+            assertThat(action.getReason()).isEqualTo("Test ban reason");
         }
 
         @Test
@@ -349,7 +416,7 @@ class UserModerationServiceTest {
                     .satisfies(rejection -> assertThat(rejection.getMessage())
                             .contains("Cannot ban a user of equal or higher rank"));
             verify(userRepository, never()).ban(any(), any(), any(), any());
-            verify(eventPublisher, never()).publishEvent(any(AccountSuspendedEvent.class));
+            verifyNoInteractions(domainEventRepository);
         }
 
         @Test
@@ -381,6 +448,7 @@ class UserModerationServiceTest {
             when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
                     .thenReturn(Optional.of(normalUser));
             when(userRepository.unban(eq(normalUser.getId()), eq(normalUser.getRole()), any())).thenReturn(1);
+            givenTheActionInsertAssignsAnId();
 
             // Act
             RestrictedAccount result = moderationService.unbanUser(adminUser.getId(), normalUser.getId(), "Test unban");
@@ -392,6 +460,21 @@ class UserModerationServiceTest {
             assertThat(action.getActionType()).isEqualTo(ModerationActionType.UNBAN);
             assertThat(action.getTargetType()).isEqualTo(ModerationTargetType.USER);
             assertThat(action.getActorId()).isEqualTo(adminUser.getId());
+        }
+
+        @Test
+        void unbanUser_WhenApplied_RecordsNoEvent() {
+            TestDataFactory.ban(normalUser, java.time.Instant.now(), adminUser.getId());
+            when(userRepository.findByIdAndDeletedAtIsNull(adminUser.getId()))
+                    .thenReturn(Optional.of(adminUser));
+            when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
+                    .thenReturn(Optional.of(normalUser));
+            when(userRepository.unban(eq(normalUser.getId()), eq(normalUser.getRole()), any())).thenReturn(1);
+            givenTheActionInsertAssignsAnId();
+
+            moderationService.unbanUser(adminUser.getId(), normalUser.getId(), "Test unban");
+
+            verifyNoInteractions(domainEventRepository);
         }
 
         @Test

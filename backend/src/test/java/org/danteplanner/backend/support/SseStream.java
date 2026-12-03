@@ -169,6 +169,27 @@ public final class SseStream implements AutoCloseable {
         return take(event, data).isPresent();
     }
 
+    public List<Frame> framesThrough(String event, Predicate<String> data) {
+        List<Frame> seen = new ArrayList<>();
+        try {
+            guard.until(() -> {
+                for (Frame frame = frames.poll(); frame != null; frame = frames.poll()) {
+                    seen.add(frame);
+                    if (frame.event().equals(event) && data.test(frame.data())) {
+                        return true;
+                    }
+                }
+                return false;
+            }, "a matching " + event + " frame");
+        } catch (AssertionError hang) {
+            if (ended != null) {
+                hang.addSuppressed(ended);
+            }
+            throw hang;
+        }
+        return List.copyOf(seen);
+    }
+
     private Optional<String> take(String event, Predicate<String> data) {
         for (Frame frame = frames.poll(); frame != null; frame = frames.poll()) {
             if (frame.event().equals(event) && data.test(frame.data())) {

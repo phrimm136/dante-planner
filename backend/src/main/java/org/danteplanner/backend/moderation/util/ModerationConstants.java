@@ -6,6 +6,8 @@ public final class ModerationConstants {
 
     public static final int TIMEOUT_MAX_MINUTES = 43200;
 
+    public static final String NO_REASON = "";
+
     private ModerationConstants() {
     }
 }

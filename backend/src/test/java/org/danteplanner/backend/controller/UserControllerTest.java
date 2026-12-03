@@ -1,18 +1,15 @@
 package org.danteplanner.backend.controller;
-import org.danteplanner.backend.support.TestJsonMappers;
 import org.danteplanner.backend.user.controller.UserController;
 
 import jakarta.servlet.http.Cookie;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import org.danteplanner.backend.shared.entity.SseEventType;
+import org.danteplanner.backend.shared.outbox.entity.DomainEvent;
+import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
+import org.danteplanner.backend.shared.outbox.repository.DomainEventRepository;
+import org.danteplanner.backend.shared.outbox.service.DomainEventRecorder;
 import org.danteplanner.backend.shared.security.Viewer;
-import org.danteplanner.backend.shared.sse.SseChannel;
-import org.danteplanner.backend.shared.sse.SseEnvelope;
-import org.danteplanner.backend.shared.sse.SsePublisher;
 import org.danteplanner.backend.support.RecordingSessionEndHandler;
 import org.danteplanner.backend.support.RecordingSessionEndHandler.EndAllSessions;
 import org.danteplanner.backend.support.RecordingSessionEndHandler.EndSession;
-import org.danteplanner.backend.support.RecordingSseChannelSender;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.dto.UpdateUserSettingsRequest;
 import org.danteplanner.backend.user.dto.UserDeletionResponse;
@@ -31,19 +28,22 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -58,7 +58,8 @@ class UserControllerTest {
     @Mock
     private UserSettingsRepository userSettingsRepository;
 
-    private final RecordingSseChannelSender sseChannel = new RecordingSseChannelSender();
+    @Mock
+    private DomainEventRepository domainEventRepository;
 
     private final RecordingSessionEndHandler sessionEndHandler = new RecordingSessionEndHandler();
 
@@ -88,8 +89,8 @@ class UserControllerTest {
                 new UserAccountLifecycleService(userRepository, List.of(), sessionEndHandler,
                         new RoleChangeValidator(userRepository), Clock.systemUTC(), gracePeriodDays),
                 null,
-                new UserSettingsService(userSettingsRepository),
-                new SsePublisher(sseChannel, TestJsonMappers.springDefaults(), new SimpleMeterRegistry()),
+                new UserSettingsService(userSettingsRepository, userRepository,
+                        new DomainEventRecorder(domainEventRepository, new ObjectMapper(), event -> { })),
                 null, sessionEndHandler, cookieUtils, Clock.fixed(NOW, ZoneOffset.UTC), gracePeriodDays);
     }
 
@@ -202,30 +203,34 @@ class UserControllerTest {
     class UpdateSettingsTests {
 
         @Test
-        void sseSettingsInvalidationCrossPod_WhenSettingsUpdated_PublishesInvalidationForUser() {
+        void updateSettings_WhenSettingsUpdated_RecordsTheEventAndPublishesNothingInline() {
             // Arrange
             UpdateUserSettingsRequest updateRequest = new UpdateUserSettingsRequest(true, null, null, null);
-            List<List<SseEnvelope.Wire>> invalidationsAtPersist = new ArrayList<>();
+            User user = TestDataFactory.unsavedUser(TEST_USER_ID);
+            ReflectionTestUtils.setField(user, "publicId", UUID.randomUUID());
             when(userSettingsRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.empty());
             when(userSettingsRepository.insertDefaults(TEST_USER_ID)).thenReturn(1);
             when(userSettingsRepository.findWithLockByUserId(TEST_USER_ID))
                     .thenReturn(Optional.of(UserSettings.builder().userId(TEST_USER_ID).build()));
-            when(userSettingsRepository.update(TEST_USER_ID, updateRequest)).thenAnswer(invocation -> {
-                invalidationsAtPersist.add(sseChannel.envelopes(SseChannel.USER));
-                return 1;
+            when(userSettingsRepository.update(TEST_USER_ID, updateRequest)).thenReturn(1);
+            when(userRepository.findByIdAndDeletedAtIsNull(TEST_USER_ID)).thenReturn(Optional.of(user));
+            when(domainEventRepository.insert(any(DomainEvent.class))).thenAnswer(invocation -> {
+                DomainEvent event = invocation.getArgument(0);
+                ReflectionTestUtils.setField(event, "id", 1L);
+                return event;
             });
 
             // Act
             ResponseEntity<UserSettingsResponse> result =
                     userController.updateSettings(new Viewer.Member(TEST_USER_ID), updateRequest);
 
-            // Assert - the invalidation must go out for the updated user, after the persist,
-            // so every pod drops its stale settingsCache entry.
+            // Assert
             assertThat(result.getStatusCode().value()).isEqualTo(200);
             assertThat(result.getBody()).isEqualTo(new UserSettingsResponse(true, true, true, true, false));
-            assertThat(invalidationsAtPersist).containsExactly(List.of());
-            assertThat(sseChannel.envelopes(SseChannel.USER)).containsExactly(
-                    new SseEnvelope.Wire(SseEventType.SETTINGS_INVALIDATED, TEST_USER_ID, null, null, null, null));
+            ArgumentCaptor<DomainEvent> recorded = ArgumentCaptor.forClass(DomainEvent.class);
+            verify(domainEventRepository).insert(recorded.capture());
+            assertThat(recorded.getValue().getEventType()).isEqualTo(DomainEventType.SETTINGS_CHANGED);
+            assertThat(recorded.getValue().getPayload()).isEqualTo("{\"userId\":123}");
         }
     }
 }

@@ -40,7 +40,8 @@ org.danteplanner.backend.comment.service.CommentQueryService.upvotedIds(java.uti
 org.danteplanner.backend.comment.service.PlannerCommentSseService.broadcast(java.util.UUID, java.lang.String, java.lang.Object, org.danteplanner.backend.shared.sse.SseEnvelope$UserExclusion) # 2
 org.danteplanner.backend.comment.service.PlannerCommentSseService.cleanupZombieConnections() # 1
 org.danteplanner.backend.comment.service.PlannerCommentSseService.sendToSubscribers(java.util.UUID, java.util.concurrent.CopyOnWriteArrayList, java.lang.String, java.lang.String, org.danteplanner.backend.shared.sse.SseEnvelope$UserExclusion) # 2
-org.danteplanner.backend.moderation.dto.ModerationActionResponse.fromEntity(org.danteplanner.backend.moderation.entity.ModerationAction, java.lang.String, java.lang.String) # 3
+org.danteplanner.backend.moderation.dto.ModerationActionResponse.fromEntity(org.danteplanner.backend.moderation.entity.ModerationAction, java.lang.String, java.lang.String) # 2
+org.danteplanner.backend.moderation.effect.AccountSuspendedEffect.applyEffect(org.danteplanner.backend.shared.outbox.entity.DomainEvent, org.danteplanner.backend.shared.outbox.service.EffectPushQueue) # 3
 org.danteplanner.backend.moderation.service.CommentModerationService.deleteCommentByPublicId(java.lang.Long, java.util.UUID, java.lang.String) # 1
 org.danteplanner.backend.moderation.service.ModerationAuditService.record(java.lang.Long, java.lang.String, org.danteplanner.backend.moderation.service.ModerationAuditService$Suspension) # 3
 org.danteplanner.backend.moderation.service.ModerationQueryService.getModerationActionsWithActors() # 1

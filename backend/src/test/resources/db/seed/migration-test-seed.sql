@@ -348,7 +348,8 @@ VALUES (2, 1, 'SPAM', NOW());
 -- ============================================================================
 
 INSERT IGNORE INTO moderation_actions (action_type, actor_id, target_uuid, target_type, reason, created_at)
-VALUES ('TIMEOUT', 2, '33333333-3333-3333-3333-333333333333', 'USER', 'Test moderation action', NOW(6));
+VALUES ('TIMEOUT', 2, '33333333-3333-3333-3333-333333333333', 'USER', 'Test moderation action', NOW(6)),
+       ('UNPUBLISH_PLANNER', 2, 'aaaa0001-0000-0000-0000-000000000001', 'PLANNER', '', NOW(6));
 
 -- ============================================================================
 -- domain_events — one dispatched row and one still awaiting the relay

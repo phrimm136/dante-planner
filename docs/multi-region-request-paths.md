@@ -239,17 +239,18 @@ An SSE emitter lives in the memory of exactly one pod. `shared/sse/SseService.se
 `broadcastToAll` / `notifyAccountSuspended` / `invalidateSettingsCache` write to *that pod's*
 emitters only. A user connected to a different pod — or a different region — sees nothing.
 
-So call sites never dispatch. They publish:
+So call sites never dispatch. An effect arm enqueues its push on the dispatch's `EffectPushQueue`,
+and the queue publishes after the dispatch commits:
 
 ```
-call site                          publishes to           channel
----------                          ------------           -------
-PlannerPublishingService           SsePublisher           sse:broadcast
-  .onPlannerPublished              .publishBroadcast
-ModerationService.banUser          .publishAccountSuspended   sse:user
-UserController.updateSettings      .publishSettingsInvalidation sse:user
-NotificationService.pushNotification .publishUserEvent      sse:user
-PlannerCommentService              .publishCommentEvent     sse:comment
+effect arm                         enqueues                  channel
+----------                         --------                  -------
+PlannerPublishedEffect             .broadcast                sse:broadcast
+PlannerRecommendedEffect           .userEvent                sse:user
+CommentReceivedEffect              .commentEvent, .userEvent sse:comment, sse:user
+ReplyReceivedEffect                .commentEvent, .userEvent sse:comment, sse:user
+AccountSuspendedEffect             .accountSuspended         sse:user
+SettingsChangedEffect              .settingsInvalidation     sse:user
 ```
 
 Publish goes to the **auth Redis primary** (Oregon, cross-region from Seoul).
