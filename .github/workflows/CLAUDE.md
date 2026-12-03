@@ -46,6 +46,6 @@
   read-only for a `workflow_run` run. Every other backend image build (staging-rehearsal,
   window-schema-decomposition, PR Gate `build-backend`, local `stack:up`) passes no `JAR_STAGE`,
   so it compiles from source.
-  The e2e job restores the setup-java Gradle cache with `cache-read-only: true`: a cache key
-  saves once, so a second writer that runs only bootJar would store a cache without the test
-  dependencies that test-backend needs.
+  PR Gate's e2e job also only reads that cache, by the same key: a cache key saves once, so a
+  second writer that runs only bootJar would store a cache without the test dependencies that
+  test-backend needs.
