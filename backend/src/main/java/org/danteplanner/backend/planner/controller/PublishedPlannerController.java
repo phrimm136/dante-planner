@@ -2,6 +2,7 @@ package org.danteplanner.backend.planner.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.danteplanner.backend.shared.security.Viewer;
 import org.danteplanner.backend.shared.restriction.RestrictionExempt;
@@ -43,7 +44,7 @@ public class PublishedPlannerController {
     @RateLimited(RateLimitPolicy.PUBLIC_READ)
     @GetMapping("/published")
     public ResponseEntity<Page<PublicPlannerResponse>> getPublishedPlanners(
-            @ModelAttribute PublishedListParams params, Viewer viewer) {
+            @Valid @ModelAttribute PublishedListParams params, Viewer viewer) {
         return ResponseEntity.ok(publishedPlannerQueryService
                 .searchPlanners(params.catalogQuery(Shelf.ALL_PUBLISHED), params.pageable(), viewer).value());
     }
@@ -51,7 +52,7 @@ public class PublishedPlannerController {
     @RateLimited(RateLimitPolicy.PUBLIC_READ)
     @GetMapping("/recommended")
     public ResponseEntity<Page<PublicPlannerResponse>> getRecommendedPlanners(
-            @ModelAttribute PublishedListParams params, Viewer viewer) {
+            @Valid @ModelAttribute PublishedListParams params, Viewer viewer) {
         return ResponseEntity.ok(publishedPlannerQueryService
                 .searchPlanners(params.catalogQuery(Shelf.RECOMMENDED), params.pageable(), viewer).value());
     }

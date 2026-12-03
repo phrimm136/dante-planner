@@ -2,15 +2,12 @@ package org.danteplanner.backend.planner.specification;
 
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
+import org.danteplanner.backend.planner.dto.TitleSearch;
 import org.danteplanner.backend.shared.entity.ContentEntityType;
 import org.danteplanner.backend.planner.entity.PlannerCatalog;
 import org.danteplanner.backend.planner.entity.PlannerEntityFilter;
 import org.danteplanner.backend.planner.entity.PlannerKeywordFilter;
-import org.danteplanner.backend.planner.entity.PlannerKeywords;
 import org.springframework.data.jpa.domain.Specification;
-
-import java.util.Arrays;
-import java.util.stream.Collectors;
 
 public final class CatalogSpecifications {
 
@@ -26,19 +23,13 @@ public final class CatalogSpecifications {
     }
 
     /**
-     * Terms shorter than the ngram token size (2)
-     * match no title; boolean-mode operators in the input are neutralized by
-     * quoting each term as a phrase.
+     * Matches the title only: a title matches when it holds every word of the search.
      */
-    public static Specification<PlannerCatalog> matchesQuery(String q) {
-        String booleanQuery = toBooleanQuery(q);
-        return (root, query, cb) -> cb.or(
-                cb.greaterThan(
-                        cb.function("match_against", Double.class,
-                                root.get("title"), cb.literal(booleanQuery)),
-                        0.0),
-                keywordExists(root, query, cb, PlannerKeywords.filterKeyword(q.trim()))
-        );
+    public static Specification<PlannerCatalog> matchesTitle(TitleSearch.Searchable search) {
+        return (root, query, cb) -> cb.greaterThan(
+                cb.function("match_against", Double.class,
+                        root.get("title"), cb.literal(search.booleanExpression())),
+                0.0);
     }
 
     public static Specification<PlannerCatalog> hasKeyword(String keyword) {
@@ -72,12 +63,5 @@ public final class CatalogSpecifications {
                 cb.equal(f.get("plannerId"), root.get("plannerId"))
         ));
         return cb.exists(subquery);
-    }
-
-    static String toBooleanQuery(String raw) {
-        return Arrays.stream(raw.trim().split("\\s+"))
-                .filter(t -> !t.isEmpty())
-                .map(t -> '"' + t.replace("\"", "") + '"')
-                .collect(Collectors.joining(" "));
     }
 }

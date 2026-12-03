@@ -14,6 +14,7 @@ import org.danteplanner.backend.planner.api.Visibility;
 import org.danteplanner.backend.planner.dto.PlannerStatsResponse;
 import org.danteplanner.backend.planner.dto.PublicPlannerResponse;
 import org.danteplanner.backend.planner.dto.PublishedPlannerDetailResponse;
+import org.danteplanner.backend.planner.dto.TitleSearch;
 import org.danteplanner.backend.shared.entity.ContentEntityType;
 import org.danteplanner.backend.planner.specification.CatalogSpecifications;
 import org.springframework.data.domain.Sort;
@@ -106,7 +107,32 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
     @Transactional(readOnly = true)
     public ScopedRead<Page<PublicPlannerResponse>> searchPlanners(
             CatalogQuery catalogQuery, Pageable pageable, Viewer viewer) {
+        Specification<PlannerCatalog> entities = containsEntities(catalogQuery.entityFilters());
+        return switch (catalogQuery.searchTerm()) {
+            case CatalogQuery.TextFilter.Any any ->
+                    listCatalog(catalogQuery, Specification.unrestricted(), entities, pageable, viewer);
+            case CatalogQuery.TextFilter.Text text -> switch (TitleSearch.parse(text.value())) {
+                case TitleSearch.Searchable searchable -> listCatalog(catalogQuery,
+                        CatalogSpecifications.matchesTitle(searchable), entities, pageable, viewer);
+                case TitleSearch.Unsearchable unsearchable -> mapCatalogWithUserContext(Page.empty(pageable), viewer);
+            };
+        };
+    }
 
+    private Specification<PlannerCatalog> containsEntities(Map<ContentEntityType, List<String>> entityFilters) {
+        Specification<PlannerCatalog> spec = Specification.unrestricted();
+        for (Map.Entry<ContentEntityType, List<String>> filter : entityFilters.entrySet()) {
+            for (String id : filter.getValue()) {
+                spec = spec.and(CatalogSpecifications.containsEntity(
+                        filter.getKey(), catalogReadValidator.requireNumericEntityId(id)));
+            }
+        }
+        return spec;
+    }
+
+    private ScopedRead<Page<PublicPlannerResponse>> listCatalog(CatalogQuery catalogQuery,
+            Specification<PlannerCatalog> title, Specification<PlannerCatalog> entities,
+            Pageable pageable, Viewer viewer) {
         Specification<PlannerCatalog> spec = switch (catalogQuery.shelf()) {
             case ALL_PUBLISHED -> (root, query, cb) -> cb.conjunction();
             case RECOMMENDED -> CatalogSpecifications.isRecommended();
@@ -115,19 +141,11 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
             case CatalogQuery.TextFilter.Any any -> spec;
             case CatalogQuery.TextFilter.Text text -> spec.and(CatalogSpecifications.hasCategory(text.value()));
         };
-        spec = switch (catalogQuery.searchTerm()) {
-            case CatalogQuery.TextFilter.Any any -> spec;
-            case CatalogQuery.TextFilter.Text text -> spec.and(CatalogSpecifications.matchesQuery(text.value()));
-        };
+        spec = spec.and(title);
         for (String keyword : catalogQuery.keywords()) {
             spec = spec.and(CatalogSpecifications.hasKeyword(PlannerKeywords.filterKeyword(keyword)));
         }
-        for (Map.Entry<ContentEntityType, List<String>> filter : catalogQuery.entityFilters().entrySet()) {
-            for (String id : filter.getValue()) {
-                spec = spec.and(CatalogSpecifications.containsEntity(
-                        filter.getKey(), catalogReadValidator.requireNumericEntityId(id)));
-            }
-        }
+        spec = spec.and(entities);
 
         Page<PlannerCatalog> rows = catalogRepository.findAll(spec, recencySorted(pageable));
         return mapCatalogWithUserContext(rows, viewer);
@@ -180,11 +198,14 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
     private Set<UUID> upvotedIds(Viewer viewer, List<UUID> plannerIds) {
         return switch (viewer) {
             case Viewer.Guest guest -> Set.of();
-            case Viewer.Member member -> plannerVoteRepository
-                    .findByUserIdAndPlannerIdIn(member.userId(), plannerIds)
-                    .stream()
-                    .map(PlannerVote::getPlannerId)
-                    .collect(Collectors.toSet());
+            case Viewer.Member member -> switch (PageFill.of(plannerIds)) {
+                case EMPTY -> Set.of();
+                case ROWS -> plannerVoteRepository
+                        .findByUserIdAndPlannerIdIn(member.userId(), plannerIds)
+                        .stream()
+                        .map(PlannerVote::getPlannerId)
+                        .collect(Collectors.toSet());
+            };
         };
     }
 

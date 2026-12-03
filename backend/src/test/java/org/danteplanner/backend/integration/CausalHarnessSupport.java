@@ -104,6 +104,7 @@ abstract class CausalHarnessSupport {
                     "--gtid-mode=ON",
                     "--enforce-gtid-consistency=ON",
                     "--session-track-gtids=OWN_GTID",
+                    "--innodb-ft-enable-stopword=OFF",
                     // The data directory is a tmpfs, so a large buffer pool caches RAM in
                     // RAM; a test database is a schema and a few hundred rows.
                     "--innodb-buffer-pool-size=64M",
@@ -125,6 +126,7 @@ abstract class CausalHarnessSupport {
                     "--binlog-format=ROW",
                     "--gtid-mode=ON",
                     "--enforce-gtid-consistency=ON",
+                    "--innodb-ft-enable-stopword=OFF",
                     // The data directory is a tmpfs, so a large buffer pool caches RAM in
                     // RAM; a test database is a schema and a few hundred rows.
                     "--innodb-buffer-pool-size=64M",

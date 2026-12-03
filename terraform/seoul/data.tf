@@ -103,6 +103,11 @@ resource "aws_db_parameter_group" "replica" {
     name  = "session_track_gtids"
     value = "1"
   }
+  # A table rebuild stores the session's value in its FULLTEXT index, and the replica's applier is a session too.
+  parameter {
+    name  = "innodb_ft_enable_stopword"
+    value = "0"
+  }
 
   tags = var.tags
 }

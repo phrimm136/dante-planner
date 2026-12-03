@@ -7,6 +7,7 @@ import org.danteplanner.backend.support.StoredComments;
 import org.danteplanner.backend.planner.dto.CatalogQuery;
 import org.danteplanner.backend.planner.dto.CatalogQuery.Shelf;
 import org.danteplanner.backend.planner.dto.CatalogQuery.TextFilter;
+import org.danteplanner.backend.planner.dto.PublicPlannerResponse;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.comment.entity.PlannerComment;
 import org.danteplanner.backend.planner.entity.PlannerStats;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
@@ -180,6 +182,26 @@ class PlannerQueryCountIT extends ExclusiveDatabaseSupport {
     void searchListing_WhenOneRowPage_IssuesFixedStatementCount() {
         seedPlanners(SMALL_SET, false);
         assertFixedStatementCount(PlannerQueryCountIT::titleSearch, SEARCH_LIST_STATEMENTS);
+    }
+
+    @Test
+    void searchListing_WhenNoWordIsSearchable_IssuesNoStatement() {
+        seedPlanners(SMALL_SET, false);
+
+        for (Viewer viewer : List.of(new Viewer.Member(viewerId), new Viewer.Guest())) {
+            for (String searchTerm : List.of("e", "x y")) {
+                CatalogQuery unsearchable = new CatalogQuery(Shelf.ALL_PUBLISHED, TextFilter.exactly(null),
+                        TextFilter.nonBlank(searchTerm), List.of(), Map.of());
+                ThreadStatementCounter.start();
+                Page<PublicPlannerResponse> page = publishedPlannerQueryService
+                        .searchPlanners(unsearchable, PAGE, viewer).value();
+                long statements = ThreadStatementCounter.stop();
+
+                assertThat(page.getContent()).as("page for %s as %s", searchTerm, viewer).isEmpty();
+                assertThat(page.getTotalElements()).as("total for %s as %s", searchTerm, viewer).isZero();
+                assertThat(statements).as("statements for %s as %s", searchTerm, viewer).isZero();
+            }
+        }
     }
 
     @Test

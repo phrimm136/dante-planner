@@ -30,6 +30,7 @@ services:
       - --gtid-mode=ON
       - --enforce-gtid-consistency=ON
       - --session-track-gtids=OWN_GTID
+      - --innodb-ft-enable-stopword=OFF
       - --server-id=1
       - --log-bin=mysql-bin
       - --binlog-format=ROW
@@ -41,6 +42,7 @@ services:
       - --gtid-mode=ON
       - --enforce-gtid-consistency=ON
       - --session-track-gtids=OWN_GTID
+      - --innodb-ft-enable-stopword=OFF
       - --server-id=2
       - --log-bin=mysql-bin
       - --binlog-format=ROW

@@ -16,6 +16,12 @@ public final class PlannerConstants {
 
     public static final boolean RETIRED_BOOKMARK_FLAG = false;
 
+    public static final int TITLE_SEARCH_TOKEN_SIZE = 2;
+
+    public static final int TITLE_SEARCH_PHRASE_MAX_CODE_POINTS = 129;
+
+    public static final int CATALOG_QUERY_MAX_LENGTH = 200;
+
     private PlannerConstants() {
     }
 }

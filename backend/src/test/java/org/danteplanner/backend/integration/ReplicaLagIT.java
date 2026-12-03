@@ -240,6 +240,21 @@ class ReplicaLagIT extends ReplicaRoutingHarnessSupport {
                 .isEqualTo(onPrimary);
     }
 
+    @Test
+    void titleIndex_WhenTheReplicaServerRunsWithoutStopWords_FindsWhatThePrimaryFinds() throws Exception {
+        User owner = TestDataFactory.createTestUser(userRepository, "replica-lag-title-index@example.com");
+        UUID plannerId = TestDataFactory.planner(owner).title("Air raid idea").published(true).save(plannerSeeds).id();
+
+        send(owner, "POST", "/api/planner/md/" + plannerId + "/unpublish", null);
+        send(owner, "POST", "/api/planner/md/" + plannerId + "/publish", null);
+        replicationControl.awaitCaughtUp();
+
+        String titleMatches = "SELECT COUNT(*) FROM planner_catalog "
+                + "WHERE MATCH (title) AGAINST ('+\"air\" +\"idea\"' IN BOOLEAN MODE)";
+        assertThat(primaryJdbcTemplate.queryForObject(titleMatches, Integer.class)).as("primary").isEqualTo(1);
+        assertThat(replicaJdbcTemplate.queryForObject(titleMatches, Integer.class)).as("replica").isEqualTo(1);
+    }
+
     private static List<String> filterRows(JdbcTemplate jdbc, UUID plannerId) {
         return jdbc.queryForList("""
                 SELECT CONCAT(entity_type, ':', entity_id) AS row_key FROM planner_entity_filter
