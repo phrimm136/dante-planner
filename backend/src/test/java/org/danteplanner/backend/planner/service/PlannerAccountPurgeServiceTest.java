@@ -8,7 +8,6 @@ import org.danteplanner.backend.planner.repository.PlannerModerationRepository;
 import org.danteplanner.backend.planner.repository.PlannerPublicationRepository;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
-import org.danteplanner.backend.planner.repository.PlannerViewRepository;
 import org.danteplanner.backend.planner.repository.PlannerVoteRepository;
 import org.danteplanner.backend.support.FakeReportPurge;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.stubbing.Answer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -41,7 +41,6 @@ class PlannerAccountPurgeServiceTest {
     @Mock private PlannerCatalogRepository plannerCatalogRepository;
     @Mock private PlannerEntityFilterRepository plannerEntityFilterRepository;
     @Mock private PlannerKeywordFilterRepository plannerKeywordFilterRepository;
-    @Mock private PlannerViewRepository plannerViewRepository;
     @Mock private PlannerVoteRepository plannerVoteRepository;
 
     private final List<Object> journal = new ArrayList<>();
@@ -54,7 +53,7 @@ class PlannerAccountPurgeServiceTest {
         purgeService = new PlannerAccountPurgeService(plannerRepository, plannerContentRepository,
                 plannerPublicationRepository, plannerModerationRepository, plannerStatsRepository,
                 plannerCatalogRepository, plannerEntityFilterRepository, plannerKeywordFilterRepository,
-                plannerViewRepository, plannerVoteRepository, plannerReportPurge);
+                plannerVoteRepository, plannerReportPurge);
     }
 
     @Test
@@ -77,10 +76,9 @@ class PlannerAccountPurgeServiceTest {
 
         // None of these carry an FK to the planner core, so none is removed by the cascade; every
         // one left behind here outlives the planner it describes.
-        var inOrder = inOrder(plannerViewRepository, plannerEntityFilterRepository,
+        var inOrder = inOrder(plannerEntityFilterRepository,
                 plannerKeywordFilterRepository, plannerCatalogRepository, plannerStatsRepository,
                 plannerModerationRepository, plannerPublicationRepository, plannerContentRepository);
-        inOrder.verify(plannerViewRepository).deleteViewsByPlannerIds(plannerIds);
         inOrder.verify(plannerEntityFilterRepository).deleteAllByPlannerIds(plannerIds);
         inOrder.verify(plannerKeywordFilterRepository).deleteAllByPlannerIds(plannerIds);
         inOrder.verify(plannerCatalogRepository).deleteAllByPlannerIds(plannerIds);
@@ -95,9 +93,9 @@ class PlannerAccountPurgeServiceTest {
         List<UUID> owned = List.of(UUID.randomUUID());
         when(plannerRepository.findIdsByUserId(USER_ID)).thenReturn(owned);
         doAnswer(invocation -> {
-            journal.add("views deleted");
-            return owned.size();
-        }).when(plannerViewRepository).deleteViewsByPlannerIds(owned);
+            journal.add("entity filters deleted");
+            return null;
+        }).when(plannerEntityFilterRepository).deleteAllByPlannerIds(owned);
         doAnswer(invocation -> {
             journal.add("content deleted");
             return null;
@@ -107,7 +105,7 @@ class PlannerAccountPurgeServiceTest {
 
         // Reports hold no-action FKs to the rows the sweep and the cascade remove, so they go first.
         assertThat(journal).containsExactly(
-                new FakeReportPurge.DeleteReportsFor(owned), "views deleted", "content deleted");
+                new FakeReportPurge.DeleteReportsFor(owned), "entity filters deleted", "content deleted");
     }
 
     @Test
@@ -117,6 +115,31 @@ class PlannerAccountPurgeServiceTest {
         purgeService.deleteOwnedData(USER_ID);
 
         assertThat(plannerReportPurge.calls()).isEmpty();
-        verifyNoInteractions(plannerViewRepository, plannerContentRepository);
+        verifyNoInteractions(plannerEntityFilterRepository, plannerContentRepository);
+    }
+
+    @Test
+    void deleteOwnedData_WhenPlannersAreOwned_DeletesProjectionsWithoutAViewDelete() {
+        List<UUID> owned = List.of(UUID.randomUUID(), UUID.randomUUID());
+        when(plannerRepository.findIdsByUserId(USER_ID)).thenReturn(owned);
+        doAnswer(journals("entity filter")).when(plannerEntityFilterRepository).deleteAllByPlannerIds(owned);
+        doAnswer(journals("keyword filter")).when(plannerKeywordFilterRepository).deleteAllByPlannerIds(owned);
+        doAnswer(journals("catalog")).when(plannerCatalogRepository).deleteAllByPlannerIds(owned);
+        doAnswer(journals("stats")).when(plannerStatsRepository).deleteAllByPlannerIds(owned);
+        doAnswer(journals("moderation")).when(plannerModerationRepository).deleteAllByPlannerIds(owned);
+        doAnswer(journals("publication")).when(plannerPublicationRepository).deleteAllByPlannerIds(owned);
+        doAnswer(journals("content")).when(plannerContentRepository).deleteAllByPlannerIds(owned);
+
+        purgeService.deleteOwnedData(USER_ID);
+
+        assertThat(journal).containsExactly(new FakeReportPurge.DeleteReportsFor(owned), "entity filter",
+                "keyword filter", "catalog", "stats", "moderation", "publication", "content");
+    }
+
+    private Answer<Void> journals(String entry) {
+        return invocation -> {
+            journal.add(entry);
+            return null;
+        };
     }
 }

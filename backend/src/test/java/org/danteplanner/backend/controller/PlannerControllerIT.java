@@ -14,12 +14,10 @@ import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.planner.entity.PlannerStats;
 import org.danteplanner.backend.planner.entity.PlannerStatus;
 import org.danteplanner.backend.planner.entity.PlannerType;
-import org.danteplanner.backend.planner.entity.PlannerView;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.api.UserRole;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
-import org.danteplanner.backend.planner.repository.PlannerViewRepository;
 import org.danteplanner.backend.planner.service.PlannerCatalogService;
 import org.danteplanner.backend.user.repository.UserRepository;
 import org.danteplanner.backend.auth.token.ExpiredTokens;
@@ -32,7 +30,6 @@ import org.danteplanner.backend.planner.repository.PlannerContentRepository;
 import org.danteplanner.backend.planner.repository.PlannerPublicationRepository;
 import org.danteplanner.backend.support.PlannerSeeds;
 import org.danteplanner.backend.support.TestDataFactory;
-import org.danteplanner.backend.shared.util.ViewerHashUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -47,8 +44,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -101,9 +96,6 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
-
-    @Autowired
-    private PlannerViewRepository plannerViewRepository;
 
     @Autowired
     private PlannerStatsRepository statsRepository;
@@ -1294,27 +1286,6 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             StoredPlanner planner = createPublishedPlannerWithViewCount(testUser, 5);
 
             mockMvc.perform(get("/api/planner/md/published/{id}", planner.id())
-                            .header("X-Forwarded-For", "10.0.0.1")
-                            .header("User-Agent", "TestBrowser/1.0"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.viewCount").value(5));
-        }
-
-        @Test
-        void getPublishedPlanner_WhenDuplicateView_DoesNotIncrementViewCount() throws Exception {
-            StoredPlanner planner = createPublishedPlannerWithViewCount(testUser, 5);
-
-            // 10.0.0.1 is RFC1918, so the viewer identity resolves to the device rather than the
-            // address — which is the point: behind NAT every viewer shares one address, and only
-            // the device id keeps them apart.
-            UUID deviceId = UUID.randomUUID();
-            String viewerHash = ViewerHashUtil.hashForAnonymousUser(
-                    "device:" + deviceId, "TestBrowser/1.0", planner.id());
-            plannerViewRepository.save(
-                    new PlannerView(planner.id(), viewerHash, LocalDate.now(ZoneOffset.UTC)));
-
-            mockMvc.perform(get("/api/planner/md/published/{id}", planner.id())
-                            .cookie(AuthCookies.deviceId(deviceId))
                             .header("X-Forwarded-For", "10.0.0.1")
                             .header("User-Agent", "TestBrowser/1.0"))
                     .andExpect(status().isOk())

@@ -539,9 +539,6 @@ class FreshnessReadIT extends ReplicaRoutingHarnessSupport {
         }
         LocalDate after = LocalDate.now(ZoneOffset.UTC);
 
-        assertThat(primaryJdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM planner_views WHERE planner_id = UUID_TO_BIN(?)",
-                Long.class, plannerId.toString())).isZero();
         List<String> viewerHashes = List.of(
                 ViewerHashUtil.hashForAnonymousUser(DEVICE_IDENTITY_PREFIX + device, "", plannerId),
                 ViewerHashUtil.hashForAuthenticatedUser(reader.getId(), plannerId));

@@ -19,7 +19,7 @@ epic: none · pr: none
   REJECTED: seeding more rows in the test database — hides the plan that any small table in
   production also gets.
   INVARIANT: every transactional method that reaches a planner-projection bulk delete
-  (`deleteAllByPlannerIds`, `deleteViewsByPlannerIds`) declares READ COMMITTED — the
+  (`deleteAllByPlannerIds`) declares READ COMMITTED — the
   architecture test's caller walk from those repository methods.
   NON-GOAL: changing the default isolation of the application — the two cases that need READ
   COMMITTED declare it; everything else keeps the server default.

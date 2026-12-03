@@ -57,6 +57,8 @@ class ScheduledJobsTest {
                     "fixedRate 10000ms"),
             Map.entry("UserCleanupScheduler.cleanupExpiredUsers",
                     "cron '0 0 3 * * *' next 2026-01-16T03:00, 2026-01-17T03:00"),
+            Map.entry("ViewFlushBatchCleanupJob.cleanupAppliedBatches",
+                    "cron '0 0 5 * * *' next 2026-01-16T05:00, 2026-01-17T05:00"),
             Map.entry("ViewCountFlushJob.flush",
                     "initialDelay 10000ms, fixedDelay 10000ms")));
 

@@ -3,7 +3,6 @@ package org.danteplanner.backend.integration;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -33,7 +32,6 @@ import org.danteplanner.backend.notification.api.NotificationType;
 import org.danteplanner.backend.notification.entity.Notification;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.planner.entity.PlannerSubscription;
-import org.danteplanner.backend.planner.entity.PlannerView;
 import org.danteplanner.backend.planner.entity.PlannerVote;
 import org.danteplanner.backend.planner.entity.VoteType;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
@@ -49,7 +47,6 @@ import org.danteplanner.backend.shared.config.JpaAuditingConfig;
 import org.danteplanner.backend.shared.outbox.entity.DomainEvent;
 import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
 import org.danteplanner.backend.shared.outbox.repository.DomainEventRepository;
-import org.danteplanner.backend.shared.util.ViewerHashUtil;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
@@ -197,8 +194,6 @@ class AuditedTimestampIT extends SharedMySqlContainerSupport {
     private static Stream<Named<BiFunction<Long, StoredPlanner, Object>>> auditedRows() {
         return Stream.of(
                 Named.of("vote", (userId, planner) -> new PlannerVote(userId, planner.id(), VoteType.UP)),
-                Named.of("view", (userId, planner) -> new PlannerView(planner.id(),
-                        ViewerHashUtil.hashForAuthenticatedUser(userId, planner.id()), LocalDate.of(2026, 3, 4))),
                 Named.of("report", (userId, planner) -> new PlannerReport(userId, planner.id())),
                 Named.of("notification", (userId, planner) -> new Notification(
                         userId, planner.id().toString(), NotificationType.COMMENT_RECEIVED)),

@@ -105,9 +105,7 @@ const PLANNER_KEYED_TABLES = [
   'planner_moderation',
   'planner_publication',
   'planner_content',
-  'planner_views',
   'planner_votes',
-  'planner_bookmarks',
   'planner_subscriptions',
   'planner_reports',
   'notifications',
@@ -116,7 +114,6 @@ const PLANNER_KEYED_TABLES = [
 const USER_KEYED_TABLES = [
   'planner_comment_votes',
   'planner_votes',
-  'planner_bookmarks',
   'planner_subscriptions',
   'notifications',
   'user_settings',

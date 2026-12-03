@@ -45,7 +45,7 @@ class WriteIsolationDeclarationTest {
     private static final String ACCOUNT_PURGE = "org.danteplanner.backend.user.service.UserAccountLifecycleService"
             + ".performHardDelete(java.lang.Long, java.time.Instant)";
 
-    private static final Set<String> BULK_PROJECTION_DELETES = Set.of("deleteAllByPlannerIds", "deleteViewsByPlannerIds");
+    private static final Set<String> BULK_PROJECTION_DELETES = Set.of("deleteAllByPlannerIds");
 
     @Test
     void filterRowWrites_WhenWalkedUpEveryCallerPath_RunAtReadCommittedOrAccountDeletionsSerializable() {

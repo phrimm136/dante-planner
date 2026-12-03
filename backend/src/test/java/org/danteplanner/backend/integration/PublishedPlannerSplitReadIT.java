@@ -22,6 +22,7 @@ import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
 import org.danteplanner.backend.planner.repository.PlannerVoteRepository;
 import org.danteplanner.backend.planner.repository.ViewFlushBatchRepository;
 import org.danteplanner.backend.planner.scheduler.ViewCountFlushJob;
+import org.danteplanner.backend.planner.scheduler.ViewFlushBatchCleanupJob;
 import org.danteplanner.backend.planner.service.PlannerSubscriptionService;
 import org.danteplanner.backend.planner.service.RedisViewRecorder;
 import org.danteplanner.backend.shared.util.ViewerHashUtil;
@@ -44,11 +45,13 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
@@ -58,6 +61,7 @@ import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -113,6 +117,9 @@ class PublishedPlannerSplitReadIT extends SharedMySqlContainerSupport {
 
     @Autowired
     private ViewCountFlushJob viewCountFlushJob;
+
+    @Autowired
+    private ViewFlushBatchCleanupJob viewFlushBatchCleanupJob;
 
     @Autowired
     private StringRedisTemplate redisTemplate;
@@ -488,5 +495,42 @@ class PublishedPlannerSplitReadIT extends SharedMySqlContainerSupport {
                 .build();
         return rateLimitProxyManager.builder()
                 .build(key.getBytes(StandardCharsets.UTF_8), () -> configuration);
+    }
+
+    @Test
+    void cleanupAppliedBatches_WhenRedisListsAnExpiredBatch_KeepsItsRecord() {
+        UUID listed = batchAppliedDaysAgo(30);
+        UUID unlisted = batchAppliedDaysAgo(30);
+        redisTemplate.opsForSet().add(BATCHES_KEY, listed.toString());
+        try {
+            viewFlushBatchCleanupJob.cleanupAppliedBatches();
+
+            assertThat(viewFlushBatchRepository.existsById(listed)).isTrue();
+            assertThat(viewFlushBatchRepository.existsById(unlisted)).isFalse();
+        } finally {
+            redisTemplate.opsForSet().remove(BATCHES_KEY, listed.toString());
+        }
+    }
+
+    @Test
+    void cleanupAppliedBatches_WhenTheRedisSetHoldsANonUuidMember_StillPurgesExpiredRecords() {
+        String poison = "not-a-batch-id-" + UUID.randomUUID();
+        redisTemplate.opsForSet().add(BATCHES_KEY, poison);
+        UUID unlisted = batchAppliedDaysAgo(30);
+        try {
+            assertThatCode(viewFlushBatchCleanupJob::cleanupAppliedBatches).doesNotThrowAnyException();
+
+            assertThat(viewFlushBatchRepository.existsById(unlisted)).isFalse();
+        } finally {
+            redisTemplate.opsForSet().remove(BATCHES_KEY, poison);
+        }
+    }
+
+    private UUID batchAppliedDaysAgo(int days) {
+        UUID batchId = UUID.randomUUID();
+        transactionTemplate.executeWithoutResult(status -> viewFlushBatchRepository.insertBatch(batchId));
+        jdbcTemplate.update("UPDATE view_flush_batches SET applied_at = ? WHERE batch_id = UUID_TO_BIN(?)",
+                Timestamp.from(Instant.now().minus(days, ChronoUnit.DAYS)), batchId.toString());
+        return batchId;
     }
 }

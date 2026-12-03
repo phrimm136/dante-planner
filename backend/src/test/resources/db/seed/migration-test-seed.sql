@@ -15,9 +15,8 @@
 --   - ENUM/JSON values must match the schema after all MERGED migrations
 --   - Every keyword and ENUM value should appear in at least one row
 --
--- Schema version: V063 (planner aggregate + projections; planners table gone;
+-- Schema version: V071 (planner aggregate + projections; planners table gone;
 --                       user_settings sync choice split into two non-null flags;
---                       planner_views no longer foreign-keys the planner core;
 --                       planner_content no longer carries content_digest;
 --                       domain_events outbox; entity filter indexes only the
 --                       floors the category renders; view_flush_batches)
@@ -35,8 +34,6 @@
 --   - floorSelections past the category's floor count (planner 5), absent
 --     from planner_entity_filter
 --   - planner_catalog: visible rows only; one recommended (upvotes >= 10)
---   - planner_views: several view_date values, and a row whose planner_id
---     matches no planner row — legal since V057 dropped fk_view_planner
 --   - domain_events: every event_type, dispatched and undispatched
 --   - view_flush_batches: one applied batch id
 
@@ -276,32 +273,6 @@ VALUES
     (2, UNHEX('AAAA0001000000000000000000000001'), 'UP', NOW(), 0),
     (3, UNHEX('AAAA0001000000000000000000000001'), 'UP', NOW(), 0),
     (1, UNHEX('AAAA0002000000000000000000000002'), 'UP', NOW(), 0);
-
--- ============================================================================
--- planner_bookmarks
--- ============================================================================
-
-INSERT IGNORE INTO planner_bookmarks (user_id, planner_id, created_at)
-VALUES
-    (1, UNHEX('AAAA0002000000000000000000000002'), NOW()),
-    (2, UNHEX('AAAA0003000000000000000000000003'), NOW());
-
--- ============================================================================
--- planner_views
--- ============================================================================
-
--- Spread over view_date, the key any future range partitioning of this table
--- splits on. The last row names a planner that does not exist: the FK is gone
--- as of V057, and the app-side purge sweep is what keeps such rows from
--- accumulating in production.
-
-INSERT IGNORE INTO planner_views (planner_id, viewer_hash, view_date, created_at)
-VALUES
-    (UNHEX('AAAA0001000000000000000000000001'), SHA2('viewer-001', 256), CURDATE(), NOW()),
-    (UNHEX('AAAA0001000000000000000000000001'), SHA2('viewer-003', 256), CURDATE() - INTERVAL 45 DAY, NOW()),
-    (UNHEX('AAAA0002000000000000000000000002'), SHA2('viewer-002', 256), CURDATE(), NOW()),
-    (UNHEX('AAAA0002000000000000000000000002'), SHA2('viewer-002', 256), CURDATE() - INTERVAL 1 DAY, NOW()),
-    (UNHEX('AAAA0009000000000000000000000009'), SHA2('viewer-004', 256), CURDATE() - INTERVAL 400 DAY, NOW());
 
 -- ============================================================================
 -- planner_comments
