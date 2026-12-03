@@ -612,8 +612,16 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: gradle
-          cache-read-only: true
+
+      - name: Restore the Gradle caches test-backend saves
+        if: ${{ !cancelled() && steps.setup-java.outcome == 'success' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-PR Gate-test-backend-${{ hashFiles('backend/*.gradle.kts', 'backend/gradle/**') }}
+          restore-keys: gradle-PR Gate-test-backend-
 
       - name: Build the backend jar
         id: backend-jar
