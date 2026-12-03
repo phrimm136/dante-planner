@@ -1,0 +1,13 @@
+id: explicit-gc-lives-in-one-class
+language: Java
+severity: error
+message: 'An explicit collection pauses every test class sharing the JVM: call support/Garbage.collect() once instead of System.gc() or Runtime.gc() (backend/src/test/CLAUDE.md, Mechanics).'
+files:
+  - src/test/java/**/*.java
+ignores:
+  - src/test/java/org/danteplanner/backend/support/Garbage.java
+rule:
+  kind: method_invocation
+  has:
+    field: name
+    regex: ^gc$
