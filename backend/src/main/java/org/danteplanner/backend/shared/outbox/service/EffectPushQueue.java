@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.sse.SsePublisher;
+import org.danteplanner.backend.shared.sse.SuspensionType;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -33,6 +34,14 @@ public final class EffectPushQueue {
         pushes.add(new BroadcastPush(excludeUserId, type, payload));
     }
 
+    public void accountSuspended(Long userId, SuspensionType type, String reason, int durationMinutes) {
+        pushes.add(new AccountSuspendedPush(userId, type, reason, durationMinutes));
+    }
+
+    public void settingsInvalidation(Long userId) {
+        pushes.add(new SettingsInvalidationPush(userId));
+    }
+
     public void flush() {
         for (EffectPush push : pushes) {
             try {
@@ -43,7 +52,8 @@ public final class EffectPushQueue {
         }
     }
 
-    private sealed interface EffectPush permits UserPush, CommentPush, BroadcastPush {
+    private sealed interface EffectPush permits UserPush, CommentPush, BroadcastPush,
+            AccountSuspendedPush, SettingsInvalidationPush {
 
         void sendVia(SsePublisher publisher);
     }
@@ -72,6 +82,23 @@ public final class EffectPushQueue {
         @Override
         public void sendVia(SsePublisher publisher) {
             publisher.publishBroadcast(excludeUserId, type, payload);
+        }
+    }
+
+    private record AccountSuspendedPush(Long userId, SuspensionType type, String reason, int durationMinutes)
+            implements EffectPush {
+
+        @Override
+        public void sendVia(SsePublisher publisher) {
+            publisher.publishAccountSuspended(userId, reason, type, durationMinutes);
+        }
+    }
+
+    private record SettingsInvalidationPush(Long userId) implements EffectPush {
+
+        @Override
+        public void sendVia(SsePublisher publisher) {
+            publisher.publishSettingsInvalidation(userId);
         }
     }
 }

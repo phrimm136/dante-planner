@@ -1,8 +1,17 @@
 package org.danteplanner.backend.integration;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import jakarta.servlet.http.Cookie;
 
@@ -21,11 +30,14 @@ import org.danteplanner.backend.shared.sse.SseChannel;
 import org.danteplanner.backend.shared.sse.SseChannelSender;
 import org.danteplanner.backend.shared.sse.SsePublisher;
 import org.danteplanner.backend.shared.sse.SseService;
+import org.danteplanner.backend.shared.security.CsrfDoubleSubmitFilter;
 import org.danteplanner.backend.shared.sse.SuspensionType;
 import org.danteplanner.backend.support.AuthCookies;
+import org.danteplanner.backend.support.CsrfMockMvcSupport;
 import org.danteplanner.backend.support.Hang;
 import org.danteplanner.backend.support.PlannerSeeds;
 import org.danteplanner.backend.support.SseStream;
+import org.danteplanner.backend.support.SseTopicRecorder;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.dto.UpdateUserSettingsRequest;
 import org.danteplanner.backend.user.entity.User;
@@ -36,9 +48,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -100,6 +115,10 @@ class SseFanoutIT extends CausalHarnessSupport {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    @Qualifier("sseLocalRedisConnectionFactory")
+    private RedisConnectionFactory sseConnectionFactory;
 
     @Test
     void fanout_WhenPublishedOnPrimary_DeliveredToLocalEmitterWithPayload() {
@@ -238,6 +257,42 @@ class SseFanoutIT extends CausalHarnessSupport {
                     .as("a planner's subscribers are sent to in registration order, and the commenter's "
                             + "stream registered before the owner's, so its own comment would precede this one")
                     .isEqualTo(marker.id().toString());
+        }
+    }
+
+    @Test
+    void settingsSave_WhenAStreamIsOpen_SendsTheClientNoSettingsEvent() throws Exception {
+        User user = user("sse-settings-quiet");
+        String entityId = "planner-" + UUID.randomUUID();
+
+        try (SseTopicRecorder recorder = SseTopicRecorder.open(sseConnectionFactory, objectMapper);
+             SseStream stream = SseStream.user(port, session(user))) {
+            assertThat(saveSettings(user, "{\"notifyComments\":false}")).isEqualTo(200);
+            recorder.awaitUserEvents(user.getId(), SseEventType.SETTINGS_INVALIDATED, Duration.ofSeconds(10));
+
+            ssePublisher.publishUserEvent(user.getId(), SseEventType.COMMENT_ADDED, entityId,
+                    Map.of("plannerId", entityId));
+
+            List<SseStream.Frame> frames = stream.framesThrough(SseEventType.COMMENT_ADDED.getValue(),
+                    data -> data.contains(entityId));
+            assertThat(frames).extracting(SseStream.Frame::event).doesNotContain("settings:invalidated");
+            assertThat(frames.getLast().data()).contains(entityId);
+        }
+    }
+
+    private int saveSettings(User user, String body) throws Exception {
+        MockHttpServletRequest csrf = CsrfMockMvcSupport.withCsrf().postProcessRequest(new MockHttpServletRequest());
+        String cookies = Stream.concat(Arrays.stream(session(user)), Arrays.stream(csrf.getCookies()))
+                .map(cookie -> cookie.getName() + "=" + cookie.getValue())
+                .collect(Collectors.joining("; "));
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/user/settings"))
+                .header("Cookie", cookies)
+                .header("Content-Type", "application/json")
+                .header(CsrfDoubleSubmitFilter.CSRF_HEADER, csrf.getHeader(CsrfDoubleSubmitFilter.CSRF_HEADER))
+                .PUT(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
         }
     }
 

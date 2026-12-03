@@ -6,11 +6,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import tools.jackson.databind.ObjectMapper;
 
+import org.danteplanner.backend.shared.outbox.repository.DomainEventRepository;
+import org.danteplanner.backend.shared.outbox.service.DomainEventRecorder;
 import org.danteplanner.backend.shared.sse.NotificationPreferenceProvider;
 import org.danteplanner.backend.shared.sse.NotificationPreferenceProvider.Preferences;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.entity.UserSettings;
+import org.danteplanner.backend.user.repository.UserRepository;
 import org.danteplanner.backend.user.repository.UserSettingsRepository;
 import org.danteplanner.backend.user.service.UserSettingsService;
 
@@ -22,6 +26,12 @@ class FakeNotificationPreferencesContractTest implements NotificationPreferences
 
     @Mock
     private UserSettingsRepository userSettingsRepository;
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private DomainEventRepository domainEventRepository;
 
     private final FakeUsers users = new FakeUsers();
     private final FakeNotificationPreferences preferences = new FakeNotificationPreferences(users);
@@ -48,7 +58,8 @@ class FakeNotificationPreferencesContractTest implements NotificationPreferences
         when(userSettingsRepository.insertDefaults(user.getId())).thenReturn(1);
         when(userSettingsRepository.findWithLockByUserId(user.getId()))
                 .thenReturn(Optional.of(UserSettings.builder().userId(user.getId()).build()));
-        UserSettingsService real = new UserSettingsService(userSettingsRepository);
+        UserSettingsService real = new UserSettingsService(userSettingsRepository, userRepository,
+                new DomainEventRecorder(domainEventRepository, new ObjectMapper(), event -> { }));
 
         assertThat(preferences.preferencesOf(user.getId())).isEqualTo(real.preferencesOf(user.getId()));
     }

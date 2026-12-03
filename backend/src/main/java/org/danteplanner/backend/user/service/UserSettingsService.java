@@ -1,15 +1,21 @@
 package org.danteplanner.backend.user.service;
 
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.shared.failure.WriteOutcome;
+import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
+import org.danteplanner.backend.shared.outbox.service.DomainEventRecorder;
 import org.danteplanner.backend.user.dto.UpdateUserSettingsRequest;
 import org.danteplanner.backend.user.dto.UserSettingsResponse;
+import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.entity.UserSettings;
 import org.danteplanner.backend.user.api.UserNotFoundException;
+import org.danteplanner.backend.user.repository.UserRepository;
 import org.danteplanner.backend.user.repository.UserSettingsRepository;
 import org.danteplanner.backend.user.validation.WrittenAccount;
 import org.danteplanner.backend.shared.sse.NotificationPreferenceProvider;
@@ -35,6 +41,8 @@ public class UserSettingsService implements NotificationPreferenceProvider {
     private static final boolean DEFAULT_NOTIFY_NEW_PUBLICATIONS = false;
 
     private final UserSettingsRepository userSettingsRepository;
+    private final UserRepository userRepository;
+    private final DomainEventRecorder eventRecorder;
 
     @Transactional(readOnly = true)
     public ScopedRead<UserSettingsResponse> getSettings(Long userId) {
@@ -56,6 +64,11 @@ public class UserSettingsService implements NotificationPreferenceProvider {
         WrittenAccount written = WrittenAccount.ofOwnAccount(userId,
                 WriteOutcome.of(userSettingsRepository.update(userId, request)));
         FreshnessDeclarations.declare(new FreshnessScope.User(written.userId()));
+        UUID publicId = userRepository.findByIdAndDeletedAtIsNull(written.userId())
+                .map(User::getPublicId)
+                .orElseThrow(() -> new UserNotFoundException(userId));
+        eventRecorder.recordDomainEvent(DomainEventType.SETTINGS_CHANGED, publicId,
+                Map.of("userId", written.userId()));
 
         log.debug("Updated settings for user {}", userId);
 

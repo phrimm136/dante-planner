@@ -22,7 +22,6 @@ import org.danteplanner.backend.user.dto.UserSettingsResponse;
 import org.danteplanner.backend.user.service.UserAccountLifecycleService;
 import org.danteplanner.backend.user.service.UserService;
 import org.danteplanner.backend.user.service.UserSettingsService;
-import org.danteplanner.backend.shared.sse.SsePublisher;
 import org.danteplanner.backend.shared.util.CookieConstants;
 import org.danteplanner.backend.shared.util.CookieUtils;
 import org.danteplanner.backend.shared.ratelimit.RateLimitExempt;
@@ -47,7 +46,6 @@ public class UserController {
     private final UserAccountLifecycleService lifecycleService;
     private final UserService userService;
     private final UserSettingsService userSettingsService;
-    private final SsePublisher ssePublisher;
     private final EpithetConfig epithetConfig;
     private final SessionEndHandler sessionEndHandler;
     private final CookieUtils cookieUtils;
@@ -58,7 +56,6 @@ public class UserController {
             UserAccountLifecycleService lifecycleService,
             UserService userService,
             UserSettingsService userSettingsService,
-            SsePublisher ssePublisher,
             EpithetConfig epithetConfig,
             SessionEndHandler sessionEndHandler,
             CookieUtils cookieUtils,
@@ -67,7 +64,6 @@ public class UserController {
         this.lifecycleService = lifecycleService;
         this.userService = userService;
         this.userSettingsService = userSettingsService;
-        this.ssePublisher = ssePublisher;
         this.epithetConfig = epithetConfig;
         this.sessionEndHandler = sessionEndHandler;
         this.cookieUtils = cookieUtils;
@@ -122,9 +118,7 @@ public class UserController {
     public ResponseEntity<UserSettingsResponse> updateSettings(
             Viewer.Member member,
             @Valid @RequestBody UpdateUserSettingsRequest request) {
-        UserSettingsResponse settings = userSettingsService.updateSettings(member.userId(), request);
-        ssePublisher.publishSettingsInvalidation(member.userId());
-        return ResponseEntity.ok(settings);
+        return ResponseEntity.ok(userSettingsService.updateSettings(member.userId(), request));
     }
 
     private List<SessionToken> sessionTokens(HttpServletRequest request) {

@@ -22,7 +22,7 @@ public record ModerationActionResponse(
                 .actionType(action.getActionType().name())
                 .targetType(action.getTargetType().name())
                 .targetUuid(action.getTargetUuid() != null ? action.getTargetUuid() : "")
-                .reason(action.getReason() != null ? action.getReason() : "")
+                .reason(action.getReason())
                 .durationMinutes(action.getDurationMinutes() != null ? action.getDurationMinutes() : 0)
                 .createdAt(action.getCreatedAt())
                 .actorUsernameEpithet(actorEpithet)

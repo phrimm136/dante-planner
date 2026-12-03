@@ -5,9 +5,13 @@ import org.danteplanner.backend.user.dto.UpdateUserSettingsRequest;
 import org.danteplanner.backend.user.dto.UserSettingsResponse;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
+import org.danteplanner.backend.shared.outbox.entity.DomainEvent;
+import org.danteplanner.backend.shared.outbox.repository.DomainEventRepository;
+import org.danteplanner.backend.shared.outbox.service.DomainEventRecorder;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.entity.UserSettings;
+import org.danteplanner.backend.user.repository.UserRepository;
 import org.danteplanner.backend.user.repository.UserSettingsRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -15,9 +19,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.danteplanner.backend.support.Rejections.assertRejected;
@@ -35,6 +42,12 @@ class UserSettingsServiceTest {
     @Mock
     private UserSettingsRepository userSettingsRepository;
 
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private DomainEventRepository domainEventRepository;
+
     private UserSettingsService userSettingsService;
 
     private User testUser;
@@ -42,9 +55,17 @@ class UserSettingsServiceTest {
 
     @BeforeEach
     void setUp() {
-        userSettingsService = new UserSettingsService(userSettingsRepository);
+        userSettingsService = new UserSettingsService(userSettingsRepository, userRepository,
+                new DomainEventRecorder(domainEventRepository, new ObjectMapper(), event -> { }));
 
         testUser = TestDataFactory.unsavedUser(123L);
+        ReflectionTestUtils.setField(testUser, "publicId", UUID.randomUUID());
+        lenient().when(userRepository.findByIdAndDeletedAtIsNull(testUser.getId())).thenReturn(Optional.of(testUser));
+        lenient().when(domainEventRepository.insert(any(DomainEvent.class))).thenAnswer(invocation -> {
+            DomainEvent event = invocation.getArgument(0);
+            ReflectionTestUtils.setField(event, "id", 1L);
+            return event;
+        });
 
         existingSettings = UserSettings.builder()
                 .userId(testUser.getId())
