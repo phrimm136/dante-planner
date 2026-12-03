@@ -1,0 +1,24 @@
+id: explicit-gc-lives-in-one-class
+valid:
+  - |
+    class A {
+      @Test
+      void m() {
+        Garbage.collect();
+      }
+    }
+invalid:
+  - |
+    class A {
+      @Test
+      void m() {
+        System.gc();
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Runtime.getRuntime().gc();
+      }
+    }

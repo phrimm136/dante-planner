@@ -1,0 +1,22 @@
+id: explicit-gc-lives-in-one-class
+snapshots:
+  "class A {\n  @Test\n  void m() {\n    Runtime.getRuntime().gc();\n  }\n}\n":
+    labels:
+    - source: Runtime.getRuntime().gc()
+      style: primary
+      start: 35
+      end: 60
+    - source: gc
+      style: secondary
+      start: 56
+      end: 58
+  "class A {\n  @Test\n  void m() {\n    System.gc();\n  }\n}\n":
+    labels:
+    - source: System.gc()
+      style: primary
+      start: 35
+      end: 46
+    - source: gc
+      style: secondary
+      start: 42
+      end: 44

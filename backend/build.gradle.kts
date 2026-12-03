@@ -191,7 +191,11 @@ tasks.withType<Test> {
     //
     // The code cache is sized up because a fork hosting the whole suite loads enough classes to
     // exhaust the adapter space ("Out of space in CodeCache for adapters").
-    jvmArgs("-XX:TieredStopAtLevel=1", "-XX:+UseG1GC", "-XX:+HeapDumpOnOutOfMemoryError",
+    //
+    // An explicit collection runs concurrently: the fork hosts every class at once, and a
+    // stop-the-world System.gc() in one test would pause the wait bounds of all the others.
+    jvmArgs("-XX:TieredStopAtLevel=1", "-XX:+UseG1GC", "-XX:+ExplicitGCInvokesConcurrent",
+            "-XX:+HeapDumpOnOutOfMemoryError",
             "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30",
             "-XX:ReservedCodeCacheSize=256m", "-Djdk.virtualThreadScheduler.parallelism=2",
             "-XX:FlightRecorderOptions:stackdepth=2048")

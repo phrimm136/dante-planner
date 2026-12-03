@@ -13,6 +13,7 @@ import org.danteplanner.backend.shared.gtid.GtidCapturingDataSource;
 import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
 import org.danteplanner.backend.shared.gtid.TrackedPrimary;
 import org.danteplanner.backend.shared.gtid.TrackingFacts;
+import org.danteplanner.backend.support.Garbage;
 import org.danteplanner.backend.support.Hang;
 
 import org.junit.jupiter.api.AfterEach;
@@ -36,7 +37,6 @@ class GtidCaptureSourceIT {
 
     private static final String OWN_GTID_SET = "^[0-9a-f-]{36}:(\\d+)-\\1$";
     private static final String INSERT = "INSERT INTO capture_probe () VALUES ()";
-    private static final int GC_LEASES = 50;
 
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private final GtidWriteCapture capture = new GtidWriteCapture(meters);
@@ -116,10 +116,8 @@ class GtidCaptureSourceIT {
     void commit_WhenGarbageWasCollectedBetweenLeases_IsCaptured() throws SQLException {
         try (HikariDataSource pool = singleConnectionPool()) {
             GtidCapturingDataSource dataSource = capturing(pool);
-            for (int lease = 0; lease < GC_LEASES; lease++) {
-                dataSource.getConnection().close();
-                System.gc();
-            }
+            dataSource.getConnection().close();
+            Garbage.collect();
 
             commit(dataSource, INSERT);
         }
