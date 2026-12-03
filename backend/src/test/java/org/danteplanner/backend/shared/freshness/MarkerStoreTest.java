@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
@@ -17,6 +18,9 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import ch.qos.logback.classic.Level;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -80,6 +84,27 @@ class MarkerStoreTest {
     void highestSequences_WhenTheUuidIsUpperCase_KeysItLowerCase() {
         assertThat(MarkerStore.highestSequences(SERVER_A.toUpperCase(Locale.ROOT) + ":1-5"))
                 .containsExactly(Map.entry(SERVER_A, 5L));
+    }
+
+    static Stream<Arguments> taggedSets() {
+        String upper = SERVER_A.toUpperCase(Locale.ROOT);
+        return Stream.of(
+                Arguments.of(upper + ":1-5:tag:1-3:7", Map.of(SERVER_A, 5L, SERVER_A + ":tag", 7L)),
+                Arguments.of(upper + ":TAG:4", Map.of(SERVER_A + ":tag", 4L)),
+                Arguments.of(upper + ":1-5:7-9:12", Map.of(SERVER_A, 12L)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("taggedSets")
+    void highestSequences_WhenTheSetCarriesTags_KeepsEachTagsHighestSequenceApart(
+            String gtidSet, Map<String, Long> highest) {
+        assertThat(MarkerStore.highestSequences(gtidSet)).isEqualTo(highest);
+    }
+
+    @Test
+    void viewOf_WhenAFieldIsTagged_ReadsBackAsATaggedSet() {
+        assertThat(MarkerStore.viewOf(Map.of(SERVER_A + ":tag", "7", SERVER_A, "5")))
+                .isEqualTo(new MarkerStore.MarkerView.At(SERVER_A + ":1-5," + SERVER_A + ":tag:1-7"));
     }
 
     @Test

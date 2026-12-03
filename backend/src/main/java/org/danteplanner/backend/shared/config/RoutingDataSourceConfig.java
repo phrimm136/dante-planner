@@ -1,5 +1,6 @@
 package org.danteplanner.backend.shared.config;
 
+import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -23,6 +24,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import org.danteplanner.backend.shared.failure.OnUndeclared;
 import org.danteplanner.backend.shared.gtid.GtidCapturingDataSource;
 import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
+import org.danteplanner.backend.shared.gtid.TrackedPrimary;
+import org.danteplanner.backend.shared.gtid.TrackingFacts;
 
 /**
  * Boot's pool-metrics post-processor binds {@code hikaricp_*} meters onto {@code DataSource}
@@ -92,14 +95,18 @@ public class RoutingDataSourceConfig {
     }
 
     @Bean
+    public TrackedPrimary trackedPrimary(@Qualifier("primaryPool") HikariDataSource primaryPool) throws SQLException {
+        return TrackedPrimary.of(TrackingFacts.read(primaryPool), primaryPool);
+    }
+
+    @Bean
     @Primary
     public DataSource dataSource(
             GtidWriteCapture gtidWriteCapture,
             UndeclaredPrimaryAccessGuard undeclaredGuard,
-            @Qualifier("primaryPool") HikariDataSource primaryPool,
+            TrackedPrimary trackedPrimary,
             ReadSourceSelector readSourceSelector) {
-        // The committed GTID lives as session state on the physical connection.
-        DataSource primary = new GtidCapturingDataSource(primaryPool, gtidWriteCapture);
+        DataSource primary = new GtidCapturingDataSource(trackedPrimary, gtidWriteCapture);
         Map<Object, Object> targets = new HashMap<>();
         targets.put(RoutingKey.PRIMARY, primary);
         targets.put(RoutingKey.REPLICA, readSourceSelector);

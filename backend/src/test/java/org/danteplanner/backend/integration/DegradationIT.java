@@ -11,12 +11,13 @@ import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.Cookie;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.danteplanner.backend.auth.token.JwtTokenService;
@@ -27,6 +28,7 @@ import org.danteplanner.backend.planner.dto.UpsertPlannerRequest;
 import org.danteplanner.backend.planner.scheduler.ViewFlushBatchCleanupJob;
 import org.danteplanner.backend.shared.config.FrontendProperties;
 import org.danteplanner.backend.shared.config.LoginRedirect;
+import org.danteplanner.backend.shared.gtid.GtidCapturingDataSource;
 import org.danteplanner.backend.shared.ratelimit.ChargeKey;
 import org.danteplanner.backend.shared.ratelimit.RateLimitPolicy;
 import org.danteplanner.backend.shared.ratelimit.RateLimitService;
@@ -167,6 +169,7 @@ class DegradationIT {
                     "--log-bin=mysql-bin",
                     "--binlog-format=ROW",
                     "--gtid-mode=ON",
+                    "--session-track-gtids=OWN_GTID",
                     "--enforce-gtid-consistency=ON",
                     // The data directory is a tmpfs, so a large buffer pool caches RAM in
                     // RAM; a test database is a schema and a few hundred rows.
@@ -279,7 +282,8 @@ class DegradationIT {
 
     @DynamicPropertySource
     static void harnessProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", DegradationIT::primaryUrlThroughProxy);
+        registry.add("spring.datasource.url",
+                () -> JdbcUrls.withSessionStateTracking(primaryUrlThroughProxy()));
         registry.add("spring.datasource.username", PRIMARY::getUsername);
         registry.add("spring.datasource.password", PRIMARY::getPassword);
         registry.add("spring.flyway.url", PRIMARY::getJdbcUrl);
@@ -335,7 +339,7 @@ class DegradationIT {
     }
 
     @AfterEach
-    void restoreDegradationPaths() throws IOException {
+    void restoreDegradationPaths() throws IOException, SQLException {
         for (Toxic toxic : AUTH_REDIS_PROXY.toxics().getAll()) {
             toxic.remove();
         }
@@ -405,7 +409,7 @@ class DegradationIT {
      * refills inside that window is half-open while eviction has already run. The next test then
      * draws it and its first statement dies on a socket the cut killed.</p>
      */
-    private void awaitLivePooledConnections() {
+    private void awaitLivePooledConnections() throws SQLException {
         for (DataSource target : resolvedTargets(appDataSource)) {
             DataAccessException unreachable = null;
             for (int attempt = 0; attempt < CONNECTION_PROBE_ATTEMPTS; attempt++) {
@@ -431,7 +435,7 @@ class DegradationIT {
      * without this the next test can be handed a dead socket and fail with {@code EOFException} on
      * its first statement.
      */
-    private void evictPooledPrimaryConnections() {
+    private void evictPooledPrimaryConnections() throws SQLException {
         for (DataSource target : resolvedTargets(appDataSource)) {
             if (target instanceof HikariDataSource hikari && hikari.isRunning()) {
                 hikari.getHikariPoolMXBean().softEvictConnections();
@@ -443,13 +447,19 @@ class DegradationIT {
      * Descends to the pools themselves. Probing the injected datasource instead would route rather
      * than reach a pool: the routing key is resolved from the transaction, and there is none here.
      */
-    private static List<DataSource> resolvedTargets(DataSource dataSource) {
+    private static List<DataSource> resolvedTargets(DataSource dataSource) throws SQLException {
         if (dataSource instanceof LazyConnectionDataSourceProxy lazy) {
             return resolvedTargets(lazy.getTargetDataSource());
         }
+        if (dataSource instanceof GtidCapturingDataSource capturing) {
+            return List.of(capturing.unwrap(HikariDataSource.class));
+        }
         if (dataSource instanceof AbstractRoutingDataSource routing) {
-            Map<Object, DataSource> resolved = routing.getResolvedDataSources();
-            return List.copyOf(resolved.values());
+            List<DataSource> targets = new ArrayList<>();
+            for (DataSource resolved : routing.getResolvedDataSources().values()) {
+                targets.addAll(resolvedTargets(resolved));
+            }
+            return List.copyOf(targets);
         }
         return List.of(dataSource);
     }
@@ -664,7 +674,8 @@ class DegradationIT {
     }
 
     @Test
-    void restoreDegradationPaths_WhenAuthRedisCutOpenedTheMarkerBreakers_LeavesThemClosed() throws IOException {
+    void restoreDegradationPaths_WhenAuthRedisCutOpenedTheMarkerBreakers_LeavesThemClosed()
+            throws IOException, SQLException {
         cutAuthRedis();
         MarkerSourceBreakers.awaitOpen(roleHealth);
 

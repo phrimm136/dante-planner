@@ -48,6 +48,7 @@ import org.hibernate.validator.constraints.time.DurationMin;
 
 import org.danteplanner.backend.shared.config.BoundedRedisConnections;
 import org.danteplanner.backend.shared.failure.OnUndeclared;
+import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
 import org.danteplanner.backend.shared.redis.RedisRole;
 import org.danteplanner.backend.shared.redis.RedisRoleHealth;
 
@@ -63,8 +64,6 @@ public class MarkerStore implements AutoCloseable {
 
     private static final String SEQUENCE_RANGE_START = ":1-";
     private static final String SOURCE_SEPARATOR = ",";
-    private static final String INTERVAL_SEPARATOR = ":";
-    private static final char RANGE_SEPARATOR = '-';
 
     public sealed interface MarkerView {
 
@@ -216,19 +215,10 @@ public class MarkerStore implements AutoCloseable {
     }
 
     static Map<String, Long> highestSequences(String gtidSet) {
-        Map<String, Long> highest = new TreeMap<>();
-        for (String sourceSet : gtidSet.split(SOURCE_SEPARATOR)) {
-            String[] parts = sourceSet.trim().split(INTERVAL_SEPARATOR);
-            String uuid = parts[0].toLowerCase(Locale.ROOT);
-            for (int i = 1; i < parts.length; i++) {
-                highest.merge(uuid, intervalEnd(parts[i]), Math::max);
-            }
-        }
-        return highest;
-    }
-
-    private static long intervalEnd(String interval) {
-        int dash = interval.indexOf(RANGE_SEPARATOR);
-        return Long.parseLong(dash < 0 ? interval : interval.substring(dash + 1));
+        return GtidWriteCapture.intervalsOf(gtidSet).collect(Collectors.toMap(
+                interval -> interval.key().toLowerCase(Locale.ROOT),
+                GtidWriteCapture.KeyedInterval::end,
+                Math::max,
+                TreeMap::new));
     }
 }

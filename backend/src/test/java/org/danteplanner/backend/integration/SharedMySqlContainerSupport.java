@@ -52,6 +52,7 @@ public abstract class SharedMySqlContainerSupport {
                     "--sync-binlog=0",
                     "--innodb-doublewrite=0",
                     "--skip-log-bin",
+                    "--session-track-gtids=OWN_GTID",
                     "--performance-schema=OFF",
                     "--skip-name-resolve",
                     // Every cached context keeps its pool open, and concurrent classes raise how
@@ -118,7 +119,7 @@ public abstract class SharedMySqlContainerSupport {
      * @return the shared JDBC URL, for subclasses that also bind a replica to it
      */
     protected static String registerSharedMysql(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
+        registry.add("spring.datasource.url", () -> JdbcUrls.withSessionStateTracking(MYSQL.getJdbcUrl()));
         registry.add("spring.datasource.username", MYSQL::getUsername);
         registry.add("spring.datasource.password", MYSQL::getPassword);
         registry.add("spring.flyway.url", MYSQL::getJdbcUrl);

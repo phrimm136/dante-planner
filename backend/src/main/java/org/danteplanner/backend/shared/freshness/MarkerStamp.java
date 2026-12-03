@@ -28,29 +28,24 @@ public class MarkerStamp {
 
     public void stamp() {
         switch (writeCapture.takeCapture()) {
-            case GtidWriteCapture.CaptureOutcome.Taken taken -> stamp(taken.capture());
+            case GtidWriteCapture.CaptureOutcome.Taken taken -> stamp(taken.gtidSet());
             case GtidWriteCapture.CaptureOutcome.NothingCaptured nothing -> { }
         }
     }
 
-    private void stamp(GtidWriteCapture.Capture capture) {
+    private void stamp(String gtidSet) {
         switch (FreshnessDeclarations.declaration()) {
-            case FreshnessDeclaration.Scopes scopes -> markerStore.raise(scopes.scopes(), capture.gtidSet());
+            case FreshnessDeclaration.Scopes scopes -> markerStore.raise(scopes.scopes(), gtidSet);
             case FreshnessDeclaration.None none -> {
             }
-            case FreshnessDeclaration.Undeclared nothingDeclared -> judgeUndeclared(capture);
+            case FreshnessDeclaration.Undeclared nothingDeclared -> judgeUndeclared();
         }
     }
 
-    private void judgeUndeclared(GtidWriteCapture.Capture capture) {
-        switch (capture.origin()) {
-            case TRACKER -> {
-                switch (onUndeclared) {
-                    case FAIL -> throw new IllegalStateException(UNDECLARED_MESSAGE);
-                    case COUNT -> undeclared.increment();
-                }
-            }
-            case FALLBACK -> { }
+    private void judgeUndeclared() {
+        switch (onUndeclared) {
+            case FAIL -> throw new IllegalStateException(UNDECLARED_MESSAGE);
+            case COUNT -> undeclared.increment();
         }
     }
 }

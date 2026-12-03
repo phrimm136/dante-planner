@@ -38,8 +38,8 @@ public class FreshnessConfig {
     private static final String STAMP_URL_PATTERN = "/api/*";
 
     /**
-     * Takes no DataSource: commits are reported by {@link GtidCapturingDataSource} from the
-     * connection that made them, so this holds only the per-request accumulator. The datasource
+     * Takes no DataSource: commits are reported by the listener {@link GtidCapturingDataSource}
+     * registers on every connection it lends, so this holds only the per-request accumulator. The datasource
      * depends on this bean, not the other way round.
      */
     @Bean

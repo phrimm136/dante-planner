@@ -908,7 +908,7 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
     }
 
     private String requestGtid() {
-        return writeCapture.taken().getFirst().gtidSet();
+        return writeCapture.taken().getFirst();
     }
 
     private static Map<String, String> highestSequences(String gtidSet) {

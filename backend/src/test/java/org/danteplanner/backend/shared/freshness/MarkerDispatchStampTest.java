@@ -18,7 +18,6 @@ import org.danteplanner.backend.shared.config.ReadSourceProperties;
 import org.danteplanner.backend.shared.config.ReadSourceSelector;
 import org.danteplanner.backend.shared.failure.OnUndeclared;
 import org.danteplanner.backend.shared.failure.Option;
-import org.danteplanner.backend.shared.gtid.GtidOrigin;
 import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
 import org.danteplanner.backend.shared.redis.RedisRoleHealth;
 
@@ -113,7 +112,7 @@ class MarkerDispatchStampTest {
     @Test
     void raise_WhenAGtidIsCapturedAndAUserScopeDeclared_RaisesItOnceAndNothingOnTheSecondCall() {
         stamp.around(() -> {
-            writeCapture.recordCommit(DISPATCH_GTID, GtidOrigin.TRACKER);
+            writeCapture.recordCommit(DISPATCH_GTID);
             FreshnessDeclarations.declare(new FreshnessScope.User(7));
             stamp.raise();
             stamp.raise();
@@ -126,7 +125,7 @@ class MarkerDispatchStampTest {
     @Test
     void raise_WhenTheDeclarationIsNone_RaisesNothing() {
         stamp.around(() -> {
-            writeCapture.recordCommit(DISPATCH_GTID, GtidOrigin.TRACKER);
+            writeCapture.recordCommit(DISPATCH_GTID);
             FreshnessDeclarations.declareNone("outbox bookkeeping");
             stamp.raise();
         });
@@ -136,7 +135,7 @@ class MarkerDispatchStampTest {
 
     @Test
     void raise_WhenNoWindowIsOpen_RaisesNothing() {
-        writeCapture.recordCommit(DISPATCH_GTID, GtidOrigin.TRACKER);
+        writeCapture.recordCommit(DISPATCH_GTID);
         FreshnessDeclarations.declare(new FreshnessScope.User(7));
 
         stamp.raise();

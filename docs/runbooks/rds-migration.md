@@ -209,10 +209,11 @@ aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "<EC2_INSTAN
 > discovering it mid-build (same SSM transport as 0.7/0.8):
 ```sql
 SET SESSION session_track_gtids = OWN_GTID;   -- must not error
--- then any write + confirm the OK packet carries the GTID (or fallback: SELECT @@gtid_executed)
+-- then any write + confirm the OK packet carries the GTID
 ```
-- [ ] Settable on RDS: yes / no. If no → 034's gate falls back to `SELECT @@gtid_executed` post-commit
-      (one extra round trip); record the finding in `docs/legacy/tasks/034-multi-region-k8s-architecture/mechanics.md` §9.
+- [ ] Settable on RDS and set: yes / no. It must be yes: a routing-enabled application refuses to boot
+      without own-GTID tracking, and there is no fallback. Record the finding in
+      `docs/legacy/tasks/034-multi-region-k8s-architecture/mechanics.md` §9.
 
 ### 0.10 Prepare Commit 2 (DO NOT MERGE yet)
 - [ ] Branch with: `docker-compose.yml` — remove `mysql` service + `backend.depends_on.mysql`;

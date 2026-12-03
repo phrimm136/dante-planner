@@ -19,7 +19,6 @@ import org.danteplanner.backend.shared.config.ChosenReadSource;
 import org.danteplanner.backend.shared.config.ReadSourceSelector;
 import org.danteplanner.backend.shared.failure.OnUndeclared;
 import org.danteplanner.backend.shared.failure.Option;
-import org.danteplanner.backend.shared.gtid.GtidOrigin;
 import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,7 +53,7 @@ class FreshnessStampFilterTest {
         return (request, response) -> {
             FreshnessDeclarations.declare(scopes);
             if (gtid != null) {
-                writeCapture.recordCommit(gtid, GtidOrigin.TRACKER);
+                writeCapture.recordCommit(gtid);
             }
         };
     }
@@ -181,7 +180,7 @@ class FreshnessStampFilterTest {
         RuntimeException boom = new RuntimeException("chain blew up");
         FilterChain throwingChain = (req, res) -> {
             FreshnessDeclarations.declare(new FreshnessScope.Global());
-            writeCapture.recordCommit(GTID, GtidOrigin.TRACKER);
+            writeCapture.recordCommit(GTID);
             throw boom;
         };
 

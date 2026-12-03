@@ -15,6 +15,8 @@ import org.danteplanner.backend.shared.config.RoutingKey;
 import org.danteplanner.backend.shared.config.UndeclaredPrimaryAccessGuard;
 import org.danteplanner.backend.shared.failure.OnUndeclared;
 import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
+import org.danteplanner.backend.shared.gtid.TrackedPrimary;
+import org.danteplanner.backend.shared.gtid.TrackingFacts;
 
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
@@ -79,7 +81,7 @@ class RoutingDataSourceConfigTest {
         DataSource dataSource = config.dataSource(
                 new GtidWriteCapture(meterRegistry),
                 new UndeclaredPrimaryAccessGuard(meterRegistry, OnUndeclared.COUNT),
-                new HikariDataSource(),
+                TrackedPrimary.of(new TrackingFacts("OWN_GTID", true), new HikariDataSource()),
                 selector);
         LazyConnectionDataSourceProxy lazy = (LazyConnectionDataSourceProxy) dataSource;
         return (AbstractRoutingDataSource) lazy.getTargetDataSource();

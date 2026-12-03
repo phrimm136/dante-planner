@@ -34,8 +34,8 @@ services:
       # tick that proves nothing. Suite C belongs on docker-compose.multiregion.yml, where the
       # replica is real and the lag is a knob (SOURCE_DELAY).
       DATASOURCE_ROUTING_ENABLED: "true"
-      # trackSessionState is not optional here: without it Connector/J never exposes the
-      # server's GTID tracking, capture falls to the fallback branch.
+      # trackSessionState is not optional here: without it Connector/J never reports the commit's
+      # own GTID, and the application refuses to boot.
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE}?sslMode=REQUIRED&serverTimezone=UTC&allowPublicKeyRetrieval=true&trackSessionState=true
       SPRING_DATASOURCE_USERNAME: ${MYSQL_USER}
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD}

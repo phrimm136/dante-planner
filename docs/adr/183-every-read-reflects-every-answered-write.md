@@ -40,7 +40,8 @@ epic: none · pr: none · supersedes: 008 @ryw @gtid @cookie, 008 @gtid @capture
   the writes of the connection it runs on, so each pod raises markers on one dedicated, long-lived
   connection: concurrent requests queue their raises, one thread sends a batch and a single `WAIT`
   for it, then releases every request in the batch. GTIDs are captured
-  only when a non-readOnly MySQL transaction commits.
+  whenever the response to a statement names one: each write a connection commits, inside a
+  transaction or on its own.
   REJECTED: an author change declaring each of the user's planners — the write's marker count
   grows with the user's planners, and the comment threads that render the author are missed.
   REJECTED: a scope per screen (owner list, author, thread, inbox, settings and moderation apart)

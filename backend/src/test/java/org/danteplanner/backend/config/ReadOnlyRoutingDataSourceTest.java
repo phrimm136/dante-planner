@@ -1,11 +1,11 @@
 package org.danteplanner.backend.config;
 
-import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.SQLSyntaxErrorException;
 import java.sql.SQLTransientConnectionException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -22,6 +22,8 @@ import org.danteplanner.backend.shared.failure.OnUndeclared;
 import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.gtid.GtidCapturingDataSource;
 import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
+import org.danteplanner.backend.shared.gtid.TrackedPrimary;
+import org.danteplanner.backend.shared.gtid.TrackingFacts;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +36,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import com.mysql.cj.jdbc.JdbcConnection;
+import com.mysql.cj.protocol.ServerSessionStateController;
 
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -73,6 +78,19 @@ class ReadOnlyRoutingDataSourceTest {
 
     @Mock
     private Connection primaryReadConnection;
+
+    @Mock
+    private JdbcConnection primaryPhysical;
+
+    private static final class RecordingController implements ServerSessionStateController {
+
+        private final List<SessionStateChangesListener> listeners = new ArrayList<>();
+
+        @Override
+        public void addSessionStateChangesListener(SessionStateChangesListener listener) {
+            listeners.add(listener);
+        }
+    }
 
     @BeforeEach
     void clearThreadRoutingState() {
@@ -114,7 +132,8 @@ class ReadOnlyRoutingDataSourceTest {
     }
 
     private static DataSource capturing(DataSource pool) {
-        return new GtidCapturingDataSource(pool, new GtidWriteCapture(new SimpleMeterRegistry()));
+        return new GtidCapturingDataSource(TrackedPrimary.of(new TrackingFacts("OWN_GTID", true), pool),
+                new GtidWriteCapture(new SimpleMeterRegistry()));
     }
 
     private UndeclaredPrimaryAccessGuard guard(OnUndeclared onUndeclared, boolean armed) {
@@ -272,14 +291,17 @@ class ReadOnlyRoutingDataSourceTest {
 
     @Test
     void getConnection_WhenAWriteConnects_LendsThroughTheCapturingPrimaryAndRecordsNothing() throws SQLException {
+        RecordingController controller = new RecordingController();
         when(primary.getConnection()).thenReturn(primaryConnection);
+        when(primaryConnection.unwrap(JdbcConnection.class)).thenReturn(primaryPhysical);
+        when(primaryPhysical.getServerSessionStateController()).thenReturn(controller);
         ReadOnlyRoutingDataSource routing = routing(capturing(primary), seoulSelector());
         TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);
 
         Connection lent = routing.getConnection();
 
-        assertThat(lent).isNotSameAs(primaryConnection);
-        assertThat(Proxy.isProxyClass(lent.getClass())).isTrue();
+        assertThat(lent).isSameAs(primaryConnection);
+        assertThat(controller.listeners).hasSize(1);
         verify(primary).getConnection();
         verify(primaryReadPool, never()).getConnection();
         assertThat(ChosenReadSource.source().map(ReadSourceSelector.Source::name)).isInstanceOf(Option.None.class);

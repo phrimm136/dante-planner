@@ -133,6 +133,7 @@ class RedisConnectionRecoveryIT {
                     "--log-bin=mysql-bin",
                     "--binlog-format=ROW",
                     "--gtid-mode=ON",
+                    "--session-track-gtids=OWN_GTID",
                     "--enforce-gtid-consistency=ON",
                     // The data directory is a tmpfs, so a large buffer pool caches RAM in
                     // RAM; a test database is a schema and a few hundred rows.
@@ -219,7 +220,8 @@ class RedisConnectionRecoveryIT {
 
     @DynamicPropertySource
     static void harnessProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", PRIMARY::getJdbcUrl);
+        registry.add("spring.datasource.url",
+                () -> JdbcUrls.withSessionStateTracking(PRIMARY.getJdbcUrl()));
         registry.add("spring.datasource.username", PRIMARY::getUsername);
         registry.add("spring.datasource.password", PRIMARY::getPassword);
         registry.add("spring.flyway.url", PRIMARY::getJdbcUrl);

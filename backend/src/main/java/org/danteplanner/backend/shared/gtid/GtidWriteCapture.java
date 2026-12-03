@@ -1,15 +1,16 @@
 package org.danteplanner.backend.shared.gtid;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-
-import org.springframework.util.StringUtils;
+import java.util.stream.Stream;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -20,61 +21,58 @@ import org.danteplanner.backend.shared.failure.Option;
 
 public class GtidWriteCapture {
 
-    public record Capture(String gtidSet, GtidOrigin origin) {
-    }
-
     public sealed interface CaptureOutcome extends CommandOutcome {
 
-        record Taken(Capture capture) implements CaptureOutcome {
+        record Taken(String gtidSet) implements CaptureOutcome {
         }
 
         record NothingCaptured() implements CaptureOutcome {
         }
     }
 
-    private final Counter trackerCaptures;
-    private final Counter fallbackCaptures;
+    private static final Set<String> EMPTY = Set.of();
+    private static final String SOURCE_SEPARATOR = ",";
+    private static final String SEGMENT_SEPARATOR = ":";
+
+    private final Counter captures;
 
     @MutableState
-    private final ThreadLocal<Accumulator> accumulator = new ThreadLocal<>();
+    private final ThreadLocal<Set<String>> accumulator = new ThreadLocal<>();
 
     public GtidWriteCapture(MeterRegistry meterRegistry) {
-        this.trackerCaptures = meterRegistry.counter("gtid.capture", "source", GtidOrigin.TRACKER.tag());
-        this.fallbackCaptures = meterRegistry.counter("gtid.capture", "source", GtidOrigin.FALLBACK.tag());
+        this.captures = meterRegistry.counter("gtid.capture");
     }
 
     public void begin() {
-        accumulator.set(Accumulator.EMPTY);
+        accumulator.set(EMPTY);
     }
 
     public boolean isWindowOpen() {
         return accumulator.get() != null;
     }
 
-    public void recordCommit(String gtid, GtidOrigin origin) {
-        Accumulator acc = accumulator.get();
-        if (acc == null || !StringUtils.hasText(gtid)) {
+    public void recordCommit(String gtid) {
+        Set<String> acc = accumulator.get();
+        if (acc == null) {
             return;
         }
-        accumulator.set(acc.with(gtid.replaceAll("\\s+", ""), origin));
-        switch (origin) {
-            case TRACKER -> trackerCaptures.increment();
-            case FALLBACK -> fallbackCaptures.increment();
-        }
+        Set<String> grown = new LinkedHashSet<>(acc);
+        grown.add(gtid.replaceAll("\\s+", ""));
+        accumulator.set(Collections.unmodifiableSet(grown));
+        captures.increment();
     }
 
     public Option<String> pollCapturedGtid() {
         return Option.fromNullable(accumulator.get())
-                .filter(acc -> !acc.gtids().isEmpty())
-                .map(acc -> unionGtidSets(acc.gtids()));
+                .filter(acc -> !acc.isEmpty())
+                .map(GtidWriteCapture::unionGtidSets);
     }
 
     public CaptureOutcome takeCapture() {
-        Accumulator acc = accumulator.get();
         return switch (pollCapturedGtid()) {
             case Option.Some<String>(String gtid) -> {
-                accumulator.set(Accumulator.EMPTY);
-                yield new CaptureOutcome.Taken(new Capture(gtid, acc.origin()));
+                accumulator.set(EMPTY);
+                yield new CaptureOutcome.Taken(gtid);
             }
             case Option.None<String>() -> new CaptureOutcome.NothingCaptured();
         };
@@ -90,19 +88,12 @@ public class GtidWriteCapture {
      * {@code …:100-101}) and joins ranges from distinct sources comma-separated.
      */
     public static String unionGtidSets(Set<String> gtids) {
-        Map<String, List<long[]>> intervalsByUuid = new TreeMap<>();
-        for (String gtidSet : gtids) {
-            for (String sourceSet : gtidSet.split(",")) {
-                String[] parts = sourceSet.split(":");
-                List<long[]> intervals =
-                        intervalsByUuid.computeIfAbsent(parts[0], uuid -> new ArrayList<>());
-                for (int i = 1; i < parts.length; i++) {
-                    intervals.add(parseInterval(parts[i]));
-                }
-            }
-        }
+        Map<String, List<long[]>> intervalsByKey = new TreeMap<>();
+        gtids.stream().flatMap(GtidWriteCapture::intervalsOf).forEach(interval -> intervalsByKey
+                .computeIfAbsent(interval.key(), key -> new ArrayList<>())
+                .add(new long[] {interval.start(), interval.end()}));
         StringBuilder result = new StringBuilder();
-        for (Map.Entry<String, List<long[]>> entry : intervalsByUuid.entrySet()) {
+        for (Map.Entry<String, List<long[]>> entry : intervalsByKey.entrySet()) {
             if (result.length() > 0) {
                 result.append(',');
             }
@@ -114,15 +105,36 @@ public class GtidWriteCapture {
         return result.toString();
     }
 
-    private static long[] parseInterval(String range) {
+    public static Stream<KeyedInterval> intervalsOf(String gtidSet) {
+        return Arrays.stream(gtidSet.split(SOURCE_SEPARATOR)).flatMap(GtidWriteCapture::sourceIntervals);
+    }
+
+    public record KeyedInterval(String key, long start, long end) {
+    }
+
+    private static Stream<KeyedInterval> sourceIntervals(String sourceSet) {
+        String[] segments = sourceSet.trim().split(SEGMENT_SEPARATOR);
+        String uuid = segments[0];
+        String key = uuid;
+        List<KeyedInterval> intervals = new ArrayList<>();
+        for (int i = 1; i < segments.length; i++) {
+            String segment = segments[i];
+            if (Character.isDigit(segment.charAt(0))) {
+                intervals.add(parseInterval(key, segment));
+            } else {
+                key = uuid + SEGMENT_SEPARATOR + segment.toLowerCase(Locale.ROOT);
+            }
+        }
+        return intervals.stream();
+    }
+
+    private static KeyedInterval parseInterval(String key, String range) {
         int dash = range.indexOf('-');
         if (dash < 0) {
             long point = Long.parseLong(range);
-            return new long[] {point, point};
+            return new KeyedInterval(key, point, point);
         }
-        return new long[] {
-            Long.parseLong(range.substring(0, dash)), Long.parseLong(range.substring(dash + 1))
-        };
+        return new KeyedInterval(key, Long.parseLong(range.substring(0, dash)), Long.parseLong(range.substring(dash + 1)));
     }
 
     private static List<long[]> coalesce(List<long[]> intervals) {
@@ -137,16 +149,5 @@ public class GtidWriteCapture {
             }
         }
         return merged;
-    }
-
-    private record Accumulator(Set<String> gtids, GtidOrigin origin) {
-
-        private static final Accumulator EMPTY = new Accumulator(Set.of(), GtidOrigin.FALLBACK);
-
-        private Accumulator with(String gtid, GtidOrigin committed) {
-            Set<String> grown = new LinkedHashSet<>(gtids);
-            grown.add(gtid);
-            return new Accumulator(Collections.unmodifiableSet(grown), origin.joinedWith(committed));
-        }
     }
 }

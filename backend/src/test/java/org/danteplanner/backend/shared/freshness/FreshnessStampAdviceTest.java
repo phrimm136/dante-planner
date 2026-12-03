@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 
 import org.danteplanner.backend.shared.failure.OnUndeclared;
 import org.danteplanner.backend.shared.failure.Option;
-import org.danteplanner.backend.shared.gtid.GtidOrigin;
 import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
 
 
@@ -24,7 +23,7 @@ class FreshnessStampAdviceTest {
 
     private static final class SingleTakeCapture extends GtidWriteCapture {
 
-        private Option<Capture> pending = new Option.Some<>(new Capture(GTID, GtidOrigin.TRACKER));
+        private Option<String> pending = new Option.Some<>(GTID);
 
         private SingleTakeCapture() {
             super(new SimpleMeterRegistry());
@@ -32,7 +31,7 @@ class FreshnessStampAdviceTest {
 
         @Override
         public Option<String> pollCapturedGtid() {
-            return takeOnce().map(Capture::gtidSet);
+            return takeOnce();
         }
 
         @Override
@@ -40,8 +39,8 @@ class FreshnessStampAdviceTest {
             return takeOnce().<CaptureOutcome>fold(CaptureOutcome.Taken::new, CaptureOutcome.NothingCaptured::new);
         }
 
-        private Option<Capture> takeOnce() {
-            Option<Capture> capture = pending;
+        private Option<String> takeOnce() {
+            Option<String> capture = pending;
             pending = new Option.None<>();
             return capture;
         }

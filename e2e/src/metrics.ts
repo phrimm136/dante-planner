@@ -74,18 +74,6 @@ export async function scrapeMetrics(): Promise<MetricSample[]> {
   return parsePrometheusText(await readSource())
 }
 
-/**
- * The share of GTID captures that fell back to the primary's whole executed set. A ratio near 1
- * means `session_track_gtids` or `trackSessionState` is not in effect
- * (docs/multi-region-request-paths.md §4b).
- *
- * @returns the ratio, or null when the scrape carries no capture samples at all
- */
-export async function gtidFallbackRatio(): Promise<number | null> {
-  const samples = await scrapeMetrics()
-  const tracker = counterTotal(samples, GTID_CAPTURE_METRIC, { source: 'tracker' })
-  const fallback = counterTotal(samples, GTID_CAPTURE_METRIC, { source: 'fallback' })
-  const total = tracker + fallback
-
-  return total === 0 ? null : fallback / total
+export async function gtidCaptureTotal(): Promise<number> {
+  return counterTotal(await scrapeMetrics(), GTID_CAPTURE_METRIC, {})
 }
