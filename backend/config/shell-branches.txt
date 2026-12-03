@@ -163,8 +163,10 @@ org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.isWrapperFor(java.l
 org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.unwrap(java.lang.Class) # 1
 org.danteplanner.backend.shared.gtid.GtidWriteCapture.recordCommit(java.lang.String) # 1
 org.danteplanner.backend.shared.gtid.GtidWriteCapture.takeCapture() # 1
+org.danteplanner.backend.shared.outbox.service.DomainEventClaim.claimAndApply(long) # 1
 org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher.alarmIfSpent(long, int, java.lang.RuntimeException) # 1
 org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher.dispatchDomainEvent(long) # 1
+org.danteplanner.backend.shared.outbox.service.DomainEventLeases.take(long) # 1
 org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor.authenticatedUserId() # 1
 org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor.chargeBucket(org.danteplanner.backend.shared.ratelimit.RateLimitService, org.danteplanner.backend.shared.ratelimit.RateLimited, jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse) # 4
 org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor.markStoreAvailable() # 1

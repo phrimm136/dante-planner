@@ -1,0 +1,1 @@
+ALTER TABLE domain_events ADD COLUMN leased_until DATETIME(6) NULL, ALGORITHM = INSTANT;

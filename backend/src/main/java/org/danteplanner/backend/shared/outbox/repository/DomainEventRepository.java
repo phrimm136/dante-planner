@@ -21,16 +21,24 @@ public interface DomainEventRepository extends JpaRepository<DomainEvent, Long> 
     @Query(value = """
             SELECT id FROM domain_events
             WHERE dispatched_at IS NULL AND created_at < :cutoff AND attempts < :cap
+              AND (leased_until IS NULL OR leased_until < :now)
               AND event_type IN (:types)
             ORDER BY created_at
             LIMIT :limit
             """, nativeQuery = true)
     List<Long> undispatchedIdsOlderThan(@Param("cutoff") Instant cutoff, @Param("cap") int cap,
-            @Param("types") Collection<String> types, @Param("limit") int limit);
+            @Param("now") Instant now, @Param("types") Collection<String> types, @Param("limit") int limit);
 
     @Modifying
-    @Query("UPDATE DomainEvent e SET e.attempts = e.attempts + 1 WHERE e.id = :id")
-    int incrementAttempts(@Param("id") Long id);
+    @Query("UPDATE DomainEvent e SET e.leasedUntil = :until, e.attempts = e.attempts + 1 "
+            + "WHERE e.id = :id AND e.dispatchedAt IS NULL AND e.attempts < :cap "
+            + "AND (e.leasedUntil IS NULL OR e.leasedUntil < :now)")
+    int tryLease(@Param("id") Long id, @Param("now") Instant now, @Param("until") Instant until,
+            @Param("cap") int cap);
+
+    @Modifying
+    @Query("UPDATE DomainEvent e SET e.leasedUntil = NULL WHERE e.id = :id AND e.leasedUntil = :until")
+    int releaseLease(@Param("id") Long id, @Param("until") Instant until);
 
     @Query("SELECT e.attempts FROM DomainEvent e WHERE e.id = :id")
     Optional<Integer> attemptsOf(@Param("id") Long id);

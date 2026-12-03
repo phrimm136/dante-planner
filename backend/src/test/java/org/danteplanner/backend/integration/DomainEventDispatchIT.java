@@ -141,9 +141,8 @@ class DomainEventDispatchIT extends SharedMySqlContainerSupport {
                 .filteredOn(envelope -> commenter.getId().equals(envelope.excludeUserId()))
                 .hasSize(1);
         assertThat(attempts(eventId))
-                .as("both attempts are counted — the count is what the poison cap reads — while "
-                        + "only the first derived anything")
-                .isEqualTo(2);
+                .as("a dispatched row takes no lease, so the second dispatch counts no attempt")
+                .isEqualTo(1);
     }
 
     @Test
@@ -163,7 +162,7 @@ class DomainEventDispatchIT extends SharedMySqlContainerSupport {
                 Future<?> second = workers.submit(worker);
                 Hang.get(first, "the first dispatch");
                 Hang.get(second, "the second dispatch");
-                assertThat(attempts(eventId)).isEqualTo(2);
+                assertThat(attempts(eventId)).isEqualTo(1);
             }
         }
 
