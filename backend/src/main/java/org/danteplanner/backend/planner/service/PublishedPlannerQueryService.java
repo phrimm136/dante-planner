@@ -107,7 +107,7 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
     @Transactional(readOnly = true)
     public ScopedRead<Page<PublicPlannerResponse>> searchPlanners(
             CatalogQuery catalogQuery, Pageable pageable, Viewer viewer) {
-        Specification<PlannerCatalog> entities = containsEntities(catalogQuery.entityFilters());
+        Specification<PlannerCatalog> entities = parseEntityFilters(catalogQuery.entityFilters());
         return switch (catalogQuery.searchTerm()) {
             case CatalogQuery.TextFilter.Any any ->
                     listCatalog(catalogQuery, Specification.unrestricted(), entities, pageable, viewer);
@@ -119,7 +119,7 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
         };
     }
 
-    private Specification<PlannerCatalog> containsEntities(Map<ContentEntityType, List<String>> entityFilters) {
+    private Specification<PlannerCatalog> parseEntityFilters(Map<ContentEntityType, List<String>> entityFilters) {
         Specification<PlannerCatalog> spec = Specification.unrestricted();
         for (Map.Entry<ContentEntityType, List<String>> filter : entityFilters.entrySet()) {
             for (String id : filter.getValue()) {
