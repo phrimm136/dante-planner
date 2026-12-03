@@ -31,21 +31,7 @@ public class ViewFlushBatchRetentionService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void purgeExpired(Set<UUID> pending) {
         Instant cutoff = clock.instant().minus(APPLIED_RETENTION_DAYS, ChronoUnit.DAYS);
-
-        int deleted = switch (Pending.of(pending)) {
-            case NONE -> viewFlushBatchRepository.deleteAppliedBefore(cutoff);
-            case SOME -> viewFlushBatchRepository.deleteAppliedBeforeExcept(cutoff, pending);
-        };
-
+        int deleted = viewFlushBatchRepository.deleteAppliedBeforeExcept(cutoff, pending);
         log.info("View batch cleanup complete: {} deleted", deleted);
-    }
-
-    private enum Pending {
-        NONE,
-        SOME;
-
-        static Pending of(Set<UUID> pending) {
-            return pending.isEmpty() ? NONE : SOME;
-        }
     }
 }

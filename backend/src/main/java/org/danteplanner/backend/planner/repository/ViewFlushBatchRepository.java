@@ -18,10 +18,6 @@ public interface ViewFlushBatchRepository extends JpaRepository<ViewFlushBatch, 
     int insertBatch(@Param("batchId") UUID batchId);
 
     @Modifying
-    @Query("DELETE FROM ViewFlushBatch b WHERE b.appliedAt < :cutoff")
-    int deleteAppliedBefore(@Param("cutoff") Instant cutoff);
-
-    @Modifying
     @Query("DELETE FROM ViewFlushBatch b WHERE b.appliedAt < :cutoff AND b.batchId NOT IN :pending")
     int deleteAppliedBeforeExcept(@Param("cutoff") Instant cutoff, @Param("pending") Collection<UUID> pending);
 }
