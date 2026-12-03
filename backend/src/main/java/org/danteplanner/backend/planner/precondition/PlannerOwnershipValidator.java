@@ -1,6 +1,7 @@
 package org.danteplanner.backend.planner.precondition;
 
 import lombok.extern.slf4j.Slf4j;
+import org.danteplanner.backend.planner.exception.PlannerConcurrentWriteException;
 import org.danteplanner.backend.planner.exception.PlannerForbiddenException;
 import org.danteplanner.backend.planner.api.PlannerMiss;
 import org.danteplanner.backend.planner.api.PlannerNotFoundException;
@@ -72,6 +73,10 @@ public class PlannerOwnershipValidator {
 
         private static AvailableId parse(UUID id, Long userId, Option<StoredOwner> stored) {
             return switch (stored) {
+                case Option.Some<StoredOwner>(StoredOwner owner) when owner.isUser(userId) && owner.isLive() -> {
+                    log.warn("Planner {} is already live for user {} - a concurrent first save created it", id, userId);
+                    throw new PlannerConcurrentWriteException(id);
+                }
                 case Option.Some<StoredOwner>(StoredOwner owner) when owner.isUser(userId) -> {
                     log.warn("Planner {} is soft-deleted for user {} - cannot recreate", id, userId);
                     throw absent(id);

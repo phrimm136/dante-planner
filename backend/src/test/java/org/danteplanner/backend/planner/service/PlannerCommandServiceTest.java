@@ -702,6 +702,21 @@ class PlannerCommandServiceTest {
         }
 
         @Test
+        void upsertPlanner_WhenAnotherFirstSaveCommitsBetweenTheTwoReads_IsAConcurrentWrite() {
+            UUID plannerId = UUID.randomUUID();
+            UpsertPlannerRequest request = UpsertRequests.draft().id(null).status(null).build();
+            when(plannerRepository.findAggregateForOwner(plannerId, testUser.getId()))
+                    .thenReturn(Optional.empty());
+            when(plannerRepository.findOwnershipById(plannerId))
+                    .thenReturn(Optional.empty(), Optional.of(OwnershipRows.of(testUser.getId(), null)));
+
+            assertRejected(() -> commandService.upsertPlanner(testUser.getId(), deviceId, plannerId, request, WriteMode.CHECKED))
+                    .withCode("CONCURRENT_WRITE")
+                    .isInstanceOf(PlannerConcurrentWriteException.class);
+            verify(plannerRepository, never()).insertAggregate(any(), any());
+        }
+
+        @Test
         void createOwnershipCheck_WhenOtherUserActive_ThrowsForbiddenWithoutAnExistenceProbe() {
             UUID plannerId = UUID.randomUUID();
             UpsertPlannerRequest request = UpsertRequests.draft().id(null).status(null).build();
