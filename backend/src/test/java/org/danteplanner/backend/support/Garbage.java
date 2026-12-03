@@ -3,9 +3,9 @@ package org.danteplanner.backend.support;
 import java.lang.ref.WeakReference;
 
 /**
- * The one place a test asks for a garbage collection. The test JVM is shared by every class a fork
- * runs at once and each explicit collection pauses all of them, so a test collects once, until a
- * weak reference of its own is cleared, and never in a loop.
+ * The one place a test asks for a garbage collection. The test JVM is shared by every class the
+ * fork runs at once, so a test collects through here, only until a weak reference of its own is
+ * cleared, and the fork runs explicit collections concurrently.
  */
 public final class Garbage {
 

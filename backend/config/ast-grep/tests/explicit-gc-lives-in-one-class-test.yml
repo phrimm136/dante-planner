@@ -22,3 +22,17 @@ invalid:
         Runtime.getRuntime().gc();
       }
     }
+  - |
+    class A {
+      @Test
+      void m() {
+        Hang.until(collected(System::gc), "collected");
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Runnable collect = Runtime.getRuntime()::gc;
+      }
+    }

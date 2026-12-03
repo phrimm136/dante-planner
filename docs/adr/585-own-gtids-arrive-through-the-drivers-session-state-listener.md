@@ -8,7 +8,7 @@ epic: none · pr: none
   REJECTED: one listener object per connection — the driver holds listeners through weak references, so a listener nothing else references is collected and capture stops with no error; one listener owned by the data source lives as long as the pool does.
   REJECTED: remembering which connections already carry the listener — the driver ignores a listener equal to one it already holds, so registering on every lease is idempotent and needs no second record of the pool's connections.
   INVARIANT: a write inside a capture window is captured whatever statements follow its commit on the same connection, and with or without an explicit commit — `GtidCaptureSourceIT`.
-  INVARIANT: a connection lent many times delivers each GTID once, and capture survives garbage collection between leases — `GtidCaptureSourceIT`.
+  INVARIANT: a connection lent many times delivers each GTID once, and capture survives a garbage collection during a lease — `GtidCaptureSourceIT`.
   INVARIANT: the listener runs on the thread that sent the statement, which is what lets a per-thread window receive it — `GtidCaptureSourceIT`.
   INVARIANT: a response on a thread with no open window records nothing — `GtidWriteCaptureTest`.
   Re-check [manual]: `javap -p -c -cp <mysql-connector-j jar> com.mysql.cj.protocol.a.NativeServerSessionStateController` shows the listener list holding weak references, `addSessionStateChangesListener` returning early for an equal listener, and `setSessionStateChanges` calling each listener inline.

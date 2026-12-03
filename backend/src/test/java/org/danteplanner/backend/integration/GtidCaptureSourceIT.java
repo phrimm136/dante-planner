@@ -1,5 +1,6 @@
 package org.danteplanner.backend.integration;
 
+import java.lang.ref.Reference;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -113,13 +114,18 @@ class GtidCaptureSourceIT {
     }
 
     @Test
-    void commit_WhenGarbageWasCollectedBetweenLeases_IsCaptured() throws SQLException {
+    void commit_WhenGarbageIsCollectedDuringTheLease_IsCaptured() throws SQLException {
         try (HikariDataSource pool = singleConnectionPool()) {
             GtidCapturingDataSource dataSource = capturing(pool);
-            dataSource.getConnection().close();
-            Garbage.collect();
-
-            commit(dataSource, INSERT);
+            try (Connection connection = dataSource.getConnection()) {
+                connection.setAutoCommit(false);
+                Garbage.collect();
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute(INSERT);
+                }
+                connection.commit();
+            }
+            Reference.reachabilityFence(dataSource);
         }
 
         assertThat(capture.takeCapture()).isInstanceOf(GtidWriteCapture.CaptureOutcome.Taken.class);
