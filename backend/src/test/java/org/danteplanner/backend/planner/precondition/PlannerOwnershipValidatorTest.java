@@ -40,6 +40,11 @@ class PlannerOwnershipValidatorTest {
 
     private static final String FORBIDDEN = "PLANNER_FORBIDDEN";
 
+    private static final String CONCURRENT_WRITE = "CONCURRENT_WRITE";
+
+    private static final String CONCURRENT_FIRST_SAVE_WARNING =
+            "Planner " + ID + " is already live for user 1 - a concurrent first save created it";
+
     private static final String SOFT_DELETED_WARNING =
             "Planner " + ID + " is soft-deleted for user 1 - cannot recreate";
 
@@ -99,8 +104,13 @@ class PlannerOwnershipValidatorTest {
         assertThat(validator.requireIdAvailable(ID, CALLER, FOREIGN_DELETED).plannerId()).isEqualTo(ID);
         assertRefusedWarning(NOT_FOUND, SOFT_DELETED_WARNING,
                 () -> validator.requireIdAvailable(ID, CALLER, MINE_DELETED));
-        assertRefusedWarning(NOT_FOUND, SOFT_DELETED_WARNING, () -> validator.requireIdAvailable(ID, CALLER, MINE));
         assertRefusedWarning(FORBIDDEN, COLLISION_WARNING, () -> validator.requireIdAvailable(ID, CALLER, FOREIGN));
+    }
+
+    @Test
+    void requireIdAvailable_WhenTheCallersLivePlannerAppeared_IsAConcurrentWrite() {
+        assertRefusedWarning(CONCURRENT_WRITE, CONCURRENT_FIRST_SAVE_WARNING,
+                () -> validator.requireIdAvailable(ID, CALLER, MINE));
     }
 
     @Test

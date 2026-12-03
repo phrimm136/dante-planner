@@ -167,7 +167,7 @@ class PlannerUpsertConflictIT extends SharedMySqlContainerSupport {
                         .containsExactlyInAnyOrder(201, 409);
                 MockHttpServletResponse loser = responses.get(0).getStatus() == 409 ? responses.get(0) : responses.get(1);
                 String code = objectMapper.readTree(loser.getContentAsString()).path("code").asString();
-                assertThat(code).as("attempt %d", attempt).isIn("UUID_COLLISION", "SYNC_CONFLICT");
+                assertThat(code).as("attempt %d", attempt).isIn("UUID_COLLISION", "SYNC_CONFLICT", "CONCURRENT_WRITE");
                 if (code.equals("UUID_COLLISION")) {
                     collisions++;
                 }
