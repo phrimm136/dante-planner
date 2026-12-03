@@ -13,7 +13,7 @@ public record TrackedPrimary(DataSource pool) {
 
     private static final String OWN_GTID = "OWN_GTID";
 
-    public static TrackedPrimary of(TrackingFacts facts, DataSource pool) {
+    public static TrackedPrimary parse(TrackingFacts facts, DataSource pool) {
         if (!(facts.driverTracks() && OWN_GTID.equalsIgnoreCase(facts.serverTracker()))) {
             throw new IllegalStateException(UNTRACKED_MESSAGE + "; read session_track_gtids="
                     + facts.serverTracker() + ", trackSessionState=" + facts.driverTracks());

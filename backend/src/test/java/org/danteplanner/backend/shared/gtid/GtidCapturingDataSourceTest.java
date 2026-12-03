@@ -120,7 +120,7 @@ class GtidCapturingDataSourceTest {
     }
 
     private GtidCapturingDataSource capturing(DataSource delegate) {
-        return new GtidCapturingDataSource(TrackedPrimary.of(new TrackingFacts("OWN_GTID", true), delegate), capture);
+        return new GtidCapturingDataSource(TrackedPrimary.parse(new TrackingFacts("OWN_GTID", true), delegate), capture);
     }
 
     @Test

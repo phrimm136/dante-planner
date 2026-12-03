@@ -147,7 +147,7 @@ data source lives.
 
 **The application refuses to boot unless both switches are on.** The `trackedPrimary` bean
 (`RoutingDataSourceConfig`) reads `SELECT @@session_track_gtids` and the driver's `trackSessionState`
-on one primary connection, and `TrackedPrimary.of` throws unless they are `OWN_GTID` and `true`; the
+on one primary connection, and `TrackedPrimary.parse` throws unless they are `OWN_GTID` and `true`; the
 capturing data source takes only a `TrackedPrimary`. A response that names no GTID therefore means the
 statement wrote nothing, and raises no marker. A tracking setting changed after boot is not detected:
 writes on connections that no longer track raise no markers, and a read after such a write can be

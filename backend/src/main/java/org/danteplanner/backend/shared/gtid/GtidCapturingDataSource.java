@@ -26,12 +26,16 @@ public class GtidCapturingDataSource extends AbstractDataSource {
 
     @Override
     public Connection getConnection() throws SQLException {
-        return listened(primary.pool().getConnection());
+        Connection lent = primary.pool().getConnection();
+        listenTo(lent);
+        return lent;
     }
 
     @Override
     public Connection getConnection(String username, String password) throws SQLException {
-        return listened(primary.pool().getConnection(username, password));
+        Connection lent = primary.pool().getConnection(username, password);
+        listenTo(lent);
+        return lent;
     }
 
     @Override
@@ -44,9 +48,8 @@ public class GtidCapturingDataSource extends AbstractDataSource {
         return iface.isInstance(this) || primary.pool().isWrapperFor(iface);
     }
 
-    private Connection listened(Connection lent) throws SQLException {
+    private void listenTo(Connection lent) throws SQLException {
         lent.unwrap(JdbcConnection.class).getServerSessionStateController().addSessionStateChangesListener(listener);
-        return lent;
     }
 
     private void recordOwnGtids(ServerSessionStateChanges changes) {

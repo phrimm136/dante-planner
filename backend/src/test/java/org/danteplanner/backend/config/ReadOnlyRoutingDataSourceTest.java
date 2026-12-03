@@ -132,7 +132,7 @@ class ReadOnlyRoutingDataSourceTest {
     }
 
     private static DataSource capturing(DataSource pool) {
-        return new GtidCapturingDataSource(TrackedPrimary.of(new TrackingFacts("OWN_GTID", true), pool),
+        return new GtidCapturingDataSource(TrackedPrimary.parse(new TrackingFacts("OWN_GTID", true), pool),
                 new GtidWriteCapture(new SimpleMeterRegistry()));
     }
 

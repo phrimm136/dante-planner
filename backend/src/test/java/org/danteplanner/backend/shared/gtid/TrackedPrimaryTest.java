@@ -19,18 +19,18 @@ class TrackedPrimaryTest {
 
     @ParameterizedTest
     @CsvSource({"OWN_GTID, true", "own_gtid, true"})
-    void of_WhenThePrimaryReportsOwnGtids_HoldsThePool(String serverTracker, boolean driverTracks) {
-        TrackedPrimary primary = TrackedPrimary.of(new TrackingFacts(serverTracker, driverTracks), pool);
+    void parse_WhenThePrimaryReportsOwnGtids_HoldsThePool(String serverTracker, boolean driverTracks) {
+        TrackedPrimary primary = TrackedPrimary.parse(new TrackingFacts(serverTracker, driverTracks), pool);
 
         assertThat(primary.pool()).isSameAs(pool);
     }
 
     @ParameterizedTest
     @CsvSource({"OFF, true", "ALL_GTIDS, true", "OWN_GTID, false"})
-    void of_WhenThePrimaryDoesNotReportOwnGtids_Throws(String serverTracker, boolean driverTracks) {
+    void parse_WhenThePrimaryDoesNotReportOwnGtids_Throws(String serverTracker, boolean driverTracks) {
         TrackingFacts facts = new TrackingFacts(serverTracker, driverTracks);
 
-        assertThatThrownBy(() -> TrackedPrimary.of(facts, pool))
+        assertThatThrownBy(() -> TrackedPrimary.parse(facts, pool))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageStartingWith(TrackedPrimary.UNTRACKED_MESSAGE);
     }

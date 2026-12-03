@@ -156,7 +156,7 @@ class GtidCaptureSourceIT {
         TrackingFacts facts = TrackingFacts.read(pool);
 
         assertThat(facts).isEqualTo(new TrackingFacts("OWN_GTID", false));
-        assertThatThrownBy(() -> TrackedPrimary.of(facts, pool))
+        assertThatThrownBy(() -> TrackedPrimary.parse(facts, pool))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageStartingWith(TrackedPrimary.UNTRACKED_MESSAGE);
     }
@@ -187,7 +187,7 @@ class GtidCaptureSourceIT {
     }
 
     private GtidCapturingDataSource capturing(DataSource pool) {
-        return new GtidCapturingDataSource(TrackedPrimary.of(new TrackingFacts("OWN_GTID", true), pool), capture);
+        return new GtidCapturingDataSource(TrackedPrimary.parse(new TrackingFacts("OWN_GTID", true), pool), capture);
     }
 
     private static HikariDataSource singleConnectionPool() {
