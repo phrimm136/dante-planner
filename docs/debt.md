@@ -1817,3 +1817,10 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   worktree's own `build/test-results`. Worth doing before the next unit that runs several
   worktrees at once: put the worktree's name or the process id in the log name.
   re-check: `rg -qF 'checks-<lane>-<check>-<YYYYMMDD-HHMMSS>.log' .claude/skills/checks/bin/checks`
+- A filter id that is not a number answers the generic `VALIDATION_ERROR`: `INVALID_FILTER_ID` is
+  missing from `PlannerValidationException`'s user-facing codes, so the client is told "Invalid
+  planner content structure" for a mistake in its query string and the refusal is reported to
+  Sentry as unexpected. Worth doing when the list page shows its filter errors, or when the
+  Sentry noise from crawlers' malformed filters is noticed: add the code to the user-facing set
+  and give the frontend its message.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/planner/exception/PlannerValidationException.java -U 'USER_FACING_ERROR_CODES[^;]*INVALID_FILTER_ID'`

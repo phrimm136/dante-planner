@@ -7,17 +7,23 @@ import java.util.Map;
 
 import org.springframework.data.domain.Pageable;
 
+import jakarta.validation.constraints.Size;
+
 import org.jspecify.annotations.Nullable;
 
 import org.danteplanner.backend.planner.dto.CatalogQuery.Shelf;
 import org.danteplanner.backend.planner.dto.CatalogQuery.TextFilter;
 import org.danteplanner.backend.shared.entity.ContentEntityType;
 import org.danteplanner.backend.shared.util.PageWindow;
+import org.danteplanner.backend.shared.util.PlannerConstants;
 
 public record PublishedListParams(
         @Nullable String page,
         @Nullable String size,
         @Nullable String category,
+        @Size(max = PlannerConstants.CATALOG_QUERY_MAX_LENGTH,
+                message = "Search query cannot exceed " + PlannerConstants.CATALOG_QUERY_MAX_LENGTH
+                        + " characters")
         @Nullable String q,
         @Nullable String keyword,
         @Nullable String identity,

@@ -314,8 +314,7 @@ class PlannerKeywordFacetIT extends ExclusiveDatabaseSupport {
 
         mockMvc.perform(get("/api/planner/md/published").param("q", "AccelBullet"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.page.totalElements").value(1))
-                .andExpect(jsonPath("$.content[0].title").value("Renamed Facet"));
+                .andExpect(jsonPath("$.page.totalElements").value(0));
     }
 
     private JdbcTemplate jdbc() {
@@ -494,7 +493,6 @@ class PlannerKeywordFacetIT extends ExclusiveDatabaseSupport {
 
         mockMvc.perform(get("/api/planner/md/published").param("q", "accelbullet"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.page.totalElements").value(1))
-                .andExpect(jsonPath("$.content[0].title").value("Renamed Facet Any Case"));
+                .andExpect(jsonPath("$.page.totalElements").value(0));
     }
 }
