@@ -1,12 +1,12 @@
 package org.danteplanner.backend.shared.outbox.service;
 
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.outbox.entity.DomainEvent;
 import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -21,7 +21,7 @@ public class DomainEffectRegistry {
     }
 
     public void applyEffectFor(DomainEvent event, EffectPushQueue pushes) {
-        Optional.ofNullable(effectsByType.get(event.getEventType()))
+        Option.fromNullable(effectsByType.get(event.getEventType()))
                 .orElseThrow(() -> new IllegalStateException(
                         "no effect arm for " + event.getEventType()))
                 .applyEffect(event, pushes);

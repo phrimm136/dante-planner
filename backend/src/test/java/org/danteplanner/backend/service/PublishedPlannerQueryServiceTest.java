@@ -176,6 +176,23 @@ class PublishedPlannerQueryServiceTest {
         }
 
         @Test
+        void publishedListing_WhenALaterPageHasNoRows_AnswersItsPageMetadataWithoutReadingCoresStatsOrVotes() {
+            Pageable pageable = PageRequest.of(2, 10);
+            when(catalogRepository.pageIds(any(CatalogPageSql.class))).thenReturn(List.of());
+            when(catalogRepository.totalOf(any(CatalogPageSql.class))).thenReturn(5L);
+
+            Page<PublicPlannerResponse> result = publishedQueryService.searchPlanners(
+                    new CatalogQuery(Shelf.ALL_PUBLISHED, TextFilter.exactly(null), TextFilter.nonBlank(null),
+                            List.of(), Map.of()), pageable, new Viewer.Member(testUser.getId())).value();
+
+            assertThat(result.getContent()).isEmpty();
+            assertThat(result.getTotalElements()).isEqualTo(5);
+            assertThat(result.getNumber()).isEqualTo(2);
+            assertThat(result.getSize()).isEqualTo(10);
+            verifyNoInteractions(plannerRepository, plannerStatsRepository, plannerVoteRepository);
+        }
+
+        @Test
         void publishedListing_WhenRowLacksStatsAndCore_DefaultsCountersToZero() {
             Pageable pageable = PageRequest.of(0, 10);
             PlannerCatalog row = catalogRow("Counterless", false);

@@ -7,7 +7,6 @@ import org.danteplanner.backend.planner.exception.PlannerValidationException;
 import org.danteplanner.backend.planner.dto.PlannerResponse;
 import org.danteplanner.backend.planner.dto.ToggleOwnerNotificationsResponse;
 import org.danteplanner.backend.planner.dto.UpsertPlannerRequest;
-import org.danteplanner.backend.moderation.api.Listing;
 import org.danteplanner.backend.planner.entity.MDCategory;
 import org.danteplanner.backend.planner.entity.Publication;
 import org.danteplanner.backend.planner.entity.PublishOutcome;
@@ -199,22 +198,22 @@ public class PlannerPublishingService {
     public ModeratedPlanner changeRecommendedListing(UUID plannerId, ModeratorAction.Relisting action) {
         StoredPlanner planner = accessGuard.requireAggregate(plannerId);
 
-        Listing listing = action.listingAt(clock.instant());
-        switch (relist(plannerId, listing)) {
+        Instant now = clock.instant();
+        switch (relist(plannerId, action, now)) {
             case APPLIED -> {
                 plannerCatalogService.refreshRecommended(plannerId);
                 FreshnessDeclarations.declare(new FreshnessScope.Global());
             }
             case NOTHING -> throw PlannerAccessGuard.absent(plannerId);
         }
-        return new ModeratedPlanner(planner.id(), planner.content().title(), listing);
+        return new ModeratedPlanner(planner.id(), planner.content().title(), action.listingAt(now));
     }
 
-    private WriteOutcome relist(UUID plannerId, Listing listing) {
-        return switch (listing) {
-            case Listing.Listed listed -> WriteOutcome.of(moderationRepository.unhide(plannerId));
-            case Listing.Hidden(Long by, String reason, Instant at) ->
-                    WriteOutcome.of(moderationRepository.hide(plannerId, by, reason, at));
+    private WriteOutcome relist(UUID plannerId, ModeratorAction.Relisting action, Instant now) {
+        return switch (action) {
+            case ModeratorAction.Unhide unhide -> WriteOutcome.of(moderationRepository.unhide(plannerId));
+            case ModeratorAction.Hide(Long moderatorId, String reason) ->
+                    WriteOutcome.of(moderationRepository.hide(plannerId, moderatorId, reason, now));
         };
     }
 

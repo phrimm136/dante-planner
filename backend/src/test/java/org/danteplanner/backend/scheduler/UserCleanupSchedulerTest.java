@@ -1,6 +1,7 @@
 package org.danteplanner.backend.scheduler;
 import org.danteplanner.backend.user.scheduler.UserCleanupScheduler;
 
+import org.danteplanner.backend.support.LogCapture;
 import org.danteplanner.backend.support.RecordingAccountLifecycleParticipant;
 import org.danteplanner.backend.support.RecordingAccountLifecycleParticipant.Event;
 import org.danteplanner.backend.support.RecordingSessionEndHandler;
@@ -17,6 +18,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -98,6 +102,27 @@ class UserCleanupSchedulerTest {
             for (User expired : expiredUsers) {
                 verify(userRepository).delete(expired);
             }
+        }
+
+        @Test
+        void cleanupExpiredUsers_WhenOneIsPurgedAndOneNoLongerEligible_CountsOneDeletedAndOneSkipped() {
+            User purged = createExpiredUser(1L);
+            User reinstated = createExpiredUser(2L);
+            when(userRepository.findByPermanentDeleteScheduledAtBefore(any(Instant.class)))
+                    .thenReturn(List.of(purged, reinstated));
+            givenPurgeable(purged);
+            when(userRepository.findWithLockPurgeable(eq(reinstated.getId()), any(Instant.class)))
+                    .thenReturn(Optional.empty());
+
+            List<ILoggingEvent> logged = LogCapture.during(scheduler::cleanupExpiredUsers, Level.INFO,
+                    UserCleanupScheduler.class);
+
+            assertThat(logged).extracting(ILoggingEvent::getFormattedMessage).contains(
+                    "Hard-deleted user 1",
+                    "Skipped user 2: no longer eligible for deletion",
+                    "Completed user cleanup job: 1 deleted, 1 skipped, 0 failed");
+            verify(userRepository).delete(purged);
+            verify(userRepository, never()).delete(reinstated);
         }
 
         @Test

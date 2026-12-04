@@ -10,6 +10,7 @@ import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
 import org.danteplanner.backend.user.repository.UserSettingsRepository;
 import org.danteplanner.backend.user.service.UserAccountLifecycleService;
+import org.danteplanner.backend.user.service.UserAccountLifecycleService.PurgeOutcome;
 import org.danteplanner.backend.user.service.UserSettingsService;
 import org.danteplanner.backend.support.FilterRowsSync;
 import org.danteplanner.backend.support.TestDataFactory;
@@ -139,7 +140,7 @@ class PlannerUserDeleteSweepIT extends ExclusiveDatabaseSupport {
     private void purgeOwner(Long ownerId) {
         transactionTemplate.executeWithoutResult(status ->
                 userRepository.softDelete(ownerId, Instant.now(), Instant.now().minusSeconds(60)));
-        assertThat(lifecycleService.performHardDelete(ownerId, Instant.now())).isTrue();
+        assertThat(lifecycleService.performHardDelete(ownerId, Instant.now())).isEqualTo(PurgeOutcome.PURGED);
     }
 
     private void insertPlannerVote(Long userId, UUID plannerId) {

@@ -16,7 +16,6 @@ org.danteplanner.backend.auth.security.JwtAuthenticationFilter.shouldNotFilter(j
 org.danteplanner.backend.auth.service.AuthenticationService.openAccount(org.danteplanner.backend.auth.service.AuthenticationService$AccountCheck, org.danteplanner.backend.auth.service.AuthenticationService$Login) # 3
 org.danteplanner.backend.auth.service.SessionRevocationService.logout(java.util.List) # 1
 org.danteplanner.backend.auth.service.SessionRevocationService.logoutAll(java.lang.Long, java.util.List) # 1
-org.danteplanner.backend.auth.token.JwtTokenService.generateRefreshToken(java.lang.Long, java.lang.String, java.lang.String) # 1
 org.danteplanner.backend.auth.token.RefreshRotationService.rotatePresented(org.danteplanner.backend.auth.token.RefreshClaims) # 5
 org.danteplanner.backend.auth.token.TokenBlacklistService.blacklistToken(java.lang.String, java.util.Date) # 1
 org.danteplanner.backend.auth.token.TokenBlacklistService.revokeLogoutSession(java.util.Collection) # 1
@@ -30,7 +29,7 @@ org.danteplanner.backend.comment.effect.ReplyReceivedEffect.announceOn(org.dante
 org.danteplanner.backend.comment.effect.ReplyReceivedEffect.applyEffect(org.danteplanner.backend.shared.outbox.entity.DomainEvent, org.danteplanner.backend.shared.outbox.service.EffectPushQueue) # 2
 org.danteplanner.backend.comment.effect.ReplyReceivedEffect.notifyParentAuthor(org.danteplanner.backend.comment.effect.CommentReceivedEffect$Recipient, org.danteplanner.backend.comment.repository.CommentRow, org.danteplanner.backend.planner.api.PlannerNotificationTarget, org.danteplanner.backend.shared.outbox.service.EffectPushQueue) # 1
 org.danteplanner.backend.comment.service.CommentCommandService.createComment(java.util.UUID, java.lang.Long, java.util.UUID, org.danteplanner.backend.comment.dto.CreateCommentRequest) # 1
-org.danteplanner.backend.comment.service.CommentCommandService.deleteComment(java.util.UUID, java.lang.Long) # 2
+org.danteplanner.backend.comment.service.CommentCommandService.deleteComment(java.util.UUID, java.lang.Long) # 1
 org.danteplanner.backend.comment.service.CommentCommandService.softDelete(org.danteplanner.backend.comment.repository.CommentRow) # 1
 org.danteplanner.backend.comment.service.CommentCommandService.updateComment(java.util.UUID, java.lang.Long, org.danteplanner.backend.comment.dto.UpdateCommentRequest) # 1
 org.danteplanner.backend.comment.service.CommentEngagementService.toggleNotification(java.util.UUID, java.lang.Long, org.danteplanner.backend.shared.dto.NotificationSetting) # 1
@@ -82,7 +81,6 @@ org.danteplanner.backend.planner.service.PlannerCommandService.migrate(org.dante
 org.danteplanner.backend.planner.service.PlannerCommandService.update(org.danteplanner.backend.planner.repository.StoredPlanner, org.danteplanner.backend.planner.service.PlannerCommandService$SaveAttempt, org.danteplanner.backend.planner.sync.PlannerChange, java.lang.String) # 1
 org.danteplanner.backend.planner.service.PlannerCommandService.upsertAggregate(java.lang.Long, java.util.UUID, java.util.UUID, org.danteplanner.backend.planner.dto.UpsertPlannerRequest, org.danteplanner.backend.planner.sync.SyncVersionValidator$WriteMode) # 3
 org.danteplanner.backend.planner.service.PlannerCommandService.withdraw(org.danteplanner.backend.planner.repository.StoredPlanner) # 2
-org.danteplanner.backend.planner.service.PlannerDriftReconciler.entityKeys(java.lang.String, tools.jackson.databind.JsonNode) # 1
 org.danteplanner.backend.planner.service.PlannerEngagementService.castVote(java.lang.Long, java.util.UUID, org.danteplanner.backend.planner.entity.VoteType) # 3
 org.danteplanner.backend.planner.service.PlannerKeywordBackfillService.applied(java.util.UUID, long, java.util.List) # 1
 org.danteplanner.backend.planner.service.PlannerKeywordBackfillService.apply(java.util.UUID, long, org.danteplanner.backend.planner.service.PlannerKeywordBackfillService$Correction) # 4
@@ -92,7 +90,7 @@ org.danteplanner.backend.planner.service.PlannerPublishingService.applyPublish(o
 org.danteplanner.backend.planner.service.PlannerPublishingService.applyUnpublish(org.danteplanner.backend.planner.precondition.PlannerOwnershipValidator$OwnedPlanner) # 1
 org.danteplanner.backend.planner.service.PlannerPublishingService.changeRecommendedListing(java.util.UUID, org.danteplanner.backend.planner.service.ModeratorAction$Relisting) # 1
 org.danteplanner.backend.planner.service.PlannerPublishingService.publish(java.util.UUID, org.danteplanner.backend.planner.entity.Publication, java.time.Instant) # 2
-org.danteplanner.backend.planner.service.PlannerPublishingService.relist(java.util.UUID, org.danteplanner.backend.moderation.api.Listing) # 1
+org.danteplanner.backend.planner.service.PlannerPublishingService.relist(java.util.UUID, org.danteplanner.backend.planner.service.ModeratorAction$Relisting, java.time.Instant) # 1
 org.danteplanner.backend.planner.service.PlannerPublishingService.toggleOwnerNotifications(java.lang.Long, java.util.UUID, org.danteplanner.backend.shared.dto.NotificationSetting) # 1
 org.danteplanner.backend.planner.service.PlannerPublishingService.withdraw(org.danteplanner.backend.planner.repository.StoredPlanner, org.danteplanner.backend.planner.service.ModeratorAction$Withdrawal) # 1
 org.danteplanner.backend.planner.service.PlannerPublishingService.withdrawFromPublicView(java.util.UUID, org.danteplanner.backend.planner.service.ModeratorAction$Withdrawal) # 1
@@ -100,11 +98,10 @@ org.danteplanner.backend.planner.service.PlannerSubscriptionService.createSubscr
 org.danteplanner.backend.planner.service.PlannerSubscriptionService.subscriptionOf(java.lang.Long, java.util.UUID) # 1
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.getPublishedPlanner(java.util.UUID, org.danteplanner.backend.shared.security.Viewer) # 1
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.getPublishedPlannerFlags(java.util.UUID, org.danteplanner.backend.shared.security.Viewer) # 1
-org.danteplanner.backend.planner.service.PublishedPlannerQueryService.listCatalog(org.danteplanner.backend.planner.repository.CatalogFilters, org.springframework.data.domain.Pageable, org.danteplanner.backend.shared.security.Viewer) # 1
-org.danteplanner.backend.planner.service.PublishedPlannerQueryService.mapCatalogWithUserContext(org.springframework.data.domain.Page, org.danteplanner.backend.shared.security.Viewer) # 3
+org.danteplanner.backend.planner.service.PublishedPlannerQueryService.mapCatalogWithUserContext(org.springframework.data.domain.Page, org.danteplanner.backend.shared.security.Viewer) # 2
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.recordView(java.util.UUID, org.danteplanner.backend.shared.security.Viewer, java.lang.String, java.lang.String) # 1
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.searchPlanners(org.danteplanner.backend.planner.dto.CatalogQuery, org.springframework.data.domain.Pageable, org.danteplanner.backend.shared.security.Viewer) # 2
-org.danteplanner.backend.planner.service.PublishedPlannerQueryService.upvotedIds(org.danteplanner.backend.shared.security.Viewer, java.util.List) # 2
+org.danteplanner.backend.planner.service.PublishedPlannerQueryService.upvotedIds(org.danteplanner.backend.shared.security.Viewer, java.util.List) # 1
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.visibilityOf(java.util.UUID) # 1
 org.danteplanner.backend.planner.service.ViewCountFlushService.applyBatch(java.util.UUID, java.util.Map) # 1
 org.danteplanner.backend.shared.config.ChosenReadSource.record(org.danteplanner.backend.shared.config.ReadSourceSelector$Source) # 1

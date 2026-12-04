@@ -4,7 +4,6 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.MissingNode;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -147,7 +146,8 @@ public class PlannerDriftReconciler {
         for (ContentKeywordRow row : auditRepository.contentKeywordPairs()) {
             Set<String> want;
             try {
-                want = PlannerKeywords.fromSelection(selectionOf(row.contentKeywords())).asSet();
+                want = jsonOf(row.contentKeywords())
+                        .fold(selection -> PlannerKeywords.fromSelection(selection).asSet(), Set::of);
             } catch (JacksonException e) {
                 log.warn("Unreadable content keywords for planner {} during reconciliation: {}",
                         row.plannerId(), e.getMessage());
@@ -159,8 +159,10 @@ public class PlannerDriftReconciler {
         return records;
     }
 
-    private JsonNode selectionOf(String selectionJson) {
-        return selectionJson == null ? MissingNode.getInstance() : objectMapper.readTree(selectionJson);
+    private Option<JsonNode> jsonOf(String column) {
+        return Option.fromNullable(column)
+                .filter(json -> !json.isBlank())
+                .map(json -> objectMapper.readTree(json));
     }
 
     private Set<String> keywordsAsServed(UUID plannerId, String side, String keywordsJson) {
@@ -193,11 +195,11 @@ public class PlannerDriftReconciler {
         Set<UUID> unreadable = new HashSet<>();
         for (ContentDocumentRow row : auditRepository.visibleContentDocuments()) {
             UUID plannerId = row.plannerId();
-            JsonNode tree;
+            Option<JsonNode> content;
             Set<String> entities;
             try {
-                tree = contentOf(row.content());
-                entities = entityKeys(row.category(), tree);
+                content = jsonOf(row.content());
+                entities = content.fold(tree -> entityKeys(row.category(), tree), Set::of);
             } catch (JacksonException | IllegalArgumentException e) {
                 log.warn("Unreadable content for planner {} during reconciliation: {}", plannerId, e.getMessage());
                 log.warn("Planner {} skipped this reconciliation cycle: stored content could not be read",
@@ -206,21 +208,13 @@ public class PlannerDriftReconciler {
                 continue;
             }
             entitiesByPlanner.put(plannerId, entities);
-            keywordsByPlanner.put(plannerId, PlannerKeywords.fromContent(tree).asSet());
+            keywordsByPlanner.put(plannerId,
+                    content.fold(tree -> PlannerKeywords.fromContent(tree).asSet(), Set::of));
         }
         return new ExpectedIndexes(entitiesByPlanner, keywordsByPlanner, unreadable);
     }
 
-    private JsonNode contentOf(String contentJson) {
-        return contentJson == null || contentJson.isBlank()
-                ? MissingNode.getInstance()
-                : objectMapper.readTree(contentJson);
-    }
-
     private Set<String> entityKeys(String category, JsonNode content) {
-        if (content.isMissingNode()) {
-            return Set.of();
-        }
         Set<String> keys = new HashSet<>();
         for (PlannerContentEntityExtractor.EntityRef ref
                 : entityExtractor.extract(content, MDCategory.fromValue(category))) {

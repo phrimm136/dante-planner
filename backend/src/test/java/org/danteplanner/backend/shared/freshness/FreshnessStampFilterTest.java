@@ -190,7 +190,8 @@ class FreshnessStampFilterTest {
 
         FreshnessDeclarations.declare(new FreshnessScope.User(1L));
         assertThat(FreshnessDeclarations.declared()).isEmpty();
-        assertThat(writeCapture.isWindowOpen()).isFalse();
+        writeCapture.recordCommit(GTID);
+        assertThat(writeCapture.pollCapturedGtid()).isEqualTo(new Option.None<>());
         assertThat(markerStore.raises).isEmpty();
     }
 }

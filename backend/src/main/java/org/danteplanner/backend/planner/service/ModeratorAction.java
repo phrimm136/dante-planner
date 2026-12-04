@@ -1,6 +1,7 @@
 package org.danteplanner.backend.planner.service;
 
 import org.danteplanner.backend.moderation.api.Listing;
+import org.danteplanner.backend.shared.failure.Option;
 
 import java.time.Instant;
 
@@ -13,7 +14,7 @@ public sealed interface ModeratorAction {
 
         default Listing listingAt(Instant now) {
             return switch (this) {
-                case Hide(Long moderatorId, String reason) -> new Listing.Hidden(moderatorId, reason, now);
+                case Hide(Long moderatorId, String reason) -> new Listing.Hidden(new Option.Some<>(moderatorId), reason, now);
                 case Unhide unhide -> new Listing.Listed();
             };
         }

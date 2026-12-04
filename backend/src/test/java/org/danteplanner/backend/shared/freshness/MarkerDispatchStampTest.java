@@ -68,6 +68,11 @@ class MarkerDispatchStampTest {
                 ReadSourceProperties.PRIMARY, ReadSourceSelector.Authority.PRIMARY, null, breaker(ReadSourceProperties.PRIMARY))));
     }
 
+    private boolean capturesCommits() {
+        writeCapture.recordCommit(DISPATCH_GTID);
+        return writeCapture.pollCapturedGtid() instanceof Option.Some<String>;
+    }
+
     @AfterEach
     void tearDown() {
         clearThreadState();
@@ -77,11 +82,11 @@ class MarkerDispatchStampTest {
     void around_WhenTheDispatchRuns_OpensTheWindowInsideAndClosesItAfter() {
         AtomicBoolean openInside = new AtomicBoolean();
 
-        stamp.around(() -> openInside.set(FreshnessDeclarations.isWindowOpen() && writeCapture.isWindowOpen()));
+        stamp.around(() -> openInside.set(FreshnessDeclarations.isWindowOpen() && capturesCommits()));
 
         assertThat(openInside).isTrue();
         assertThat(FreshnessDeclarations.isWindowOpen()).isFalse();
-        assertThat(writeCapture.isWindowOpen()).isFalse();
+        assertThat(capturesCommits()).isFalse();
     }
 
     @Test
@@ -92,7 +97,7 @@ class MarkerDispatchStampTest {
                 .hasMessage("dispatch failed");
 
         assertThat(FreshnessDeclarations.isWindowOpen()).isFalse();
-        assertThat(writeCapture.isWindowOpen()).isFalse();
+        assertThat(capturesCommits()).isFalse();
     }
 
     @Test

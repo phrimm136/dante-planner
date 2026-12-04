@@ -23,7 +23,6 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -101,7 +100,7 @@ class RefreshRotationServiceIT {
     }
 
     private String freshLoginToken() {
-        return tokenService.generateRefreshToken(userId, UUID.randomUUID().toString(), null);
+        return tokenService.generateRefreshToken(userId);
     }
 
     private RotationState stateIn(String familyId, String jti) {

@@ -85,7 +85,7 @@ public class JwtTokenService implements TokenGenerator, TokenValidator {
 
     @Override
     public String generateRefreshToken(Long userId, String familyId, String parentJti) {
-        return buildRefreshToken(userId, familyId, parentJti != null ? Map.of(CLAIM_PARENT_JTI, parentJti) : Map.of());
+        return buildRefreshToken(userId, familyId, Map.of(CLAIM_PARENT_JTI, parentJti));
     }
 
     private String buildRefreshToken(Long userId, String familyId, Map<String, Object> parentClaim) {

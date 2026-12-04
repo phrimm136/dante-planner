@@ -4,6 +4,7 @@ import org.jspecify.annotations.Nullable;
 
 import org.danteplanner.backend.moderation.api.Listing;
 import org.danteplanner.backend.moderation.api.ModeratedPlanner;
+import org.danteplanner.backend.shared.failure.Option;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -22,8 +23,10 @@ public record ModerationResponse(
         return switch (planner.listing()) {
             case Listing.Listed listed ->
                     new ModerationResponse(planner.id(), planner.title(), false, null, null, null, upvotes);
-            case Listing.Hidden(Long by, String reason, Instant at) ->
+            case Listing.Hidden(Option.Some<Long>(Long by), String reason, Instant at) ->
                     new ModerationResponse(planner.id(), planner.title(), true, by, reason, at, upvotes);
+            case Listing.Hidden(Option.None<Long>(), String reason, Instant at) ->
+                    new ModerationResponse(planner.id(), planner.title(), true, null, reason, at, upvotes);
         };
     }
 }

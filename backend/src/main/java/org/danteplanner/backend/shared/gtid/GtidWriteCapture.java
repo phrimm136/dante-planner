@@ -31,6 +31,24 @@ public class GtidWriteCapture {
         }
     }
 
+    private sealed interface Window {
+
+        record Closed() implements Window {
+        }
+
+        record Open(Set<String> gtids) implements Window {
+        }
+
+        default Option<String> captured() {
+            return switch (this) {
+                case Closed closed -> new Option.None<>();
+                case Open(Set<String> gtids) -> new Option.Some<>(gtids)
+                        .filter(recorded -> !recorded.isEmpty())
+                        .map(GtidWriteCapture::unionGtidSets);
+            };
+        }
+    }
+
     private static final Set<String> EMPTY = Set.of();
     private static final String SOURCE_SEPARATOR = ",";
     private static final String SEGMENT_SEPARATOR = ":";
@@ -39,41 +57,36 @@ public class GtidWriteCapture {
     private final Counter captures;
 
     @MutableState
-    private final ThreadLocal<Set<String>> accumulator = new ThreadLocal<>();
+    private final ThreadLocal<Window> window = ThreadLocal.withInitial(Window.Closed::new);
 
     public GtidWriteCapture(MeterRegistry meterRegistry) {
         this.captures = meterRegistry.counter("gtid.capture");
     }
 
     public void begin() {
-        accumulator.set(EMPTY);
-    }
-
-    public boolean isWindowOpen() {
-        return accumulator.get() != null;
+        window.set(new Window.Open(EMPTY));
     }
 
     public void recordCommit(String gtid) {
-        Set<String> acc = accumulator.get();
-        if (acc == null) {
-            return;
+        switch (window.get()) {
+            case Window.Closed closed -> { }
+            case Window.Open(Set<String> gtids) -> {
+                Set<String> grown = new LinkedHashSet<>(gtids);
+                grown.add(gtid.replaceAll("\\s+", ""));
+                window.set(new Window.Open(Collections.unmodifiableSet(grown)));
+                captures.increment();
+            }
         }
-        Set<String> grown = new LinkedHashSet<>(acc);
-        grown.add(gtid.replaceAll("\\s+", ""));
-        accumulator.set(Collections.unmodifiableSet(grown));
-        captures.increment();
     }
 
     public Option<String> pollCapturedGtid() {
-        return Option.fromNullable(accumulator.get())
-                .filter(acc -> !acc.isEmpty())
-                .map(GtidWriteCapture::unionGtidSets);
+        return window.get().captured();
     }
 
     public CaptureOutcome takeCapture() {
         return switch (pollCapturedGtid()) {
             case Option.Some<String>(String gtid) -> {
-                accumulator.set(EMPTY);
+                window.set(new Window.Open(EMPTY));
                 yield new CaptureOutcome.Taken(gtid);
             }
             case Option.None<String>() -> new CaptureOutcome.NothingCaptured();
@@ -81,7 +94,7 @@ public class GtidWriteCapture {
     }
 
     public void clear() {
-        accumulator.remove();
+        window.remove();
     }
 
     /**

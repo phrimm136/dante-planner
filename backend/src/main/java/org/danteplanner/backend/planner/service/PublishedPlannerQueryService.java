@@ -129,11 +129,8 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
             Viewer viewer) {
         CatalogPageSql sql = CatalogPageSql.of(filters, pageable);
         List<UUID> ids = catalogRepository.pageIds(sql);
-        Map<UUID, PlannerCatalog> rows = switch (PageFill.of(ids)) {
-            case EMPTY -> Map.of();
-            case ROWS -> catalogRepository.findAllById(ids).stream()
-                    .collect(Collectors.toMap(PlannerCatalog::getPlannerId, Function.identity()));
-        };
+        Map<UUID, PlannerCatalog> rows = catalogRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(PlannerCatalog::getPlannerId, Function.identity()));
         List<PlannerCatalog> content = ids.stream()
                 .flatMap(id -> Option.fromNullable(rows.get(id)).stream())
                 .toList();
@@ -142,30 +139,19 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
         return mapCatalogWithUserContext(new PageImpl<>(content, pageable, total), viewer);
     }
 
-    private enum PageFill {
-        EMPTY,
-        ROWS;
-
-        static PageFill of(List<UUID> plannerIds) {
-            return plannerIds.isEmpty() ? EMPTY : ROWS;
-        }
-    }
-
     private ScopedRead<Page<PublicPlannerResponse>> mapCatalogWithUserContext(
             Page<PlannerCatalog> rows, Viewer viewer) {
+        if (rows.isEmpty()) {
+            return new ScopedRead<>(new PageImpl<>(List.of(), rows.getPageable(), rows.getTotalElements()),
+                    Set.of(new FreshnessScope.Global()));
+        }
         List<UUID> plannerIds = rows.getContent().stream()
                 .map(PlannerCatalog::getPlannerId)
                 .toList();
-        Map<UUID, PlannerCoreInfo> coreInfoMap = switch (PageFill.of(plannerIds)) {
-            case EMPTY -> Map.of();
-            case ROWS -> plannerRepository.findCoreInfoByIds(plannerIds).stream()
-                        .collect(Collectors.toMap(PlannerCoreInfo::plannerId, Function.identity()));
-        };
-        Map<UUID, PlannerStats> statsMap = switch (PageFill.of(plannerIds)) {
-            case EMPTY -> Map.of();
-            case ROWS -> plannerStatsRepository.findAllById(plannerIds).stream()
-                        .collect(Collectors.toMap(PlannerStats::getPlannerId, Function.identity()));
-        };
+        Map<UUID, PlannerCoreInfo> coreInfoMap = plannerRepository.findCoreInfoByIds(plannerIds).stream()
+                .collect(Collectors.toMap(PlannerCoreInfo::plannerId, Function.identity()));
+        Map<UUID, PlannerStats> statsMap = plannerStatsRepository.findAllById(plannerIds).stream()
+                .collect(Collectors.toMap(PlannerStats::getPlannerId, Function.identity()));
 
         Set<UUID> upvotedIds = upvotedIds(viewer, plannerIds);
         Page<PublicPlannerResponse> page = rows.map(row -> {
@@ -184,14 +170,11 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
     private Set<UUID> upvotedIds(Viewer viewer, List<UUID> plannerIds) {
         return switch (viewer) {
             case Viewer.Guest guest -> Set.of();
-            case Viewer.Member member -> switch (PageFill.of(plannerIds)) {
-                case EMPTY -> Set.of();
-                case ROWS -> plannerVoteRepository
-                        .findByUserIdAndPlannerIdIn(member.userId(), plannerIds)
-                        .stream()
-                        .map(PlannerVote::getPlannerId)
-                        .collect(Collectors.toSet());
-            };
+            case Viewer.Member member -> plannerVoteRepository
+                    .findByUserIdAndPlannerIdIn(member.userId(), plannerIds)
+                    .stream()
+                    .map(PlannerVote::getPlannerId)
+                    .collect(Collectors.toSet());
         };
     }
 

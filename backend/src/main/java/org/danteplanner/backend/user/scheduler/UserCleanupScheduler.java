@@ -50,12 +50,15 @@ public class UserCleanupScheduler {
 
         for (Long userId : candidateIds) {
             try {
-                if (lifecycleService.performHardDelete(userId, cutoff)) {
-                    successCount++;
-                    log.info("Hard-deleted user {}", userId);
-                } else {
-                    skippedCount++;
-                    log.info("Skipped user {}: no longer eligible for deletion", userId);
+                switch (lifecycleService.performHardDelete(userId, cutoff)) {
+                    case PURGED -> {
+                        successCount++;
+                        log.info("Hard-deleted user {}", userId);
+                    }
+                    case NO_LONGER_ELIGIBLE -> {
+                        skippedCount++;
+                        log.info("Skipped user {}: no longer eligible for deletion", userId);
+                    }
                 }
             } catch (RuntimeException e) {
                 failureCount++;

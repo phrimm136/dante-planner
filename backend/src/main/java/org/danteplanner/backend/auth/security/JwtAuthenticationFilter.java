@@ -120,15 +120,6 @@ public class JwtAuthenticationFilter extends ChainAuthenticationFilter {
         }
     }
 
-    private sealed interface CookieToken {
-
-        record Absent() implements CookieToken {
-        }
-
-        record Presented(String token) implements CookieToken {
-        }
-    }
-
     private record RefreshToken(String token, RefreshClaims claims) {
     }
 
@@ -174,10 +165,9 @@ public class JwtAuthenticationFilter extends ChainAuthenticationFilter {
 
     private SessionOutcome establishAuthentication(HttpServletRequest request, HttpServletResponse response)
             throws IOException {
-        return switch (cookieUtils.getCookieValue(request, CookieConstants.ACCESS_TOKEN)
-                .<CookieToken>fold(CookieToken.Presented::new, CookieToken.Absent::new)) {
-            case CookieToken.Absent absent -> refreshOrReportOutage(request, response);
-            case CookieToken.Presented access -> switch (accessTokenAuthenticator.authenticate(access.token(), request)) {
+        return switch (cookieUtils.getCookieValue(request, CookieConstants.ACCESS_TOKEN)) {
+            case Option.None<String>() -> refreshOrReportOutage(request, response);
+            case Option.Some<String>(String token) -> switch (accessTokenAuthenticator.authenticate(token, request)) {
                 case AUTHENTICATED -> new SessionOutcome.Authenticated();
                 case EXPIRED -> refreshExpiredSession(request, response);
                 case SENTINEL_BLOCKED, REVOKED, REJECTED -> {
@@ -217,15 +207,14 @@ public class JwtAuthenticationFilter extends ChainAuthenticationFilter {
 
     private SessionOutcome attemptAutoRefresh(HttpServletRequest request, HttpServletResponse response) {
         try {
-            return switch (cookieUtils.getCookieValue(request, CookieConstants.REFRESH_TOKEN)
-                    .<CookieToken>fold(CookieToken.Presented::new, CookieToken.Absent::new)) {
-                case CookieToken.Absent absent -> {
+            return switch (cookieUtils.getCookieValue(request, CookieConstants.REFRESH_TOKEN)) {
+                case Option.None<String>() -> {
                     log.debug("No refresh token available for auto-refresh");
                     yield new SessionOutcome.Guest();
                 }
-                case CookieToken.Presented refresh -> {
-                    RefreshClaims claims = tokenValidator.validateRefreshToken(refresh.token());
-                    yield proceed(new RefreshCheck.NeedBlacklist(new RefreshToken(refresh.token(), claims)),
+                case Option.Some<String>(String token) -> {
+                    RefreshClaims claims = tokenValidator.validateRefreshToken(token);
+                    yield proceed(new RefreshCheck.NeedBlacklist(new RefreshToken(token, claims)),
                             request, response);
                 }
             };

@@ -198,25 +198,11 @@ public class CommentCommandService {
     public void deleteComment(UUID commentPublicId, Long userId) {
         CommentRow comment = commentQueryService.requireByPublicId(commentPublicId);
 
-        switch (Withdrawal.of(comment)) {
-            case ALREADY_DONE -> { }
-            case DUE -> {
-                AuthoredComment authored = AuthoredComment.of(comment, userId, CommentRefusal.DELETE_NOT_AUTHOR)
-                        .orElseThrow(CommentRefusal::toException);
-                switch (softDelete(authored.comment())) {
-                    case APPLIED -> log.info("User {} deleted comment {}", userId, commentPublicId);
-                    case NOTHING -> { }
-                }
-            }
-        }
-    }
-
-    private enum Withdrawal {
-        ALREADY_DONE,
-        DUE;
-
-        static Withdrawal of(CommentRow comment) {
-            return comment.isDeleted() ? ALREADY_DONE : DUE;
+        AuthoredComment authored = AuthoredComment.of(comment, userId, CommentRefusal.DELETE_NOT_AUTHOR)
+                .orElseThrow(CommentRefusal::toException);
+        switch (softDelete(authored.comment())) {
+            case APPLIED -> log.info("User {} deleted comment {}", userId, commentPublicId);
+            case NOTHING -> { }
         }
     }
 }
