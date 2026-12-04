@@ -1561,10 +1561,12 @@ def next_or_last(value_queue):
 class ReplicaEffects(FakeEffects):
     def __init__(self, status_names, start_runs=((0, ""),), stop_code=0, check_run=(0, ""), tunnel_start=(0, ""),
                  check_text="read danteplanner/rds/master-password\n", interrupt_at=None, failure_at=None,
-                 close_failure=None, sleep_signal=None, fills_disk_at=None, kills_terminal_at=None, **fake_args):
+                 close_failure=None, sleep_signal=None, fills_disk_at=None, kills_terminal_at=None,
+                 tunnel_stop=(0, ""), **fake_args):
         super().__init__(**fake_args)
         self.failure_at = failure_at if failure_at else ((interrupt_at, KeyboardInterrupt()) if interrupt_at else None)
         self.close_failure = close_failure
+        self.tunnel_stop = tunnel_stop
         self.sleep_signal = sleep_signal
         self.fills_disk_at = fills_disk_at
         self.disk_full = False
@@ -1605,7 +1607,9 @@ class ReplicaEffects(FakeEffects):
         if script_call[0] == TUNNEL_NAME:
             if self.close_failure:
                 raise self.close_failure
-            return subprocess.CompletedProcess(command_argv, 0, f"tunnel stopped (was -> {SEOUL_HOST})\n", "")
+            stop_code, stop_err = self.tunnel_stop
+            stop_out = "" if stop_code else f"tunnel stopped (was -> {SEOUL_HOST})\n"
+            return subprocess.CompletedProcess(command_argv, stop_code, stop_out, stop_err)
         mode_name = script_call[1]
         if mode_name == "check":
             check_code, check_err = self.check_run
@@ -1832,16 +1836,6 @@ class ReplicaRestartTest(RepoCase):
                 self.assertEqual(replica_effects.script_calls[-1], (TUNNEL_NAME, "stop", "seoul"))
                 self.assertNotIn("Traceback", out_text + err_text)
 
-    def test_an_error_before_the_stop_says_nothing_was_changed_and_exits_one(self):
-        replica_effects = ReplicaEffects(("running",), failure_at=(("status", 1),
-                                                                   OSError(errno.ENOMEM, "Cannot allocate memory")))
-        exit_code, out_text, err_text = self.restart_run(replica_effects)
-        self.assertEqual(exit_code, ops_cli.REPLICA_REFUSED_EXIT)
-        self.assertIn("replica restart: Unfinished before any stop or start was issued (OSError: [Errno 12] Cannot "
-                      "allocate memory); nothing was changed", out_text)
-        self.assertEqual(replica_effects.script_calls, replica_calls("status"))
-        self.assertNotIn("Traceback", out_text + err_text)
-
     def test_every_ending_before_a_change_says_nothing_was_changed_with_a_documented_code(self):
         secret_error = "cannot read danteplanner/rds/master-password\n"
         tunnel_error = "An error occurred (ExpiredToken) when calling the DescribeDBInstances operation\n"
@@ -1895,14 +1889,26 @@ class ReplicaRestartTest(RepoCase):
                 self.assertIn("stdout", replica_effects.silenced_streams)
                 self.assertEqual(replica_effects.script_calls[-1], (TUNNEL_NAME, "stop", "seoul"))
 
-    def test_a_dead_terminal_alone_does_not_end_the_restart(self):
-        replica_effects = ReplicaEffects(("running", "running"), kills_terminal_at="stop")
-        exit_code, _, err_text = self.dead_terminal_run(replica_effects, BrokenPipeError(errno.EPIPE, "Broken pipe"))
+    def test_a_tunnel_stop_that_exits_non_zero_says_the_tunnel_may_be_open(self):
+        replica_effects = ReplicaEffects(("running", "running"),
+                                         tunnel_stop=(1, "port 3306 still held by 4242 after SIGTERM\n"))
+        exit_code, out_text, err_text = self.restart_run(replica_effects)
         self.assertEqual(exit_code, 0)
-        log_text = Path(err_text.rsplit(", log ", 1)[1].strip()).read_text()
-        self.assertIn("# ops: replica restart: Restarted: Running", log_text)
-        self.assertIn("# ops: exit 0", log_text)
-        self.assertEqual(replica_effects.script_calls, replica_calls("status", "stop", "start", "status"))
+        close_text = ("closing the seoul tunnel did not finish (script exit 1: port 3306 still held by 4242 after "
+                      f"SIGTERM); it may still be open: {CLI_TEXT} tunnel stop")
+        self.assertIn(close_text, out_text)
+        self.assertLess(out_text.index("replica restart: Restarted: Running"), out_text.index(close_text))
+        self.assertIn("port 3306 still held by 4242 after SIGTERM", err_text)
+
+    def test_a_log_directory_that_cannot_be_made_changes_nothing_and_says_so(self):
+        (self.repo_root / ".claude" / "reports" / "logs").write_text("a file where the log directory goes")
+        replica_effects = ReplicaEffects(("running",))
+        exit_code, out_text, err_text = self.restart_run(replica_effects)
+        self.assertEqual(exit_code, ops_cli.REPLICA_REFUSED_EXIT)
+        self.assertIn("replica restart: Unfinished before any stop or start was issued (FileExistsError: ", out_text)
+        self.assertIn("); nothing was changed", out_text)
+        self.assertIn("ops: exit 1, log none", err_text)
+        self.assertEqual(replica_effects.script_calls, [])
 
     def test_a_full_disk_after_the_stop_warns_and_the_restart_goes_on(self):
         replica_effects = ReplicaEffects(("running", "running"), fills_disk_at="stop")
@@ -2077,6 +2083,227 @@ class ReplicaRestartTest(RepoCase):
         self.assertIn("MYSQL_PWD=<redacted>", out_text + self.log_text())
         for checked_text in (out_text, err_text, self.log_text()):
             self.assertNotIn("hunter2x", checked_text)
+
+
+SWEEP_SCENARIOS = {
+    "running replica": (("running", "running"), ((0, ""),)),
+    "start refused then accepted": (("running", "stopped", "running"), ((1, START_REFUSAL), (0, ""))),
+    "start refused always": (("running", "stopped"), ((1, START_REFUSAL),)),
+    "stopped at entry": (("stopped", "running"), ((0, ""),)),
+}
+RAISED_FAULTS = {
+    "OSError": lambda: OSError(errno.ENOMEM, "Cannot allocate memory"),
+    "OpsError": lambda: ops_cli.OpsError("injected ops error"),
+    "RuntimeError": lambda: RuntimeError("injected unexpected error"),
+    "Ctrl-C": KeyboardInterrupt,
+    "SIGTERM": lambda: ops_cli.SignalInterrupt("SIGTERM"),
+}
+DEAD_FAULTS = {"terminal dead from here": "terminal", "log dead from here": "log"}
+SCRIPT_FAULT = "script exits 1"
+FAULT_KINDS = (*RAISED_FAULTS, *DEAD_FAULTS, SCRIPT_FAULT)
+OUTCOME_MARK = "replica restart: "
+ACCEPTED_SILENCES = {
+    "log and terminal both failed": "two faults that kill both the log and the terminal leave no channel to hold "
+                                    "the outcome; the exit code is still the outcome's",
+}
+
+
+class SweepEffects(ReplicaEffects):
+    def __init__(self, scenario_name, injected_faults=()):
+        status_names, start_runs = SWEEP_SCENARIOS[scenario_name]
+        super().__init__(status_names, start_runs=start_runs)
+        self.injected_faults = dict(injected_faults)
+        self.dead_from = {DEAD_FAULTS[fault_kind]: fault_position for fault_position, fault_kind in injected_faults
+                          if fault_kind in DEAD_FAULTS}
+        self.effect_position = 0
+        self.effect_rows = []
+        self.log_chunks, self.out_chunks, self.err_chunks = [], [], []
+        self.dead_channels = set()
+        self.issued = False
+        self.refused_stop = False
+        self.last_running = False
+        self.must_close = False
+        self.close_attempted = False
+
+    def effect(self, effect_kind, effect_detail):
+        self.effect_position += 1
+        self.effect_rows.append((self.effect_position, effect_kind, effect_detail))
+        dead_start = self.dead_from.get(effect_kind)
+        if dead_start is not None and self.effect_position >= dead_start:
+            raise OSError(errno.EIO, f"injected: the {effect_kind} is gone")
+        fault_kind = self.injected_faults.get(self.effect_position, "")
+        if fault_kind in RAISED_FAULTS:
+            raise RAISED_FAULTS[fault_kind]()
+        return fault_kind == SCRIPT_FAULT and effect_kind == "script"
+
+    def run_split(self, command_argv, child_env, work_dir):
+        script_call = (Path(command_argv[0]).name, *command_argv[1:])
+        changing_call = script_call[0] == REPLICA_NAME and script_call[1] in ("stop", "start")
+        if script_call[:2] == (TUNNEL_NAME, "start"):
+            self.must_close = True
+        if script_call[:2] == (TUNNEL_NAME, "stop"):
+            self.close_attempted = True
+        try:
+            exits_one = self.effect("script", " ".join(script_call))
+        except BaseException:
+            self.issued = self.issued or changing_call
+            raise
+        script_run = super().run_split(command_argv, child_env, work_dir)
+        if exits_one:
+            script_run = subprocess.CompletedProcess(command_argv, 1, "", "injected script failure\n")
+        if changing_call and (script_call[1] == "start" or script_run.returncode == 0):
+            self.issued = True
+        elif changing_call:
+            self.refused_stop = True
+        if script_call[:2] == (TUNNEL_NAME, "start") and script_run.returncode != 0:
+            self.must_close = False
+        if script_call[:2] == (REPLICA_NAME, "status"):
+            self.last_running = (script_run.returncode == 0
+                                 and isinstance(ops_cli.replica_state(script_run.stdout), ops_cli.Running))
+        return script_run
+
+    def sleep_for(self, wait_seconds):
+        self.effect("sleep", str(wait_seconds))
+        super().sleep_for(wait_seconds)
+
+
+class SweepChannel:
+    def __init__(self, sweep_effects, channel_name, written_chunks):
+        self.sweep_effects = sweep_effects
+        self.channel_name = channel_name
+        self.written_chunks = written_chunks
+
+    def pass_effect(self, text_chunk):
+        try:
+            self.sweep_effects.effect("log" if self.channel_name == "log" else "terminal", text_chunk)
+        except Exception:
+            self.sweep_effects.dead_channels.add(self.channel_name)
+            raise
+
+    def write(self, text_chunk):
+        self.pass_effect(text_chunk)
+        self.written_chunks.append(text_chunk)
+        return len(text_chunk)
+
+    def flush(self):
+        self.pass_effect("")
+
+
+def invariant_breaks(sweep_effects, exit_code, escaped_text):
+    found_breaks = [escaped_text] if escaped_text else []
+    if sweep_effects.must_close and not sweep_effects.close_attempted:
+        found_breaks.append("the tunnel this run opened was not closed")
+    log_live = "log" not in sweep_effects.dead_channels
+    terminal_live = "stdout" not in sweep_effects.dead_channels
+    if not log_live and not terminal_live:
+        return found_breaks, "log and terminal both failed"
+    log_text, shown_text = "".join(sweep_effects.log_chunks), "".join(sweep_effects.out_chunks)
+    changed_breaks = []
+    if exit_code in (1, 2) or (exit_code == 0 and not sweep_effects.last_running):
+        changed_breaks.append(f"exit {exit_code} after a stop or start")
+    if log_live and (f"# ops: {OUTCOME_MARK}" not in log_text or f"# ops: exit {exit_code}\n" not in log_text):
+        changed_breaks.append("the live log lacks the outcome or its exit line")
+    if terminal_live and OUTCOME_MARK not in shown_text:
+        changed_breaks.append("the live terminal lacks the outcome")
+    unchanged_breaks = []
+    if exit_code not in (1, ops_cli.REPLICA_INTERRUPTED_EXIT):
+        unchanged_breaks.append(f"exit {exit_code} before any stop or start")
+    if "nothing was changed" not in (shown_text if terminal_live else log_text):
+        unchanged_breaks.append("no 'nothing was changed' line before any stop or start")
+    if sweep_effects.issued:
+        found_breaks += changed_breaks
+    elif sweep_effects.refused_stop:
+        found_breaks += min(changed_breaks, unchanged_breaks, key=len)
+    else:
+        found_breaks += unchanged_breaks
+    return found_breaks, ""
+
+
+class FaultSweepTest(RepoCase):
+    def sweep_run(self, scenario_name, injected_faults):
+        sweep_effects = SweepEffects(scenario_name, injected_faults)
+
+        @contextlib.contextmanager
+        def sweep_log(log_path, open_mode):
+            yield SweepChannel(sweep_effects, "log", sweep_effects.log_chunks)
+
+        escaped_text = ""
+        with unittest.mock.patch.object(sys.modules["opscli.replica"], "redacted_log", sweep_log), \
+                contextlib.redirect_stdout(SweepChannel(sweep_effects, "stdout", sweep_effects.out_chunks)), \
+                contextlib.redirect_stderr(SweepChannel(sweep_effects, "stderr", sweep_effects.err_chunks)):
+            try:
+                exit_code = ops_cli.main(["replica", "restart"], sweep_effects, str(self.repo_root), RUN_MOMENT,
+                                         self.repo_paths)
+            except KeyboardInterrupt:
+                exit_code, escaped_text = ops_cli.REPLICA_INTERRUPTED_EXIT, "an interrupt escaped the command"
+            except ops_cli.OpsError as ops_error:
+                exit_code, escaped_text = 2, f"an ops error escaped the command: {ops_error}"
+            except Exception as other_error:
+                exit_code, escaped_text = 1, f"a traceback ended the command: {other_error!r}"
+        return sweep_effects, exit_code, escaped_text
+
+    def fault_kinds_at(self, effect_kind):
+        return [fault_kind for fault_kind in FAULT_KINDS if fault_kind != SCRIPT_FAULT or effect_kind == "script"]
+
+    def judged_run(self, scenario_name, injected_faults, sweep_tally):
+        sweep_effects, exit_code, escaped_text = self.sweep_run(scenario_name, injected_faults)
+        found_breaks, accepted_name = invariant_breaks(sweep_effects, exit_code, escaped_text)
+        sweep_tally["runs"] += 1
+        if accepted_name:
+            sweep_tally["accepted"].add(accepted_name)
+        if found_breaks:
+            sweep_tally["breaks"].append(f"{scenario_name} {injected_faults}: {'; '.join(found_breaks)}")
+        return sweep_effects
+
+    def assert_tally(self, sweep_tally):
+        self.assertLessEqual(sweep_tally["accepted"], set(ACCEPTED_SILENCES))
+        self.assertEqual(sweep_tally["breaks"], [], f"{len(sweep_tally['breaks'])} of {sweep_tally['runs']} runs "
+                                                    "break the invariant; the first ones:\n"
+                                                    + "\n".join(sweep_tally["breaks"][:25]))
+
+    def test_every_fault_at_every_effect_keeps_the_invariant(self):
+        sweep_tally = {"runs": 0, "breaks": [], "accepted": set()}
+        for scenario_name in SWEEP_SCENARIOS:
+            clean_effects = self.judged_run(scenario_name, (), sweep_tally)
+            for effect_position, effect_kind, _ in clean_effects.effect_rows:
+                for fault_kind in self.fault_kinds_at(effect_kind):
+                    self.judged_run(scenario_name, ((effect_position, fault_kind),), sweep_tally)
+        self.assert_tally(sweep_tally)
+        self.assertEqual(sweep_tally["accepted"], set())
+
+    def test_a_second_fault_while_the_first_is_handled_keeps_the_invariant(self):
+        sweep_tally = {"runs": 0, "breaks": [], "accepted": set()}
+        for scenario_name in SWEEP_SCENARIOS:
+            clean_effects = self.judged_run(scenario_name, (), sweep_tally)
+            first_positions = sorted({next(effect_position for effect_position, effect_kind, effect_detail
+                                           in clean_effects.effect_rows if row_test(effect_kind, effect_detail))
+                                      for row_test in FIRST_FAULT_SAMPLES
+                                      if any(row_test(effect_kind, effect_detail)
+                                             for _, effect_kind, effect_detail in clean_effects.effect_rows)})
+            for first_position in first_positions:
+                first_kind_at = next(effect_kind for effect_position, effect_kind, _ in clean_effects.effect_rows
+                                     if effect_position == first_position)
+                for first_kind in self.fault_kinds_at(first_kind_at):
+                    first_fault = (first_position, first_kind)
+                    once_effects = self.judged_run(scenario_name, (first_fault,), sweep_tally)
+                    outcome_position = next((effect_position for effect_position, _, effect_detail
+                                             in once_effects.effect_rows
+                                             if effect_position > first_position and OUTCOME_MARK in effect_detail),
+                                            first_position + 1)
+                    for second_position, second_kind_at, _ in once_effects.effect_rows:
+                        if second_position < max(outcome_position, first_position + 1):
+                            continue
+                        for second_kind in self.fault_kinds_at(second_kind_at):
+                            self.judged_run(scenario_name, (first_fault, (second_position, second_kind)), sweep_tally)
+        self.assert_tally(sweep_tally)
+        self.assertEqual(sweep_tally["accepted"], set(ACCEPTED_SILENCES))
+
+
+FIRST_FAULT_SAMPLES = (
+    lambda effect_kind, effect_detail: effect_kind == "script" and effect_detail.endswith((" stop", " start")),
+    lambda effect_kind, effect_detail: effect_kind == "sleep",
+    lambda effect_kind, effect_detail: effect_kind == "log" and effect_detail.startswith(f"# ops: {OUTCOME_MARK}"),
+)
 
 
 FAKE_SECRET = "s3cret-master-pw"
@@ -2346,6 +2573,20 @@ class SystemEffectsTest(unittest.TestCase):
             system_effects.run_split(["absent-tool"], dict(os.environ), "/")
         own_rows = [argv_words for process_id, argv_words in system_effects.process_rows() if process_id == os.getpid()]
         self.assertEqual(len(own_rows), 1)
+
+    def test_a_silenced_stdout_keeps_the_exit_code_after_its_pipe_closes(self):
+        child_text = (f"import sys\nsys.path.insert(0, {str(SKILL_DIR / 'lib')!r})\n"
+                      "from opscli.session import SystemEffects\n"
+                      "sys.stdin.read()\n"
+                      "try:\n    sys.stdout.write('outcome\\n' * 10)\n    sys.stdout.flush()\n"
+                      "except BrokenPipeError:\n    SystemEffects().silence_stream('stdout')\n"
+                      "sys.exit(7)\n")
+        child_process = subprocess.Popen([sys.executable, "-I", "-c", child_text], stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        child_process.stdout.close()
+        child_process.stdout = None
+        _, child_err = child_process.communicate(b"", timeout=60)
+        self.assertEqual(child_process.returncode, 7, child_err.decode())
 
 HOOK_CASES = (
     ("scripts/ops/access/logs-query.sh '{app=\"backend\"}' 1h",

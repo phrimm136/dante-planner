@@ -88,9 +88,11 @@ as the outcome's.
 | 4 | `Unfinished after a stop or start was issued (<error>)` | may be stopped: read the status, then `! ops replica restart` | closed, unless the close line says it may still be open |
 | 130 | `Unfinished` by Ctrl-C, SIGTERM or SIGHUP: before any stop or start, "nothing was changed"; after one, "replication may be stopped" | before a stop or start: unchanged; after one: may be stopped | closed, unless the close line says it may still be open |
 
-A second signal in the instant between the outcome being decided and its first write, or inside
-the close message, can still lose the terminal message; the log then holds the outcome only if
-that first log write completed. A missing secret or an expired session stops it before
+An interrupt during the outcome's writes, the close or its message is absorbed (each write is
+retried up to three times), and a test injects every fault kind at every step and a second fault
+during the handling of each (`FaultSweepTest` in `.claude/skills/ops/tests/test_ops.py`). What can
+still go silent is its list of accepted exceptions: the log and the terminal both failing, which
+leaves no channel for the outcome while the exit code stays the outcome's. A missing secret or an expired session stops it before
 any tunnel or SQL. Read the status without the master user with
 `ops sql "SHOW REPLICA STATUS\G" --site seoul`, once `scripts/ops/rds-bootstrap-readonly-user.sh`
 has applied the `REPLICATION CLIENT` grant in `rds-readonly-user.sql`.
