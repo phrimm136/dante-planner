@@ -1,5 +1,11 @@
 id: row-locks-live-in-lock-fragments
 snapshots:
+  "class CommentLocksImpl {\n  List<Long> lock(long id) {\n    return jdbc.queryForList(\"SELECT id FROM users WHERE id = ? FOR UPDATE\", Long.class, id);\n  }\n}\n":
+    labels:
+    - source: "\"SELECT id FROM users WHERE id = ? FOR UPDATE\""
+      style: primary
+      start: 83
+      end: 129
   "class PlannerService {\n  void lock() {\n    jdbc.queryForList(\"SELECT * FROM planner_content WHERE planner_id = ? FOR UPDATE OF c\");\n  }\n}\n":
     labels:
     - source: "\"SELECT * FROM planner_content WHERE planner_id = ? FOR UPDATE OF c\""

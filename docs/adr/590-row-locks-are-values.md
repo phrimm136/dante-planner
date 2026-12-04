@@ -15,10 +15,12 @@ epic: none · pr: none
   REJECTED: one lock mode for accounts — exclusive everywhere serializes a user's own requests
   and every insert that references the user; shared everywhere cannot arbitrate a decision made
   by counting rows.
-  INVARIANT: a locking query (`FOR UPDATE`, `FOR SHARE`, `@Lock`) lives in a lock fragment or in
-  a file the rule's shrink-only ignore list names — ast-grep `row-locks-live-in-lock-fragments`.
-  INVARIANT: a proof is made only by its entry point, is never a field, and never crosses a
-  controller or the return of a public transactional method — `LockProofRuleTest`.
+  INVARIANT: a locking query (`FOR UPDATE`, `FOR SHARE`, `LOCK IN SHARE MODE`, `@Lock`, a
+  pessimistic `LockModeType`) lives in a lock fragment or in a file the rule's shrink-only ignore
+  list names — ast-grep `row-locks-live-in-lock-fragments`.
+  INVARIANT: a lock fragment runs its statement only under `LockOrder`, and only the fragments
+  make a proof; a proof is never a field, never crosses a controller, and is never returned by a
+  transactional method, bare or inside another type — `LockProofRuleTest`, `ParsedTypeRuleTest`.
   NON-GOAL: the last-administrator guard — it reads a count over the administrators at
   SERIALIZABLE (001), which no single row lock expresses.
 - @locks @order — Locks are taken in one order: accounts first, ascending by user id, then
