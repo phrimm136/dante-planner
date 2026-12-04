@@ -1,0 +1,442 @@
+#!/usr/bin/env python3
+import dataclasses
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+USAGE_TEXT = """usage: worktree [--root <path>] <command>
+
+Finds the linked worktrees whose branch has landed on origin/main and removes them, and drops
+a worktree whose branch is abandoned.
+
+commands:
+  doctor   one line per linked worktree: state, path, branch; under a dirty one, its first
+           changed or untracked paths; then one line per dropped branch: name and the tip
+           refs/dropped/<name> keeps. Reads only, against the origin/main already fetched.
+  prune    fetches origin main, then for every landed worktree runs git worktree remove <path>
+           (never --force) and deletes the branch only while it still points at the tip the
+           survey judged (a branch that moved is skipped); lists the dirty ones it left; ends
+           with git worktree prune. Exit 1 when a landed worktree stayed because it is dirty,
+           0 otherwise.
+  drop <name>
+           abandons an open or unstarted worktree, named by its directory name or its path (a
+           name more than one worktree carries is refused; pass the path): prints the commits
+           origin/main lacks, keeps the tip as refs/dropped/<branch> so gc cannot take it
+           (replacing an earlier drop of the same name after printing the sha it held), prints
+           git branch <branch> refs/dropped/<branch> to restore it, then removes the worktree
+           (never --force) and deletes the branch at that tip. Refuses current, locked,
+           detached and landed worktrees; exit 1 with the files listed when it has tracked
+           changes or untracked files. Deleting a refs/dropped entry is the user's, typed with
+           a leading !.
+  hook     the PreToolUse entry: reads the Bash tool JSON on stdin; exit 2 refuses a hand-typed
+           git worktree remove or git branch -D (also with -C <path>, or --delete --force) and
+           names doctor, prune and drop instead. The CLI's own git calls run as subprocesses,
+           which the hook never sees.
+  help     this text
+
+states:
+  landed     every commit of the branch is on origin/main by patch-id (git cherry shows no +;
+             this repo merges by rebase, so the commit ids differ), and no merge commit is on
+             the branch alone; prune removes it
+  dirty      landed, but with tracked changes or untracked files; kept and listed. Ignored
+             files, the static symlink among them, do not count: git worktree remove deletes
+             them, and a symlink without following it.
+  open       the branch carries a commit, or a merge commit, origin/main lacks; kept
+  unstarted  the branch has no commit of its own (its tip is on origin/main), so a fresh
+             worktree cannot be told from a finished one; kept
+  detached, locked   kept
+  prunable   the directory is gone; git worktree prune drops the record
+  current    the checkout this CLI acts on; kept
+
+repo root:  the checkout this CLI file lives in, whatever the current directory. --root <path>
+            points it at another checkout or worktree of the same repository. The main checkout
+            is never listed.
+"""
+
+UPSTREAM_REF = "origin/main"
+DROPPED_PREFIX = "refs/dropped/"
+SHOWN_FILES = 5
+CHECKS_CLI_PATH = ".claude/skills/checks/bin/checks"
+CLI_PATH = str(Path(__file__).resolve())
+GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"}
+HOOK_TEXT_PATTERN = re.compile(r"\bworktree\b.*\bremove\b|\bbranch\b.*\s-(-delete|[a-zA-Z]*[dD])", re.S)
+NESTING_DEPTH = 6
+
+
+class WorktreeError(Exception):
+    pass
+
+
+@dataclasses.dataclass(frozen=True)
+class PorcelainEntry:
+    worktree_path: str
+    branch_name: str | None
+    is_locked: bool
+    is_prunable: bool
+
+
+@dataclasses.dataclass(frozen=True)
+class BranchFacts:
+    branch_tip: str
+    own_commits: int
+    own_merges: int
+    cherry_text: str
+    status_text: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Verdict:
+    entry: PorcelainEntry
+    state_name: str
+    dirty_paths: tuple[str, ...] = ()
+    branch_tip: str = ""
+
+
+def parse_porcelain(porcelain_text):
+    entries = []
+    for block_text in porcelain_text.strip().split("\n\n"):
+        field_of = {}
+        for line_text in block_text.splitlines():
+            field_key, _, field_value = line_text.partition(" ")
+            field_of[field_key] = field_value
+        if "worktree" not in field_of:
+            continue
+        branch_ref = field_of.get("branch")
+        entries.append(PorcelainEntry(
+            worktree_path=field_of["worktree"],
+            branch_name=branch_ref.removeprefix("refs/heads/") if branch_ref else None,
+            is_locked="locked" in field_of,
+            is_prunable="prunable" in field_of,
+        ))
+    return entries
+
+
+def parse_status(status_text):
+    tokens = status_text.split("\0")
+    changed_paths = []
+    token_index = 0
+    while token_index < len(tokens):
+        status_token = tokens[token_index]
+        token_index += 1
+        if len(status_token) < 4:
+            continue
+        status_code, changed_path = status_token[:2], status_token[3:]
+        if status_code[0] in "RC":
+            token_index += 1
+        changed_paths.append(f"{status_code} {changed_path}")
+    return tuple(changed_paths)
+
+
+def entry_state(entry, acting_root):
+    if entry.is_prunable:
+        return "prunable"
+    if entry.is_locked:
+        return "locked"
+    if entry.branch_name is None:
+        return "detached"
+    if Path(entry.worktree_path).resolve() == acting_root:
+        return "current"
+    return None
+
+
+def branch_verdict(entry, branch_facts):
+    branch_tip = branch_facts.branch_tip
+    if branch_facts.own_commits == 0:
+        return Verdict(entry, "unstarted", branch_tip=branch_tip)
+    if branch_facts.own_merges > 0:
+        return Verdict(entry, "open", branch_tip=branch_tip)
+    if any(cherry_line.startswith("+") for cherry_line in branch_facts.cherry_text.splitlines()):
+        return Verdict(entry, "open", branch_tip=branch_tip)
+    dirty_paths = parse_status(branch_facts.status_text)
+    if dirty_paths:
+        return Verdict(entry, "dirty", dirty_paths, branch_tip)
+    return Verdict(entry, "landed", branch_tip=branch_tip)
+
+
+def run_git(git_args, cwd_path, next_action="fix what git reports, then run worktree doctor"):
+    git_run = subprocess.run(["git", "-C", str(cwd_path), *git_args], capture_output=True, text=True)
+    if git_run.returncode != 0:
+        raise WorktreeError(f"git {' '.join(git_args)} failed in {cwd_path}: {git_run.stderr.strip()}; {next_action}")
+    return git_run.stdout
+
+
+def branch_tip_of(branch_name, main_root):
+    return run_git(["rev-parse", "--verify", f"refs/heads/{branch_name}"], main_root).strip()
+
+
+def gather_facts(entry, main_root):
+    branch_tip = branch_tip_of(entry.branch_name, main_root)
+    own_commits = int(run_git(["rev-list", "--count", f"{UPSTREAM_REF}..{branch_tip}"], main_root))
+    own_merges = int(run_git(["rev-list", "--count", "--merges", f"{UPSTREAM_REF}..{branch_tip}"], main_root))
+    cherry_text = run_git(["cherry", UPSTREAM_REF, branch_tip], main_root)
+    status_text = run_git(["status", "--porcelain=v1", "-z"], entry.worktree_path)
+    return BranchFacts(branch_tip, own_commits, own_merges, cherry_text, status_text)
+
+
+def linked_entries(acting_root):
+    entries = parse_porcelain(run_git(["worktree", "list", "--porcelain"], acting_root))
+    if not entries:
+        raise WorktreeError(f"git lists no worktree for {acting_root}; pass --root <checkout or worktree>")
+    main_root = Path(entries[0].worktree_path)
+    run_git(["rev-parse", "--verify", "--quiet", UPSTREAM_REF], main_root,
+            f"{UPSTREAM_REF} is missing; run git -C {main_root} fetch origin main, then rerun")
+    return main_root, entries[1:]
+
+
+def survey(acting_root):
+    main_root, entries = linked_entries(acting_root)
+    verdicts = []
+    for entry in entries:
+        early_state = entry_state(entry, acting_root)
+        if early_state:
+            verdicts.append(Verdict(entry, early_state))
+        else:
+            verdicts.append(branch_verdict(entry, gather_facts(entry, main_root)))
+    return main_root, verdicts
+
+
+def verdict_lines(verdict):
+    head_line = f"{verdict.state_name:<9}  {verdict.entry.worktree_path}  {verdict.entry.branch_name or '-'}"
+    path_lines = [f"    {dirty_path}" for dirty_path in verdict.dirty_paths[:SHOWN_FILES]]
+    hidden_count = len(verdict.dirty_paths) - SHOWN_FILES
+    if hidden_count > 0:
+        path_lines.append(f"    and {hidden_count} more")
+    return [head_line, *path_lines]
+
+
+def dropped_tips(main_root):
+    ref_lines = run_git(["for-each-ref", "--format=%(refname) %(objectname)", DROPPED_PREFIX], main_root).splitlines()
+    return {ref_name.removeprefix(DROPPED_PREFIX): ref_tip
+            for ref_name, ref_tip in (ref_line.split(" ", 1) for ref_line in ref_lines)}
+
+
+def cmd_doctor(acting_root):
+    main_root, verdicts = survey(acting_root)
+    out_lines = [f"against {UPSTREAM_REF} as last fetched; worktree prune fetches first"]
+    if not verdicts:
+        out_lines.append("no linked worktrees")
+    for verdict in verdicts:
+        out_lines += verdict_lines(verdict)
+    out_lines += [f"{'dropped':<9}  {branch_name}  {dropped_tip}"
+                  for branch_name, dropped_tip in sorted(dropped_tips(main_root).items())]
+    print("\n".join(out_lines))
+    return 0
+
+
+def keep_dropped_tip(branch_name, branch_tip, main_root):
+    held_tip = dropped_tips(main_root).get(branch_name)
+    if held_tip and held_tip != branch_tip:
+        print(f"replacing {DROPPED_PREFIX}{branch_name}, which held {held_tip}")
+    run_git(["update-ref", f"{DROPPED_PREFIX}{branch_name}", branch_tip], main_root,
+            "the worktree and branch were left as they were; run worktree drop for it again")
+
+
+def remove_unmoved(entry, surveyed_tip, main_root, rerun_text, announce_line, keeps_tip=False):
+    worktree_path = entry.worktree_path
+    branch_name = entry.branch_name
+    if branch_tip_of(branch_name, main_root) != surveyed_tip:
+        print(f"skipped {worktree_path}  {branch_name}: the branch moved since the survey; run worktree doctor")
+        return False
+    if keeps_tip:
+        keep_dropped_tip(branch_name, surveyed_tip, main_root)
+    print(announce_line)
+    run_git(["worktree", "remove", worktree_path], main_root,
+            f"run worktree doctor to see what changed in it, then run {rerun_text} again")
+    run_git(["update-ref", "-d", f"refs/heads/{branch_name}", surveyed_tip], main_root,
+            f"branch {branch_name} was kept because it moved off {surveyed_tip} after its worktree was removed; "
+            f"check it with git log {UPSTREAM_REF}..{branch_name}, then ask the user to type: "
+            f"! git branch -D {branch_name}")
+    return True
+
+
+def cmd_prune(acting_root):
+    print(f"fetching origin main in {acting_root}")
+    run_git(["fetch", "--quiet", "origin", "main"], acting_root,
+            "check the network and access to origin, then run worktree prune again")
+    main_root, verdicts = survey(acting_root)
+    for verdict in verdicts:
+        if verdict.state_name == "landed":
+            remove_unmoved(verdict.entry, verdict.branch_tip, main_root, "worktree prune",
+                           f"removing {verdict.entry.worktree_path}  {verdict.entry.branch_name}")
+    dirty_verdicts = [verdict for verdict in verdicts if verdict.state_name == "dirty"]
+    if dirty_verdicts:
+        print("kept, landed but dirty:")
+        for verdict in dirty_verdicts:
+            print("\n".join(verdict_lines(verdict)))
+    print("running git worktree prune")
+    run_git(["worktree", "prune"], main_root)
+    if dirty_verdicts:
+        print(f"worktree: {len(dirty_verdicts)} landed worktree(s) kept for the files listed above; "
+              f"commit, move or delete them, then run worktree prune again", file=sys.stderr)
+        return 1
+    return 0
+
+
+def named_entry(entries, worktree_name):
+    matching_entries = [entry for entry in entries
+                        if Path(entry.worktree_path).name == worktree_name
+                        or ("/" in worktree_name and Path(entry.worktree_path) == Path(worktree_name).resolve())]
+    if not matching_entries:
+        raise WorktreeError(f"no linked worktree is named {worktree_name}; run worktree doctor for the names and paths")
+    if len(matching_entries) > 1:
+        matching_paths = ", ".join(entry.worktree_path for entry in matching_entries)
+        raise WorktreeError(f"{worktree_name} names {len(matching_entries)} worktrees ({matching_paths}); "
+                            f"pass the path: worktree drop <path>")
+    return matching_entries[0]
+
+
+def cmd_drop(acting_root, worktree_name):
+    main_root, entries = linked_entries(acting_root)
+    entry = named_entry(entries, worktree_name)
+    early_state = entry_state(entry, acting_root)
+    if early_state:
+        raise WorktreeError(f"{entry.worktree_path} is {early_state}; drop takes a worktree with a branch, other than "
+                            f"the one it runs from; run worktree doctor")
+    branch_facts = gather_facts(entry, main_root)
+    dirty_paths = parse_status(branch_facts.status_text)
+    if dirty_paths:
+        print("\n".join(verdict_lines(Verdict(entry, "dirty", dirty_paths))))
+        print(f"worktree: {entry.worktree_path} was kept for the files listed above; commit, move or delete them, "
+              f"then run worktree drop {worktree_name} again", file=sys.stderr)
+        return 1
+    if branch_verdict(entry, branch_facts).state_name == "landed":
+        raise WorktreeError(f"{entry.worktree_path} has landed; run worktree prune")
+    branch_name, branch_tip = entry.branch_name, branch_facts.branch_tip
+    commit_lines = run_git(["log", "--oneline", f"{UPSTREAM_REF}..{branch_tip}"], main_root).splitlines()
+    print(f"dropping {entry.worktree_path}  {branch_name}")
+    print(f"commits not on {UPSTREAM_REF}:")
+    print("\n".join(f"  {commit_line}" for commit_line in commit_lines) or "  none")
+    is_removed = remove_unmoved(entry, branch_tip, main_root, f"worktree drop {worktree_name}",
+                                f"tip {branch_tip} kept as {DROPPED_PREFIX}{branch_name}; restore with: "
+                                f"git branch {branch_name} {DROPPED_PREFIX}{branch_name}", keeps_tip=True)
+    return 0 if is_removed else 1
+
+
+def load_checks_cli():
+    checks_file = Path(__file__).resolve().parents[4] / CHECKS_CLI_PATH
+    module_loader = importlib.machinery.SourceFileLoader("checks_cli", str(checks_file))
+    checks_module = importlib.util.module_from_spec(importlib.util.spec_from_loader("checks_cli", module_loader))
+    module_loader.exec_module(checks_module)
+    return checks_module
+
+
+def git_subcommand(core_words):
+    if os.path.basename(core_words[0]) != "git":
+        return []
+    word_index = 1
+    while word_index < len(core_words) and core_words[word_index].startswith("-"):
+        word_index += 2 if core_words[word_index] in GIT_VALUE_OPTIONS else 1
+    return core_words[word_index:]
+
+
+def short_flag_has(arg_words, flag_letter):
+    return any(re.fullmatch(r"-[a-zA-Z]+", arg_word) and flag_letter in arg_word for arg_word in arg_words)
+
+
+def is_hand_removal(subcommand_words):
+    if subcommand_words[:1] == ["worktree"]:
+        return subcommand_words[1:2] == ["remove"]
+    if subcommand_words[:1] != ["branch"]:
+        return False
+    branch_args = subcommand_words[1:]
+    is_delete = "--delete" in branch_args or short_flag_has(branch_args, "d")
+    is_force = "--force" in branch_args or short_flag_has(branch_args, "f")
+    return short_flag_has(branch_args, "D") or (is_delete and is_force)
+
+
+def refused_commands(checks_module, command_text, depth_left=NESTING_DEPTH):
+    if depth_left <= 0:
+        return []
+    found_texts = []
+    token_list = checks_module.shell_tokens(checks_module.strip_heredocs(command_text))
+    for command_words in checks_module.simple_commands(token_list):
+        for command_word in command_words:
+            for body_text in checks_module.substitution_bodies(command_word):
+                found_texts += refused_commands(checks_module, body_text, depth_left - 1)
+        core_words, _ = checks_module.unwrap_command(command_words)
+        if not core_words:
+            continue
+        script_texts, word_lists = checks_module.nested_scripts(core_words)
+        for script_text in [*script_texts, *(shlex.join(inner_words) for inner_words in word_lists)]:
+            found_texts += refused_commands(checks_module, script_text, depth_left - 1)
+        if is_hand_removal(git_subcommand(core_words)):
+            found_texts.append(shlex.join(command_words))
+    return found_texts
+
+
+def refusal_message(found_texts):
+    return "\n".join([
+        "worktree: removing a worktree or force-deleting a branch by hand is refused; the worktree CLI",
+        "removes only worktrees whose branch landed on origin/main, and keeps dirty ones:",
+        *[f"  refused  {found_text}" for found_text in found_texts],
+        f"  run      {CLI_PATH} doctor   (each worktree's state)",
+        f"  run      {CLI_PATH} prune    (remove the landed ones and their branches)",
+        f"  run      {CLI_PATH} drop <name>   (abandon an open branch; prints the tip that restores it)",
+        "A worktree both refuse (dirty, locked, detached) is removed by the user, typed with a leading !."])
+
+
+def hook_main(stdin_text):
+    try:
+        hook_input = json.loads(stdin_text)
+    except json.JSONDecodeError:
+        return 0
+    if hook_input.get("tool_name", "Bash") != "Bash":
+        return 0
+    command_text = (hook_input.get("tool_input") or {}).get("command") or ""
+    if not HOOK_TEXT_PATTERN.search(command_text):
+        return 0
+    try:
+        found_texts = refused_commands(load_checks_cli(), command_text)
+    except Exception as parser_error:
+        print(f"worktree hook: the shell parser borrowed from {CHECKS_CLI_PATH} failed ({parser_error!r}), so a "
+              f"command naming a worktree removal or a branch deletion is refused; restore the parser with: "
+              f"git checkout -- {CHECKS_CLI_PATH}", file=sys.stderr)
+        return 2
+    if not found_texts:
+        return 0
+    print(refusal_message(found_texts), file=sys.stderr)
+    return 2
+
+
+def main(argv_words):
+    arg_words = list(argv_words)
+    acting_root = Path(__file__).resolve().parents[4]
+    if arg_words[:1] == ["--root"]:
+        if len(arg_words) < 2:
+            raise WorktreeError("--root needs a path; see worktree help")
+        acting_root = Path(arg_words[1]).resolve()
+        arg_words = arg_words[2:]
+    if arg_words == ["hook"]:
+        return hook_main(sys.stdin.read())
+    if arg_words == ["help"]:
+        print(USAGE_TEXT, end="")
+        return 0
+    if not arg_words:
+        print(USAGE_TEXT, end="", file=sys.stderr)
+        return 2
+    if not (acting_root / ".git").exists():
+        raise WorktreeError(f"{acting_root} is not a checkout or worktree; pass --root <checkout or worktree>")
+    if arg_words == ["doctor"]:
+        return cmd_doctor(acting_root)
+    if arg_words == ["prune"]:
+        return cmd_prune(acting_root)
+    if arg_words[:1] == ["drop"] and len(arg_words) == 2:
+        return cmd_drop(acting_root, arg_words[1])
+    raise WorktreeError(f"cannot read 'worktree {' '.join(arg_words)}'; the commands are doctor, prune, drop <name>, "
+                        f"hook and help; see worktree help")
+
+
+if __name__ == "__main__":
+    for git_variable in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+        os.environ.pop(git_variable, None)
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except WorktreeError as worktree_error:
+        print(f"worktree: {worktree_error}", file=sys.stderr)
+        sys.exit(2)
