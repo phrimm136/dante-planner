@@ -12,7 +12,6 @@ import org.danteplanner.backend.shared.restriction.Restriction;
 import org.danteplanner.backend.user.api.dto.UserResponse;
 import org.danteplanner.backend.user.api.AuthProviderType;
 import org.danteplanner.backend.user.entity.User;
-import org.danteplanner.backend.user.exception.AccountDeletedException;
 import org.danteplanner.backend.user.exception.UsernameGenerationException;
 import org.danteplanner.backend.user.api.UserMiss;
 import org.danteplanner.backend.user.api.UserNotFoundException;
@@ -235,12 +234,6 @@ public class UserService {
     public User lockActiveById(Long userId) {
         return userRepository.findWithLockByIdAndDeletedAtIsNull(userId)
                 .orElseThrow(() -> new UserNotFoundException(userId));
-    }
-
-    @Transactional(propagation = Propagation.MANDATORY)
-    public User holdActiveById(Long userId) {
-        return userRepository.findWithSharedLockByIdAndDeletedAtIsNull(userId)
-                .orElseThrow(() -> new AccountDeletedException(userId));
     }
 
     @Transactional

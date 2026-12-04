@@ -1,0 +1,51 @@
+id: row-locks-live-in-lock-fragments
+snapshots:
+  "class PlannerService {\n  void lock() {\n    jdbc.queryForList(\"SELECT * FROM planner_content WHERE planner_id = ? FOR UPDATE OF c\");\n  }\n}\n":
+    labels:
+    - source: "\"SELECT * FROM planner_content WHERE planner_id = ? FOR UPDATE OF c\""
+      style: primary
+      start: 61
+      end: 129
+  "class Sql {\n  static final String LOCK = \"\"\"\n      SELECT id FROM users\n      WHERE id = ?\n      for update\n      \"\"\";\n}\n":
+    labels:
+    - source: |-
+        """
+              SELECT id FROM users
+              WHERE id = ?
+              for update
+              """
+      style: primary
+      start: 41
+      end: 117
+  "interface PlannerRepository {\n  @Query(value = \"SELECT COUNT(*) FROM planner_content WHERE planner_id = :id FOR UPDATE\", nativeQuery = true)\n  long lockContent(UUID id);\n}\n":
+    labels:
+    - source: "\"SELECT COUNT(*) FROM planner_content WHERE planner_id = :id FOR UPDATE\""
+      style: primary
+      start: 47
+      end: 119
+  "interface UserRepository {\n  @Lock(LockModeType.PESSIMISTIC_WRITE)\n  @Query(\"SELECT u FROM User u WHERE u.id = :id\")\n  Optional<User> findLocked(Long id);\n}\n":
+    labels:
+    - source: "@Lock(LockModeType.PESSIMISTIC_WRITE)"
+      style: primary
+      start: 29
+      end: 66
+    - source: Lock
+      style: secondary
+      start: 30
+      end: 34
+  "interface UserRepository {\n  @Query(value = ROW + \" FOR SHARE\", nativeQuery = true)\n  Optional<Row> hold(long id);\n}\n":
+    labels:
+    - source: "\" FOR SHARE\""
+      style: primary
+      start: 50
+      end: 62
+  "interface UserRepository {\n  @org.springframework.data.jpa.repository.Lock(LockModeType.PESSIMISTIC_READ)\n  Optional<User> findById(Long id);\n}\n":
+    labels:
+    - source: "@org.springframework.data.jpa.repository.Lock(LockModeType.PESSIMISTIC_READ)"
+      style: primary
+      start: 29
+      end: 105
+    - source: org.springframework.data.jpa.repository.Lock
+      style: secondary
+      start: 30
+      end: 74

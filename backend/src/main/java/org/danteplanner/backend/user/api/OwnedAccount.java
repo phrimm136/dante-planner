@@ -1,0 +1,20 @@
+package org.danteplanner.backend.user.api;
+
+import java.time.Instant;
+
+import org.danteplanner.backend.shared.failure.Option;
+import org.danteplanner.backend.shared.failure.Parsed;
+import org.jspecify.annotations.Nullable;
+
+@Parsed
+public record OwnedAccount(long userId, UserRole role, Option<Instant> bannedAt, Option<Instant> timeoutUntil) {
+
+    public static OwnedAccount of(long userId, UserRole role, @Nullable Instant bannedAt,
+            @Nullable Instant timeoutUntil) {
+        return new OwnedAccount(userId, role, Option.fromNullable(bannedAt), Option.fromNullable(timeoutUntil));
+    }
+
+    public HeldAccount asHeld() {
+        return HeldAccount.narrowed(this);
+    }
+}

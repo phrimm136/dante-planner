@@ -30,10 +30,6 @@ public class PlannerAccessGuard implements PlannerAccess {
         return users.findById(userId);
     }
 
-    public void holdActiveAccount(Long userId) {
-        users.holdActiveById(userId);
-    }
-
     public StoredPlanner findPlannerOrThrow(Long userId, UUID id) {
         return plannerRepository.findAggregateForOwner(id, userId)
                 .orElseThrow(() -> absent(id));

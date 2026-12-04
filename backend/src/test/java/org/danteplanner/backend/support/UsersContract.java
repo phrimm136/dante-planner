@@ -20,7 +20,6 @@ import org.danteplanner.backend.user.api.UserSummary;
 import org.danteplanner.backend.user.api.Users;
 import org.danteplanner.backend.user.api.dto.UserResponse;
 import org.danteplanner.backend.user.entity.User;
-import org.danteplanner.backend.user.exception.AccountDeletedException;
 import org.danteplanner.backend.user.exception.RoleUnchangedException;
 import org.danteplanner.backend.user.exception.UserForbiddenException;
 
@@ -78,22 +77,6 @@ public interface UsersContract {
     @Test
     default void findActiveById_WhenTheIdIsUnknown_ReturnsEmpty() {
         assertThat(users().findActiveById(UNKNOWN_ID)).isInstanceOf(Option.None.class);
-    }
-
-    @Test
-    default void holdActiveById_WhenTheUserIsLive_ReturnsItsRow() {
-        User user = persisted(newUser().build());
-
-        assertThat(inTransaction(() -> users().holdActiveById(user.getId())).id()).isEqualTo(user.getId());
-    }
-
-    @Test
-    default void holdActiveById_WhenTheUserIsDeleted_ThrowsAccountDeleted() {
-        User user = persisted(deletedUser().build());
-
-        assertThatThrownBy(() -> inTransaction(() -> users().holdActiveById(user.getId())))
-                .isInstanceOf(AccountDeletedException.class)
-                .hasMessage("Account with ID " + user.getId() + " has been deleted");
     }
 
     @Test

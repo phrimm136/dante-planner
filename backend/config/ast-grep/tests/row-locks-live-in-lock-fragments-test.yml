@@ -1,0 +1,61 @@
+id: row-locks-live-in-lock-fragments
+valid:
+  - |
+    class PlannerLocksImpl {
+      private static final String LOCK = "SELECT COUNT(*) FROM planner_content WHERE planner_id = :id FOR UPDATE";
+    }
+  - |
+    class AccountLocksImpl {
+      private static final String HOLD = "SELECT id FROM users WHERE id = :id FOR SHARE";
+    }
+  - |
+    interface PlannerRepository {
+      @Query("SELECT p FROM Planner p WHERE p.id = :id")
+      Optional<Planner> findById(UUID id);
+    }
+  - |
+    class Report {
+      String text = "searched for updates and shared notes";
+    }
+  - |
+    class Clocks {
+      @LockFree
+      void tick() {
+      }
+    }
+invalid:
+  - |
+    interface PlannerRepository {
+      @Query(value = "SELECT COUNT(*) FROM planner_content WHERE planner_id = :id FOR UPDATE", nativeQuery = true)
+      long lockContent(UUID id);
+    }
+  - |
+    interface UserRepository {
+      @Query(value = ROW + " FOR SHARE", nativeQuery = true)
+      Optional<Row> hold(long id);
+    }
+  - |
+    class Sql {
+      static final String LOCK = """
+          SELECT id FROM users
+          WHERE id = ?
+          for update
+          """;
+    }
+  - |
+    interface UserRepository {
+      @Lock(LockModeType.PESSIMISTIC_WRITE)
+      @Query("SELECT u FROM User u WHERE u.id = :id")
+      Optional<User> findLocked(Long id);
+    }
+  - |
+    interface UserRepository {
+      @org.springframework.data.jpa.repository.Lock(LockModeType.PESSIMISTIC_READ)
+      Optional<User> findById(Long id);
+    }
+  - |
+    class PlannerService {
+      void lock() {
+        jdbc.queryForList("SELECT * FROM planner_content WHERE planner_id = ? FOR UPDATE OF c");
+      }
+    }

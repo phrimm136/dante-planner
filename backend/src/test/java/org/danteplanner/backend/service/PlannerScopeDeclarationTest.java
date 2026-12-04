@@ -68,6 +68,7 @@ import org.danteplanner.backend.shared.outbox.entity.DomainEvent;
 import org.danteplanner.backend.shared.outbox.repository.DomainEventRepository;
 import org.danteplanner.backend.shared.outbox.service.DomainEventRecorder;
 import org.danteplanner.backend.support.OwnershipRows;
+import org.danteplanner.backend.support.FakeAccountLocks;
 import org.danteplanner.backend.support.FakeUsers;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.support.UpsertRequests;
@@ -181,7 +182,7 @@ class PlannerScopeDeclarationTest {
         return new PlannerPublishingService(plannerRepository, statsRepository, publicationRepository,
                 moderationRepository, commandService(contentValidator), contentValidator, catalogService(),
                 new PlannerSubscriptionService(subscriptionRepository, accessGuard, Clock.systemUTC()),
-                accessGuard, new PlannerOwnershipValidator(), new PlannerPublishValidator(),
+                accessGuard, new FakeAccountLocks(users), new PlannerOwnershipValidator(), new PlannerPublishValidator(),
                 new PlannerCategoryValidator(), recorder(), Clock.fixed(Instant.parse("2026-11-23T00:00:00Z"), ZoneOffset.UTC));
     }
 

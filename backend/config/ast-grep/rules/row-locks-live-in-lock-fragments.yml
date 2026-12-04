@@ -1,0 +1,28 @@
+id: row-locks-live-in-lock-fragments
+language: Java
+severity: error
+message: 'A row lock is taken only by a lock fragment (a class named *LocksImpl) through LockOrder: obtain the proof from AccountLocks or PlannerLocks instead of writing FOR UPDATE, FOR SHARE or @Lock here.'
+files:
+  - src/main/java/**/*.java
+ignores:
+  - src/main/java/org/danteplanner/backend/planner/repository/PlannerEntityFilterRepository.java
+  - src/main/java/org/danteplanner/backend/planner/repository/PlannerRepository.java
+  - src/main/java/org/danteplanner/backend/user/repository/UserRepository.java
+  - src/main/java/org/danteplanner/backend/user/repository/UserSettingsRepository.java
+rule:
+  any:
+    - kind: string_literal
+      regex: (?i)\bFOR\s+(UPDATE|SHARE)\b
+    - any:
+        - kind: annotation
+        - kind: marker_annotation
+      has:
+        field: name
+        regex: ^(org\.springframework\.data\.jpa\.repository\.)?Lock$
+  not:
+    inside:
+      kind: class_declaration
+      stopBy: end
+      has:
+        field: name
+        regex: LocksImpl$

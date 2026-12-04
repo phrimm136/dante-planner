@@ -13,6 +13,7 @@ import org.danteplanner.backend.planner.entity.Publication;
 import org.danteplanner.backend.planner.entity.PublishOutcome;
 import org.danteplanner.backend.planner.entity.WithdrawalOutcome;
 import org.danteplanner.backend.planner.gamedata.Stage;
+import org.danteplanner.backend.planner.repository.LockedPlanner;
 import org.danteplanner.backend.planner.repository.PlannerModerationRepository;
 import org.danteplanner.backend.planner.repository.PlannerPublicationRepository;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
@@ -34,6 +35,8 @@ import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
 import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
 import org.danteplanner.backend.shared.outbox.service.DomainEventRecorder;
+import org.danteplanner.backend.user.api.AccountLocks;
+import org.danteplanner.backend.user.api.HeldAccount;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
@@ -61,6 +64,7 @@ public class PlannerPublishingService {
     private final PlannerCatalogService plannerCatalogService;
     private final PlannerSubscriptionService subscriptionService;
     private final PlannerAccessGuard accessGuard;
+    private final AccountLocks accountLocks;
     private final PlannerOwnershipValidator ownershipValidator;
     private final PlannerPublishValidator publishValidator;
     private final PlannerCategoryValidator categoryValidator;
@@ -69,7 +73,7 @@ public class PlannerPublishingService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public PlannerResponse publish(Long userId, UUID plannerId) {
-        accessGuard.holdActiveAccount(userId);
+        HeldAccount _ = accountLocks.hold(userId);
         lockAsOwner(userId, plannerId);
 
         return applyPublish(ownershipValidator.requireOwner(accessGuard.requireAggregate(plannerId), userId));
@@ -77,7 +81,7 @@ public class PlannerPublishingService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public PlannerResponse publish(Long userId, UUID deviceId, UUID plannerId, UpsertPlannerRequest content) {
-        accessGuard.holdActiveAccount(userId);
+        HeldAccount _ = accountLocks.hold(userId);
         plannerCommandService.lockForUpsert(userId, plannerId);
         SaveOutcome saved = plannerCommandService.upsertAggregate(userId, deviceId, plannerId, content,
                 WriteMode.CHECKED);
@@ -94,7 +98,7 @@ public class PlannerPublishingService {
     private void lockAsOwner(Long userId, UUID plannerId) {
         LiveOwner owner = ownershipValidator.requireLiveOwner(
                 plannerId, userId, Option.from(plannerRepository.findOwnershipById(plannerId)));
-        plannerRepository.lockContent(owner.plannerId());
+        LockedPlanner _ = plannerRepository.lock(owner.plannerId());
     }
 
     private PlannerResponse applyPublish(OwnedPlanner owned) {
@@ -169,7 +173,7 @@ public class PlannerPublishingService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ModeratedPlanner withdrawFromPublicView(UUID plannerId, ModeratorAction.Withdrawal action) {
-        plannerRepository.lockContent(plannerId);
+        LockedPlanner _ = plannerRepository.lock(plannerId);
         StoredPlanner planner = accessGuard.requireAggregate(plannerId);
 
         switch (withdraw(planner, action)) {
