@@ -33,6 +33,7 @@ CREATE USER IF NOT EXISTS 'danteplanner'@'%' IDENTIFIED BY '$app_pw';
 GRANT ALL PRIVILEGES ON danteplanner.* TO 'danteplanner'@'%';
 CREATE USER IF NOT EXISTS '$ro_user'@'%' IDENTIFIED BY '$ro_pw';
 GRANT SELECT, SHOW VIEW ON danteplanner.* TO '$ro_user'@'%';
+GRANT REPLICATION CLIENT ON *.* TO '$ro_user'@'%';
 CREATE USER IF NOT EXISTS '$exp_user'@'%' IDENTIFIED BY '$exp_pw' WITH MAX_USER_CONNECTIONS 3;
 GRANT PROCESS, REPLICATION CLIENT ON *.* TO '$exp_user'@'%';
 GRANT SELECT ON performance_schema.* TO '$exp_user'@'%';

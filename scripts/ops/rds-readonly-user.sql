@@ -24,5 +24,7 @@ EXECUTE alter_ro;
 DEALLOCATE PREPARE alter_ro;
 
 GRANT SELECT ON danteplanner.* TO 'danteplanner_ro'@'10.%';
+-- SHOW REPLICA STATUS on the Seoul replica (ops sql --site seoul) needs REPLICATION CLIENT, a global privilege.
+GRANT REPLICATION CLIENT ON *.* TO 'danteplanner_ro'@'10.%';
 
 FLUSH PRIVILEGES;

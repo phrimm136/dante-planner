@@ -18,6 +18,7 @@ FLEET_VERIFY_SCRIPT = "scripts/ops/fleet-verify.sh"
 NODES_SCRIPT = "scripts/ops/access/fleet-nodes.sh"
 BOOTLOG_SCRIPT = "scripts/ops/access/boot-log.sh"
 APP_SCRIPT = "scripts/ops/access/argocd-app.sh"
+REPLICA_SCRIPT = "scripts/ops/access/rds-replica-restart.sh"
 RULES_LOADER = "deploy/grafana/rules.py"
 PRESENCE_LABEL = "metric"
 READER_RANGE = "1m"
@@ -36,6 +37,14 @@ DEFAULT_ENV = "prod"
 SITE_NAMES = ("oregon", "seoul")
 DEFAULT_SITE = "oregon"
 TUNNEL_MODES = ("start", "stop", "status")
+TUNNEL_PORT_ENV = "RDS_TUNNEL_PORT"
+DEFAULT_TUNNEL_PORT = "3306"
+REPLICA_SITE = "seoul"
+REPLICA_START_ATTEMPTS = 5
+REPLICA_RETRY_SECONDS = 30
+REPLICA_SETTLE_SECONDS = 10
+REPLICA_REFUSED_EXIT = 1
+REPLICA_LEFT_STOPPED_EXIT = 3
 EXPIRED_MARKERS = ("Token has expired", "SSO session")
 SINCE_PATTERN = re.compile(r"^\d+[mhd]$")
 STEP_PATTERN = re.compile(r"^\d+[smhd]$")
@@ -68,9 +77,17 @@ BLOCKED_LINE = ("blocked: name each change you mean with --expect <address>, bef
 PYTHON_PATTERN = re.compile(r"^python3?(\.\d+)?$")
 OPS_CLI_NAME = Path(CLI_PATH).name
 USER_ONLY_SUBCOMMANDS = ("apply", "destroy")
-NET_NAMES = ("skills/ops/bin/ops", Path(TERRAFORM_RUNNER).name)
-NET_WORD_PATTERN = re.compile(rf"(?<![A-Za-z0-9_-])({'|'.join(USER_ONLY_SUBCOMMANDS)})(?![A-Za-z0-9_-])")
+USER_ONLY_COMMANDS = (("replica", "restart"), ("tf", "apply"))
+REPLICA_MODES = ("start", "stop")
+NET_WORDS = {"skills/ops/bin/ops": (*USER_ONLY_SUBCOMMANDS, "restart"),
+             Path(TERRAFORM_RUNNER).name: USER_ONLY_SUBCOMMANDS,
+             Path(REPLICA_SCRIPT).name: REPLICA_MODES}
+NET_NAMES = tuple(NET_WORDS)
 VAR_FILE_FLAGS = {"-var-file", "--var-file"}
+
+
+def net_word_pattern(net_words):
+    return re.compile(rf"(?<![A-Za-z0-9_-])({'|'.join(net_words)})(?![A-Za-z0-9_-])")
 
 
 class OpsError(Exception):

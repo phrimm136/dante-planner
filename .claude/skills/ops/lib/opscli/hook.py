@@ -13,10 +13,10 @@ from pathlib import Path
 
 from opscli.paths import (
     APP_SCRIPT, BOOTLOG_SCRIPT, CHECKS_CLI_PATH, CLI_PATH, DB_VERIFY_SCRIPT, DEFAULT_ENV, DEFAULT_SITE, ENV_PROFILES,
-    FLEET_VERIFY_SCRIPT, LOGS_SCRIPT, METRICS_SCRIPT, NET_NAMES, NET_WORD_PATTERN, NODES_SCRIPT,
+    FLEET_VERIFY_SCRIPT, LOGS_SCRIPT, METRICS_SCRIPT, NET_WORDS, NODES_SCRIPT,
     OPS_CLI_NAME, OpsError,
-    PYTHON_PATTERN, SITE_NAMES, SQL_SCRIPT, TERRAFORM_ROOT, TERRAFORM_RUNNER, TUNNEL_SCRIPT,
-    USER_ONLY_SUBCOMMANDS, VAR_FILE_FLAGS, own_checkout_dir)
+    PYTHON_PATTERN, REPLICA_SCRIPT, SITE_NAMES, SQL_SCRIPT, TERRAFORM_ROOT, TERRAFORM_RUNNER, TUNNEL_SCRIPT,
+    USER_ONLY_COMMANDS, USER_ONLY_SUBCOMMANDS, VAR_FILE_FLAGS, net_word_pattern, own_checkout_dir)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -46,9 +46,11 @@ def shell_helpers():
 SHELL_NAMES = {"bash", "sh", "zsh", "dash"}
 ACCESS_SCRIPT_NAMES = {Path(script_path).name: script_path for script_path in
                        (METRICS_SCRIPT, LOGS_SCRIPT, SQL_SCRIPT, TUNNEL_SCRIPT, DB_VERIFY_SCRIPT, NODES_SCRIPT,
-                        BOOTLOG_SCRIPT, APP_SCRIPT)}
+                        BOOTLOG_SCRIPT, APP_SCRIPT, REPLICA_SCRIPT)}
 WRAPPED_NAMES = (*ACCESS_SCRIPT_NAMES, Path(FLEET_VERIFY_SCRIPT).name, Path(TERRAFORM_RUNNER).name)
 SITE_COMMANDS = {Path(NODES_SCRIPT).name: "nodes", Path(APP_SCRIPT).name: "app"}
+APPLY_USER_TEXT = f"! {CLI_PATH} tf apply <plan file>, for a plan file {CLI_PATH} tf plan <stack> cleared"
+REPLICA_USER_TEXT = f"! {CLI_PATH} replica restart"
 
 
 def ops_text(*command_words):
@@ -184,14 +186,18 @@ def ops_command_words(arg_words):
 
 def user_only_text(core_words, command_words):
     head_path = posixpath.normpath(core_words[0].replace("\\", "/"))
-    if os.path.basename(head_path) == OPS_CLI_NAME and ops_command_words(core_words[1:])[:2] == ["tf", "apply"]:
+    ops_words = tuple(ops_command_words(core_words[1:])[:2])
+    if os.path.basename(head_path) == OPS_CLI_NAME and ops_words in USER_ONLY_COMMANDS:
         return f"! {shlex.join(command_words)}"
-    if wrapped_kind(core_words[0]) != Path(TERRAFORM_RUNNER).name:
+    kind_name = wrapped_kind(core_words[0])
+    if kind_name == Path(REPLICA_SCRIPT).name:
+        return REPLICA_USER_TEXT
+    if kind_name != Path(TERRAFORM_RUNNER).name:
         return ""
     subcommand_name = next((one_arg for one_arg in core_words[1:] if not one_arg.startswith("-")), "")
     if subcommand_name not in USER_ONLY_SUBCOMMANDS:
         return ""
-    return f"! {CLI_PATH} tf apply <plan file>, for a plan file {CLI_PATH} tf plan <stack> cleared"
+    return APPLY_USER_TEXT
 
 
 def shell_script_words(core_words):
@@ -273,8 +279,9 @@ def refusal_message(found_refusals):
     user_refusals = [one_refusal for one_refusal in found_refusals if isinstance(one_refusal, UserOnlyCommand)]
     wrapped_refusals = [one_refusal for one_refusal in found_refusals if isinstance(one_refusal, RefusedCommand)]
     if user_refusals:
-        message_lines += ["ops: an apply or destroy is refused from the Bash tool; only the user runs it, typed",
-                          "outside the tool with a leading !. There is no command for an agent to run instead:"]
+        message_lines += ["ops: an apply, a destroy or a replica restart is refused from the Bash tool; only the user",
+                          "runs it, typed outside the tool with a leading !. There is no command for an agent to run",
+                          "instead:"]
         for one_refusal in user_refusals:
             message_lines.append(f"  refused    {one_refusal.refused_text}")
             message_lines.append(f"  user runs  {one_refusal.user_text}")
@@ -312,19 +319,20 @@ class TextNetMatch:
 
 
 def text_net_match(command_text):
-    named_path = next((one_name for one_name in NET_NAMES if one_name in command_text), "")
-    word_match = NET_WORD_PATTERN.search(command_text)
-    if not named_path or not word_match:
-        return None
-    return TextNetMatch(named_path, word_match.group(1))
+    for named_path, net_words in NET_WORDS.items():
+        word_match = net_word_pattern(net_words).search(command_text) if named_path in command_text else None
+        if word_match:
+            return TextNetMatch(named_path, word_match.group(1))
+    return None
 
 
 def net_message(net_match):
+    replica_match = net_match.named_word == "restart" or net_match.named_path == Path(REPLICA_SCRIPT).name
     return "\n".join([
         f"ops: this command names {net_match.named_path} together with the word '{net_match.named_word}', and the "
         f"hook cannot show it harmless,",
-        "so it is refused from the Bash tool; only the user applies, typed outside the tool with a leading !:",
-        f"  user runs  ! {CLI_PATH} tf apply <plan file>, for a plan file {CLI_PATH} tf plan <stack> cleared",
+        "so it is refused from the Bash tool; only the user runs it, typed outside the tool with a leading !:",
+        f"  user runs  {REPLICA_USER_TEXT if replica_match else APPLY_USER_TEXT}",
         "A command that only mentions them passes with the word in a file: rg -f <pattern file>, "
         "git commit -F <message file>.",
         f"Every command: {CLI_PATH} list"])

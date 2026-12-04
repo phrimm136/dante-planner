@@ -1,0 +1,270 @@
+import dataclasses
+import re
+import shlex
+import sys
+
+from opscli.paths import (
+    CLI_PATH, DEFAULT_ENV, ENV_PROFILES, REPLICA_LEFT_STOPPED_EXIT, REPLICA_REFUSED_EXIT, REPLICA_RETRY_SECONDS,
+    REPLICA_SCRIPT, REPLICA_SETTLE_SECONDS, REPLICA_SITE, REPLICA_START_ATTEMPTS, TUNNEL_SCRIPT, log_stem)
+from opscli.redaction import redacted_log
+from opscli.session import (
+    TunnelDown, child_environment, require_docker, require_session, require_tunnel_site, write_header)
+
+READ_ONLY_FIELD = "@@global.read_only"
+FIELD_PATTERN = re.compile(r"^\s*(@@global\.read_only|[A-Z][A-Za-z_]*):(.*)$")
+NO_ERRNO = ("", "0")
+EXTERNAL_ACCESS_DOC = "docs/external-access.md"
+REPLICA_DOC_SECTION = "Restart the replica's replication"
+
+
+@dataclasses.dataclass(frozen=True)
+class Running:
+    seconds_behind: str
+    executed_gtids: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Stopped:
+    io_running: str
+    sql_running: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Errored:
+    io_errno: str
+    io_error: str
+    sql_errno: str
+    sql_error: str
+
+
+@dataclasses.dataclass(frozen=True)
+class NotAReplica:
+    reason_text: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Unreadable:
+    error_text: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Restarted:
+    final_status: Running
+
+
+@dataclasses.dataclass(frozen=True)
+class Refused:
+    reason_text: str
+
+
+@dataclasses.dataclass(frozen=True)
+class LeftStopped:
+    final_status: object
+    attempt_count: int
+
+
+def status_fields(status_text):
+    found_fields = {}
+    field_name = ""
+    for text_line in status_text.splitlines():
+        field_match = FIELD_PATTERN.match(text_line)
+        if field_match:
+            field_name = field_match.group(1)
+            found_fields[field_name] = field_match.group(2).strip()
+        elif field_name and text_line.strip() and not text_line.lstrip().startswith("*"):
+            found_fields[field_name] += text_line.strip()
+    return found_fields
+
+
+def replica_state(status_text):
+    found_fields = status_fields(status_text)
+    if found_fields.get(READ_ONLY_FIELD) == "0":
+        return NotAReplica(f"{READ_ONLY_FIELD} is 0: it reached a primary, not the replica")
+    if "Replica_IO_Running" not in found_fields:
+        return NotAReplica("SHOW REPLICA STATUS is empty: it reached a primary, not the replica")
+    io_errno, sql_errno = found_fields.get("Last_IO_Errno", ""), found_fields.get("Last_SQL_Errno", "")
+    if io_errno not in NO_ERRNO or sql_errno not in NO_ERRNO:
+        return Errored(io_errno, found_fields.get("Last_IO_Error", ""), sql_errno,
+                       found_fields.get("Last_SQL_Error", ""))
+    io_running, sql_running = found_fields["Replica_IO_Running"], found_fields.get("Replica_SQL_Running", "")
+    if io_running == sql_running == "Yes":
+        return Running(found_fields.get("Seconds_Behind_Source", ""), found_fields.get("Executed_Gtid_Set", ""))
+    return Stopped(io_running, sql_running)
+
+
+def state_line(replica_status):
+    match replica_status:
+        case Running(seconds_behind, executed_gtids):
+            return f"Running (Seconds_Behind_Source {seconds_behind}, Executed_Gtid_Set {executed_gtids})"
+        case Stopped(io_running, sql_running):
+            return f"Stopped (Replica_IO_Running {io_running}, Replica_SQL_Running {sql_running})"
+        case Errored(io_errno, io_error, sql_errno, sql_error):
+            return (f"Errored (Last_IO_Errno {io_errno or 0}: {io_error or '-'}; "
+                    f"Last_SQL_Errno {sql_errno or 0}: {sql_error or '-'})")
+        case NotAReplica(reason_text):
+            return f"NotAReplica ({reason_text})"
+        case Unreadable(error_text):
+            return f"Unreadable ({error_text})"
+    raise TypeError(f"not a replica status: {replica_status!r}")
+
+
+def error_line(script_run):
+    output_lines = [one_line.strip() for one_line in (script_run.stderr or script_run.stdout or "").splitlines()
+                    if one_line.strip()]
+    return output_lines[-1] if output_lines else f"exit {script_run.returncode}"
+
+
+def read_state(replica_steps, label_text):
+    status_run = replica_steps.run_mode("status")
+    replica_status = (replica_state(status_run.stdout) if status_run.returncode == 0
+                      else Unreadable(error_line(status_run)))
+    replica_steps.say(f"status {label_text}: {state_line(replica_status)}")
+    return replica_status
+
+
+def start_until_running(replica_steps):
+    last_status = None
+    for attempt_number in range(1, REPLICA_START_ATTEMPTS + 1):
+        start_run = replica_steps.run_mode("start")
+        attempt_text = f"start attempt {attempt_number}/{REPLICA_START_ATTEMPTS}"
+        if start_run.returncode == 0:
+            replica_steps.say(f"{attempt_text}: accepted; reading the status in {REPLICA_SETTLE_SECONDS}s")
+            replica_steps.sleep_for(REPLICA_SETTLE_SECONDS)
+        else:
+            replica_steps.say(f"{attempt_text}: refused: {error_line(start_run)}; "
+                              f"reading the status and retrying in {REPLICA_RETRY_SECONDS}s")
+            replica_steps.sleep_for(REPLICA_RETRY_SECONDS)
+        last_status = read_state(replica_steps, f"after {attempt_text}")
+        if isinstance(last_status, Running):
+            return Restarted(last_status)
+    return LeftStopped(last_status, REPLICA_START_ATTEMPTS)
+
+
+def restart_outcome(replica_steps):
+    before_status = read_state(replica_steps, "before")
+    match before_status:
+        case NotAReplica(reason_text):
+            return Refused(reason_text)
+        case Unreadable(error_text):
+            return Refused(f"the replica status could not be read ({error_text})")
+        case Errored():
+            return Refused(f"replication has an error, and a stop would keep it down: {state_line(before_status)}")
+        case Stopped():
+            replica_steps.say("replication is stopped without an error: only the start is issued")
+        case Running():
+            stop_run = replica_steps.run_mode("stop")
+            if stop_run.returncode == 0:
+                replica_steps.say("stop: accepted")
+            else:
+                replica_steps.say(f"stop: refused: {error_line(stop_run)}")
+                if isinstance(read_state(replica_steps, "after the refused stop"), Running):
+                    return Refused(f"the stop was refused ({error_line(stop_run)}) and replication still runs")
+    return start_until_running(replica_steps)
+
+
+def next_step_lines(final_status, env_words):
+    restart_command = shlex.join((CLI_PATH, *env_words, "replica", "restart"))
+    status_command = shlex.join((CLI_PATH, *env_words, "sql", "SHOW REPLICA STATUS\\G", "--site", REPLICA_SITE))
+    match final_status:
+        case Stopped():
+            return [f"  run next:    ! {restart_command}",
+                    "  (from Stopped it only starts replication; it issues no stop)"]
+        case Errored():
+            return ["  replica restart refuses an errored replica, and no ops command clears a replication error;",
+                    f"  see \"{REPLICA_DOC_SECTION}\" in {EXTERNAL_ACCESS_DOC}"]
+        case Unreadable():
+            return ["  the status could not be read; read it with (needs the REPLICATION CLIENT grant):",
+                    f"  {status_command}"]
+    return ["  no ops command applies to this state"]
+
+
+def outcome_exit(replica_outcome, env_words):
+    match replica_outcome:
+        case Restarted(final_status):
+            print(f"replica restart: Restarted: {state_line(final_status)}")
+            return 0
+        case Refused(reason_text):
+            print(f"replica restart: Refused, nothing was changed: {reason_text}")
+            return REPLICA_REFUSED_EXIT
+        case LeftStopped(final_status, attempt_count):
+            print(f"replica restart: LeftStopped: replication is NOT running after {attempt_count} start attempts")
+            print(f"  last status: {state_line(final_status)}")
+            print("\n".join(next_step_lines(final_status, env_words)))
+            return REPLICA_LEFT_STOPPED_EXIT
+    raise TypeError(f"not a replica outcome: {replica_outcome!r}")
+
+
+class ReplicaSteps:
+    def __init__(self, repo_paths, profile_name, system_effects, log_file):
+        self.repo_paths = repo_paths
+        self.profile_name = profile_name
+        self.system_effects = system_effects
+        self.log_file = log_file
+
+    def run_script(self, script_path, *script_args):
+        command_argv = (str(self.repo_paths.repo_root / script_path), *script_args)
+        self.log_file.write(f"$ {shlex.join(command_argv)}\n")
+        script_run = self.system_effects.run_split(command_argv, child_environment(self.profile_name),
+                                                   self.repo_paths.repo_root)
+        self.log_file.write(script_run.stdout)
+        self.log_file.write(script_run.stderr)
+        self.log_file.write(f"# exit {script_run.returncode}\n")
+        self.log_file.flush()
+        return script_run
+
+    def run_mode(self, mode_name):
+        return self.run_script(REPLICA_SCRIPT, mode_name)
+
+    def show_run(self, script_run):
+        sys.stdout.write(script_run.stdout)
+        sys.stderr.write(script_run.stderr)
+
+    def sleep_for(self, wait_seconds):
+        self.system_effects.sleep_for(wait_seconds)
+
+    def say(self, text_line):
+        print(text_line, flush=True)
+        self.log_file.write(f"# ops: {text_line}\n")
+
+
+def guarded_restart(replica_steps, tunnel_before, env_words):
+    check_run = replica_steps.run_mode("check")
+    if check_run.returncode != 0:
+        replica_steps.show_run(check_run)
+        replica_steps.say("replica restart: the master password could not be read; no tunnel was opened and "
+                          "nothing was changed")
+        return check_run.returncode
+    opens_tunnel = isinstance(tunnel_before, TunnelDown)
+    if opens_tunnel:
+        tunnel_run = replica_steps.run_script(TUNNEL_SCRIPT, "start", REPLICA_SITE)
+        replica_steps.show_run(tunnel_run)
+        if tunnel_run.returncode != 0:
+            replica_steps.say(f"replica restart: the {REPLICA_SITE} tunnel did not open, so no replica was reached "
+                              f"(an account without a {REPLICA_SITE} replica ends here); nothing was changed")
+            return tunnel_run.returncode
+    else:
+        replica_steps.say(f"reusing the open {REPLICA_SITE} tunnel; it stays open")
+    try:
+        replica_outcome = restart_outcome(replica_steps)
+    finally:
+        if opens_tunnel:
+            replica_steps.show_run(replica_steps.run_script(TUNNEL_SCRIPT, "stop", REPLICA_SITE))
+    return outcome_exit(replica_outcome, env_words)
+
+
+def run_replica_restart(repo_paths, env_name, system_effects, run_moment):
+    profile_name = ENV_PROFILES[env_name or DEFAULT_ENV]
+    require_session(repo_paths, profile_name, system_effects)
+    require_docker(system_effects)
+    tunnel_before = require_tunnel_site(repo_paths.repo_root, system_effects, REPLICA_SITE)
+    env_words = ("--env", env_name) if env_name and env_name != DEFAULT_ENV else ()
+    repo_paths.log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_stem(repo_paths.log_dir, ("replica", "restart"), run_moment).with_suffix(".log")
+    with redacted_log(log_path, "w") as log_file:
+        write_header(log_file, (CLI_PATH, *env_words, "replica", "restart"), profile_name, repo_paths.repo_root)
+        replica_steps = ReplicaSteps(repo_paths, profile_name, system_effects, log_file)
+        exit_code = guarded_restart(replica_steps, tunnel_before, env_words)
+        log_file.end_output()
+        log_file.write(f"\n# ops: exit {exit_code}\n")
+    print(f"ops: exit {exit_code}, log {log_path}", file=sys.stderr)
+    return exit_code
