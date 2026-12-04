@@ -1,0 +1,12 @@
+# Kubelet node-pressure eviction ranks first the pods using more memory than they request, then
+# by priority. The edge requests less than it uses and sits below the default priority of 0, so
+# the kubelet evicts it before the data workloads on a shared node. The kernel OOM killer ignores
+# priority: it kills the container furthest over its request.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: edge
+value: -100
+preemptionPolicy: Never
+globalDefault: false
+description: Traefik and cloudflared, evicted before the data workloads on a shared node.
