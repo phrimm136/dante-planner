@@ -9,17 +9,12 @@ import org.danteplanner.backend.shared.lock.LockOrder.Witness;
 import org.jspecify.annotations.Nullable;
 
 @Parsed
-public record OwnedAccount(long userId, UserRole role, Option<Instant> bannedAt, Option<Instant> timeoutUntil,
-        Witness witness) {
-
-    public OwnedAccount {
-        userId = witness.account(userId, Mode.EXCLUSIVE).userId();
-    }
+public record OwnedAccount(long userId, UserRole role, Option<Instant> bannedAt, Option<Instant> timeoutUntil) {
 
     public static OwnedAccount of(Witness witness, long userId, UserRole role, @Nullable Instant bannedAt,
             @Nullable Instant timeoutUntil) {
-        return new OwnedAccount(userId, role, Option.fromNullable(bannedAt), Option.fromNullable(timeoutUntil),
-                witness);
+        return new OwnedAccount(witness.account(userId, Mode.EXCLUSIVE).userId(), role,
+                Option.fromNullable(bannedAt), Option.fromNullable(timeoutUntil));
     }
 
     public HeldAccount asHeld() {

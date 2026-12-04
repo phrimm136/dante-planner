@@ -5,13 +5,35 @@ import jakarta.persistence.EntityManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.function.BiFunction;
+import java.util.function.Function;
+
 import org.danteplanner.backend.shared.failure.Option;
+import org.danteplanner.backend.shared.lock.LockOrder;
+import org.danteplanner.backend.shared.lock.LockOrder.LockRequest;
+import org.danteplanner.backend.shared.lock.LockOrder.Mode;
 import org.danteplanner.backend.shared.lock.LockOrder.Witness;
 import org.danteplanner.backend.user.api.HeldAccount;
+import org.danteplanner.backend.user.api.UserRole;
 
 public final class LockProofFixtures {
 
     private LockProofFixtures() {
+    }
+
+    public static final class EntersTheOrder {
+
+        HeldAccount assume(long userId) {
+            return LockOrder.acquire(new LockRequest.Account(userId, Mode.SHARED),
+                    witness -> HeldAccount.of(witness, userId, UserRole.ADMIN, null, null));
+        }
+    }
+
+    public static final class ReferencesTheOrder {
+
+        BiFunction<LockRequest, Function<Witness, Object>, Object> entry() {
+            return LockOrder::acquire;
+        }
     }
 
     public static final class KeptWitness {

@@ -1822,3 +1822,11 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   projection is JPQL for that reason. Worth doing before the next native read of an instant is
   compared with an entity's in a test: put `serverTimezone=UTC` on the test url.
   re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/test/java/org/danteplanner/backend/integration/JdbcUrls.java 'serverTimezone'`
+- A lock proof (`HeldAccount`, `OwnedAccount`, `LockedPlanner`, ADR 590) can outlive the transaction
+  that took its lock when it is returned from `TransactionTemplate.execute`: the rule that no
+  transactional method returns a proof reads annotations and does not see a programmatic
+  transaction, and the proof does not know which transaction it belongs to. No write reads a proof
+  yet, so nothing can act on a stale one. Worth doing with the step of ADR 590 that passes proofs
+  into repository writes: the witness records its transaction and a write refuses a proof from
+  another.
+  re-check: `rg -q 'LockedPlanner _ = ' backend/src/main/java/org/danteplanner/backend/planner/service/PlannerCommandService.java`

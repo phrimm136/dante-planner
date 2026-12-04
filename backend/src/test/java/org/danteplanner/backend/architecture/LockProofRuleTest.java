@@ -2,6 +2,7 @@ package org.danteplanner.backend.architecture;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import java.sql.Connection;
 import javax.sql.DataSource;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
@@ -72,11 +74,23 @@ class LockProofRuleTest {
                     .as("a lock fragment method that calls the EntityManager also calls LockOrder, itself or through"
                             + " every caller of a private method");
 
+    static final ArchRule ONLY_LOCK_FRAGMENTS_ENTER_THE_LOCK_ORDER =
+            classes()
+                    .should(enterTheLockOrderOnlyFromALockFragment())
+                    .as("no class but a lock fragment (a class implementing AccountLocks or PlannerLocks) and"
+                            + " LockOrder itself calls or references LockOrder.acquire");
+
+    static final ArchRule LOCK_ORDER_ENTRIES_RUN_A_STATEMENT =
+            classes()
+                    .should(reachTheEntityManagerFromEveryLockOrderEntry())
+                    .as("a lock fragment method that calls LockOrder.acquire also calls the EntityManager, itself or"
+                            + " through the private methods of its class that it calls");
+
     static final ArchRule NO_FIELD_HOLDS_A_PROOF =
             classes()
                     .should(declareNoProofField())
-                    .as("no field outside a lock proof has a type involving a lock proof or a lock witness, as"
-                            + " itself, a type argument or an array component");
+                    .as("no field has a type involving a lock proof or a lock witness, as itself, a type argument or"
+                            + " an array component");
 
     static final ArchRule NO_CONTROLLER_HANDLES_A_PROOF =
             classes()
@@ -87,6 +101,42 @@ class LockProofRuleTest {
             classes()
                     .should(returnNoProofAcrossATransactionBoundary())
                     .as("no non-private @Transactional method's return type involves a lock proof or a lock witness");
+
+    @Test
+    void production_WhenScanned_EntersTheLockOrderOnlyFromLockFragments() {
+        assertThatCode(() -> ONLY_LOCK_FRAGMENTS_ENTER_THE_LOCK_ORDER.check(ImportedClasses.production()))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void fixture_WhenAClassOutsideAFragmentCallsAcquire_FailsNamingTheCall() {
+        assertThatThrownBy(() -> ONLY_LOCK_FRAGMENTS_ENTER_THE_LOCK_ORDER.check(FIXTURE_CLASSES))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(FIXTURE + "$EntersTheOrder.assume(long)")
+                .hasMessageNotContaining("LockFragmentFixtures");
+    }
+
+    @Test
+    void fixture_WhenAClassOutsideAFragmentReferencesAcquire_FailsNamingTheReference() {
+        assertThatThrownBy(() -> ONLY_LOCK_FRAGMENTS_ENTER_THE_LOCK_ORDER.check(FIXTURE_CLASSES))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(FIXTURE + "$ReferencesTheOrder.entry()");
+    }
+
+    @Test
+    void production_WhenScanned_RunsAStatementInEveryLockOrderEntry() {
+        assertThatCode(() -> LOCK_ORDER_ENTRIES_RUN_A_STATEMENT.check(ImportedClasses.production()))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void fixture_WhenAFragmentEntersTheOrderWithoutAStatement_FailsNamingTheMethod() {
+        assertThatThrownBy(() -> LOCK_ORDER_ENTRIES_RUN_A_STATEMENT.check(FIXTURE_CLASSES))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(FRAGMENT_FIXTURE + "$NoStatementLocksImpl.hold(long)")
+                .hasMessageContaining(FRAGMENT_FIXTURE + "$NoStatementLocksImpl.own(long)")
+                .hasMessageNotContaining("GuardedLocksImpl");
+    }
 
     @Test
     void production_WhenScanned_RunsFragmentStatementsOnlyThroughTheEntityManager() {
@@ -233,6 +283,61 @@ class LockProofRuleTest {
         return !callers.isEmpty() && callers.stream().allMatch(caller -> guarded(caller, visited));
     }
 
+    private static ArchCondition<JavaClass> enterTheLockOrderOnlyFromALockFragment() {
+        return new ArchCondition<>("enter the lock order only from a lock fragment") {
+            @Override
+            public void check(JavaClass origin, ConditionEvents events) {
+                if (isLockFragment(origin) || isWithinLockOrder(origin)) {
+                    return;
+                }
+                Stream.<JavaAccess<?>>concat(
+                                origin.getMethodCallsFromSelf().stream(),
+                                origin.getMethodReferencesFromSelf().stream())
+                        .filter(LockProofRuleTest::entersTheLockOrder)
+                        .forEach(access -> events.add(SimpleConditionEvent.violated(access, access.getDescription())));
+            }
+        };
+    }
+
+    private static ArchCondition<JavaClass> reachTheEntityManagerFromEveryLockOrderEntry() {
+        return new ArchCondition<>("reach the entity manager from every LockOrder.acquire call") {
+            @Override
+            public void check(JavaClass origin, ConditionEvents events) {
+                if (!isLockFragment(origin)) {
+                    return;
+                }
+                origin.getCodeUnits().stream()
+                        .filter(unit -> unit.getCallsFromSelf().stream().anyMatch(LockProofRuleTest::entersTheLockOrder))
+                        .filter(unit -> !reachesTheEntityManager(unit, new HashSet<>()))
+                        .forEach(unit -> events.add(SimpleConditionEvent.violated(unit,
+                                unit.getFullName() + " enters LockOrder.acquire without calling the entity manager")));
+            }
+        };
+    }
+
+    private static boolean reachesTheEntityManager(JavaCodeUnit unit, Set<JavaCodeUnit> visited) {
+        if (callsOwnedBy(unit, EntityManager.class.getName())) {
+            return true;
+        }
+        if (!visited.add(unit)) {
+            return false;
+        }
+        return unit.getCallsFromSelf().stream()
+                .flatMap(call -> call.getTarget().resolveMember().stream())
+                .filter(callee -> callee.getOwner().equals(unit.getOwner())
+                        && callee.getModifiers().contains(JavaModifier.PRIVATE))
+                .anyMatch(callee -> reachesTheEntityManager(callee, visited));
+    }
+
+    private static boolean entersTheLockOrder(JavaAccess<?> access) {
+        return access.getTargetOwner().getName().equals(LockOrder.class.getName()) && access.getName().equals("acquire");
+    }
+
+    private static boolean isWithinLockOrder(JavaClass type) {
+        return type.getName().equals(LockOrder.class.getName())
+                || type.getName().startsWith(LockOrder.class.getName() + "$");
+    }
+
     private static boolean callsOwnedBy(JavaCodeUnit unit, String owner) {
         return unit.getCallsFromSelf().stream().anyMatch(call -> call.getTargetOwner().getName().equals(owner));
     }
@@ -241,9 +346,6 @@ class LockProofRuleTest {
         return new ArchCondition<>("declare no field whose type involves a proof") {
             @Override
             public void check(JavaClass origin, ConditionEvents events) {
-                if (isProof(origin)) {
-                    return;
-                }
                 origin.getFields().stream()
                         .filter(field -> involvesProof(field.getType()))
                         .forEach(field -> events.add(SimpleConditionEvent.violated(field,
