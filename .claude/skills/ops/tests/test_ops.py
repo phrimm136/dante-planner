@@ -1,5 +1,6 @@
 import contextlib
 import datetime
+import errno
 import importlib
 import importlib.machinery
 import importlib.util
@@ -1555,14 +1556,16 @@ def next_or_last(value_queue):
 
 class ReplicaEffects(FakeEffects):
     def __init__(self, status_names, start_runs=((0, ""),), stop_code=0, check_run=(0, ""), tunnel_start=(0, ""),
-                 check_text="read danteplanner/rds/master-password\n", interrupt_at=None, close_interrupt=False,
-                 sleep_signal=None, **fake_args):
+                 check_text="read danteplanner/rds/master-password\n", interrupt_at=None, failure_at=None,
+                 close_failure=None, sleep_signal=None, fills_disk_at=None, **fake_args):
         super().__init__(**fake_args)
-        self.close_interrupt = close_interrupt
+        self.failure_at = failure_at if failure_at else ((interrupt_at, KeyboardInterrupt()) if interrupt_at else None)
+        self.close_failure = close_failure
         self.sleep_signal = sleep_signal
+        self.fills_disk_at = fills_disk_at
+        self.disk_full = False
         self.status_texts = [fixture_name if fixture_name in FAILED_READS else replica_fixture(fixture_name)
                              for fixture_name in status_names]
-        self.interrupt_at = interrupt_at
         self.call_counts = {}
         self.start_runs = list(start_runs)
         self.stop_code = stop_code
@@ -1574,8 +1577,10 @@ class ReplicaEffects(FakeEffects):
 
     def count_call(self, call_kind):
         self.call_counts[call_kind] = self.call_counts.get(call_kind, 0) + 1
-        if self.interrupt_at == (call_kind, self.call_counts[call_kind]):
-            raise KeyboardInterrupt
+        if self.fills_disk_at == call_kind:
+            self.disk_full = True
+        if self.failure_at and self.failure_at[0] == (call_kind, self.call_counts[call_kind]):
+            raise self.failure_at[1]
 
     def run_split(self, command_argv, child_env, work_dir):
         self.stream_calls.append((tuple(command_argv), child_env, work_dir, False))
@@ -1588,8 +1593,8 @@ class ReplicaEffects(FakeEffects):
             tunnel_out = "" if tunnel_code else f"tunnel up: 127.0.0.1:3306 -> {SEOUL_HOST}\n"
             return subprocess.CompletedProcess(command_argv, tunnel_code, tunnel_out, tunnel_err)
         if script_call[0] == TUNNEL_NAME:
-            if self.close_interrupt:
-                raise KeyboardInterrupt
+            if self.close_failure:
+                raise self.close_failure
             return subprocess.CompletedProcess(command_argv, 0, f"tunnel stopped (was -> {SEOUL_HOST})\n", "")
         mode_name = script_call[1]
         if mode_name == "check":
@@ -1764,9 +1769,15 @@ class ReplicaRestartTest(RepoCase):
     def test_an_interrupt_before_the_stop_changes_nothing_and_says_so(self):
         replica_effects, out_text = self.interrupted_run(("running",), ("status", 1))
         self.assertEqual(replica_effects.script_calls, replica_calls("status"))
-        self.assertIn("replica restart: Interrupted before any stop or start was issued; nothing was changed",
-                      out_text)
+        self.assertIn("replica restart: Unfinished before any stop or start was issued (interrupted (Ctrl-C)); "
+                      "nothing was changed", out_text)
         self.assertNotIn("! ", out_text)
+
+    def assert_after_change_lines(self, out_text, cause_text):
+        self.assertIn(f"replica restart: Unfinished after a stop or start was issued ({cause_text}); replication may "
+                      "be stopped", out_text)
+        self.assertIn(f"  {CLI_TEXT} sql 'SHOW REPLICA STATUS\\G' --site seoul", out_text)
+        self.assertIn(f"  run next:    ! {CLI_TEXT} replica restart", out_text)
 
     def test_an_interrupt_at_or_after_the_stop_names_the_status_read_and_the_restart(self):
         for status_names, interrupt_at, start_runs, mode_names in (
@@ -1776,47 +1787,117 @@ class ReplicaRestartTest(RepoCase):
             with self.subTest(interrupt_at=interrupt_at):
                 replica_effects, out_text = self.interrupted_run(status_names, interrupt_at, start_runs)
                 self.assertEqual(replica_effects.script_calls, replica_calls(*mode_names))
-                self.assertIn("replica restart: Interrupted after a stop or start was issued; replication may be "
-                              "stopped", out_text)
-                self.assertIn(f"  {CLI_TEXT} sql 'SHOW REPLICA STATUS\\G' --site seoul", out_text)
-                self.assertIn(f"  run next:    ! {CLI_TEXT} replica restart", out_text)
+                self.assert_after_change_lines(out_text, "interrupted (Ctrl-C)")
 
-    def test_an_interrupt_while_the_tunnel_closes_keeps_the_printed_outcome(self):
-        for interrupt_at, start_runs, status_names, outcome_text, expected_exit in (
+    def test_any_error_after_the_stop_is_unfinished_with_its_cause(self):
+        for failure_at, cause_text in (
+                (("status", 2), OSError(errno.ENOMEM, "Cannot allocate memory")),
+                (("start", 1), ops_cli.OpsError("rds-replica-restart.sh is not installed or not on PATH")),
+                (("start", 1), RuntimeError("worker vanished"))):
+            with self.subTest(cause=repr(cause_text)):
+                replica_effects = ReplicaEffects(("running", "running"), failure_at=(failure_at, cause_text))
+                exit_code, out_text, err_text = self.restart_run(replica_effects)
+                self.assertEqual(exit_code, ops_cli.REPLICA_UNFINISHED_EXIT)
+                self.assertNotIn(exit_code, (0, ops_cli.REPLICA_REFUSED_EXIT, ops_cli.REPLICA_NOT_RESTARTED_EXIT,
+                                             ops_cli.REPLICA_INTERRUPTED_EXIT))
+                self.assert_after_change_lines(out_text, f"{type(cause_text).__name__}: {cause_text}")
+                self.assertEqual(replica_effects.script_calls[-1], (TUNNEL_NAME, "stop", "seoul"))
+                self.assertNotIn("Traceback", out_text + err_text)
+
+    def test_an_error_before_the_stop_says_nothing_was_changed_and_is_raised(self):
+        replica_effects = ReplicaEffects(("running",), failure_at=(("status", 1),
+                                                                   OSError(errno.ENOMEM, "Cannot allocate memory")))
+        out_buffer = io.StringIO()
+        with contextlib.redirect_stdout(out_buffer), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(OSError):
+                ops_cli.main(["replica", "restart"], replica_effects, str(self.repo_root), RUN_MOMENT,
+                             self.repo_paths)
+        self.assertIn("replica restart: Unfinished before any stop or start was issued (OSError: [Errno 12] Cannot "
+                      "allocate memory); nothing was changed", out_buffer.getvalue())
+        self.assertEqual(replica_effects.script_calls, replica_calls("status"))
+
+    def test_a_full_disk_after_the_stop_warns_and_the_restart_goes_on(self):
+        replica_effects = ReplicaEffects(("running", "running"), fills_disk_at="stop")
+        written_chunks = []
+
+        @contextlib.contextmanager
+        def full_disk_log(log_path, open_mode):
+            class FullDiskWriter:
+                def write(self, text_chunk):
+                    if replica_effects.disk_full:
+                        raise OSError(errno.ENOSPC, "No space left on device")
+                    written_chunks.append(text_chunk)
+
+                def flush(self):
+                    self.write("")
+
+                def end_output(self):
+                    self.write("")
+            yield FullDiskWriter()
+
+        with unittest.mock.patch.object(sys.modules["opscli.replica"], "redacted_log", full_disk_log):
+            exit_code, out_text, err_text = self.restart_run(replica_effects)
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(replica_effects.script_calls, replica_calls("status", "stop", "start", "status"))
+        self.assertIn("ops: the log stopped being written (OSError: [Errno 28] No space left on device); the run goes "
+                      "on", err_text)
+        self.assertIn("replica restart: Restarted: Running", out_text)
+        self.assertIn("ops: exit 0, log", err_text)
+
+    def test_a_failed_tunnel_close_keeps_the_printed_outcome(self):
+        restarted_text = "replica restart: Restarted: Running"
+        for interrupt_at, start_runs, status_names, outcome_text, close_failure, expected_exit in (
                 (("sleep", 1), ((1, START_REFUSAL),), ("running", "stopped"),
-                 "replica restart: Interrupted after a stop or start was issued", ops_cli.REPLICA_INTERRUPTED_EXIT),
-                (None, ((0, ""),), ("running", "running"), "replica restart: Restarted: Running",
+                 "replica restart: Unfinished after a stop or start was issued", KeyboardInterrupt(),
                  ops_cli.REPLICA_INTERRUPTED_EXIT),
+                (None, ((0, ""),), ("running", "running"), restarted_text, KeyboardInterrupt(),
+                 ops_cli.REPLICA_INTERRUPTED_EXIT),
+                (None, ((0, ""),), ("running", "running"), restarted_text,
+                 OSError(errno.ENOMEM, "Cannot allocate memory"), ops_cli.REPLICA_TUNNEL_OPEN_EXIT),
                 (None, ((1, START_REFUSAL),), ("running", "stopped"),
-                 "replica restart: NotRestarted: replication is NOT running", ops_cli.REPLICA_NOT_RESTARTED_EXIT)):
-            with self.subTest(outcome_text=outcome_text):
+                 "replica restart: NotRestarted: replication is NOT running", KeyboardInterrupt(),
+                 ops_cli.REPLICA_NOT_RESTARTED_EXIT)):
+            with self.subTest(outcome_text=outcome_text, close_failure=repr(close_failure)):
                 replica_effects = ReplicaEffects(status_names, start_runs=start_runs, interrupt_at=interrupt_at,
-                                                 close_interrupt=True)
+                                                 close_failure=close_failure)
                 exit_code, out_text, err_text = self.restart_run(replica_effects)
                 self.assertEqual(exit_code, expected_exit)
-                self.assertNotEqual(exit_code, 0)
                 log_path = Path(err_text.rsplit(", log ", 1)[1].strip())
                 self.assertEqual(replica_effects.script_calls[-1], (TUNNEL_NAME, "stop", "seoul"))
-                close_text = f"interrupted while closing the seoul tunnel; it may still be open: {CLI_TEXT} tunnel stop"
+                close_text = f"); it may still be open: {CLI_TEXT} tunnel stop"
+                self.assertIn("closing the seoul tunnel did not finish (", out_text)
                 self.assertIn(close_text, out_text)
                 self.assertLess(out_text.index(outcome_text), out_text.index(close_text))
                 self.assertIn(f"# ops: exit {expected_exit}", log_path.read_text())
 
-    def test_sigterm_becomes_the_interrupt_outcome_and_the_handler_is_restored(self):
-        def previous_handler(signal_number, stack_frame):
-            raise AssertionError("SIGTERM reached the handler that was installed before the run")
-        saved_handler = signal.signal(signal.SIGTERM, previous_handler)
-        try:
-            replica_effects = ReplicaEffects(("running", "stopped"), start_runs=((1, START_REFUSAL),),
-                                             sleep_signal=signal.SIGTERM)
-            exit_code, out_text, _ = self.restart_run(replica_effects)
-            self.assertIs(signal.getsignal(signal.SIGTERM), previous_handler)
-        finally:
-            signal.signal(signal.SIGTERM, saved_handler)
-        self.assertEqual(exit_code, ops_cli.REPLICA_INTERRUPTED_EXIT)
-        self.assertIn("replica restart: Interrupted after a stop or start was issued; replication may be stopped",
-                      out_text)
-        self.assertEqual(replica_effects.script_calls[-1], (TUNNEL_NAME, "stop", "seoul"))
+    def test_sigterm_and_sighup_become_the_interrupt_outcome_and_the_handlers_are_restored(self):
+        for sent_signal in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sent_signal=sent_signal.name):
+                def previous_handler(signal_number, stack_frame):
+                    raise AssertionError(f"{sent_signal.name} reached the handler installed before the run")
+                saved_handlers = {signal_number: signal.signal(signal_number, previous_handler)
+                                  for signal_number in (signal.SIGTERM, signal.SIGHUP)}
+                try:
+                    replica_effects = ReplicaEffects(("running", "stopped"), start_runs=((1, START_REFUSAL),),
+                                                     sleep_signal=sent_signal)
+                    exit_code, out_text, err_text = self.restart_run(replica_effects)
+                    for signal_number in (signal.SIGTERM, signal.SIGHUP):
+                        self.assertIs(signal.getsignal(signal_number), previous_handler)
+                finally:
+                    for signal_number, saved_handler in saved_handlers.items():
+                        signal.signal(signal_number, saved_handler)
+                self.assertEqual(exit_code, ops_cli.REPLICA_INTERRUPTED_EXIT)
+                self.assert_after_change_lines(out_text, f"interrupted by {sent_signal.name}")
+                self.assertEqual(replica_effects.script_calls[-1], (TUNNEL_NAME, "stop", "seoul"))
+
+    def test_the_exit_codes_are_the_documented_table(self):
+        access_text = (REPO_ROOT / "docs" / "external-access.md").read_text()
+        for exit_code in (0, ops_cli.REPLICA_REFUSED_EXIT, ops_cli.REPLICA_NOT_RESTARTED_EXIT,
+                          ops_cli.REPLICA_UNFINISHED_EXIT, ops_cli.REPLICA_TUNNEL_OPEN_EXIT,
+                          ops_cli.REPLICA_INTERRUPTED_EXIT):
+            self.assertRegex(access_text, rf"(?m)^\| {exit_code} \|")
+        self.assertIn("the table in docs/external-access.md", ops_cli.USAGE_TEXT)
+        self.assertIn("the table in `docs/external-access.md`", (SKILL_DIR / "SKILL.md").read_text())
 
     def test_the_next_command_keeps_the_env(self):
         replica_effects = ReplicaEffects(("stopped",), start_runs=((1, START_REFUSAL),))

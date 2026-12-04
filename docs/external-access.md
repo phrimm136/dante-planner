@@ -54,7 +54,7 @@ command. `ops list` prints every command, `ops --help` the details.
 `SHOW REPLICA STATUS` on the Seoul replica as the master user (`admin`, password from
 `danteplanner/rds/master-password`) and:
 
-- refuses, changing nothing (exit 1), when the server is a primary (`read_only = 0` or an empty
+- refuses, changing nothing, when the server is a primary (`read_only = 0` or an empty
   status), when replication is in error (a thread down with `Last_IO_Errno` or `Last_SQL_Errno`
   non-zero: a stop would keep it down; the error is printed), or when the status cannot be read.
   Both threads `Yes` with a recorded errno count as Running, and the past error is printed with it.
@@ -66,14 +66,25 @@ command. `ops list` prints every command, `ops --help` the details.
   5 attempts 30s apart. A start answered "Replication may already be running" counts only when the
   next status is Running.
 
-Exit 0 once the status is Running. Exit 3 means the last read did not show Running, and the
-output says what it showed and what comes next: not running, the same command again, which only
-starts; in error, no ops command (below); unknown because the status could not be read,
-replication may be running, and the `ops sql` status read below. Exit 130 is an interrupt
-(Ctrl-C or SIGTERM): before any stop or start nothing was changed; after one, replication may be
-stopped, and the output names the status read and the restart. It opens the seoul tunnel when it is down and
-closes it after, reuses an open seoul tunnel and leaves it open, and refuses while the tunnel is
-open to oregon (`ops tunnel stop` first). A missing secret or an expired session stops it before
+It opens the seoul tunnel when it is down and closes it after, reuses an open seoul tunnel and
+leaves it open, and refuses while the tunnel is open to oregon (`ops tunnel stop` first). Once a
+stop or start was issued, every ending other than a decided outcome (an error of any kind,
+Ctrl-C, SIGTERM, SIGHUP) prints `Unfinished` with its cause in one line, the status read and
+`! ops replica restart`; the log is best effort, so a full disk warns and the run goes on. The
+tunnel close is attempted after the outcome is printed, and a failed or interrupted close says
+the tunnel may still be open (`ops tunnel stop`).
+
+| Exit | Printed outcome | Replication | Tunnel this run opened |
+|------|-----------------|-------------|------------------------|
+| 0 | `Restarted` | runs (the last read is Running) | closed |
+| 1 | `Refused, nothing was changed`; also a failed secret read, a seoul tunnel that did not open, or an unexpected error before any stop or start (its traceback follows "nothing was changed") | unchanged | closed, or never opened |
+| 2 | an `ops:` error before the run (session, Docker, a tunnel open to oregon), or an ops error before any stop or start | unchanged | closed, or never opened |
+| 3 | `NotRestarted`: not running (run the restart again, it only starts), in error (no ops command, below) or unknown (status unreadable, it may be running; read it) | not Running at the last read | closed, unless the close line says otherwise |
+| 4 | `Unfinished after a stop or start` by an error | may be stopped: read the status, then `! ops replica restart` | closed, unless the close line says otherwise |
+| 5 | `Restarted`, then the tunnel close failed | runs | may be open: `ops tunnel stop` |
+| 130 | `Unfinished` by Ctrl-C, SIGTERM or SIGHUP: before any stop or start nothing was changed; after one, replication may be stopped. Also an interrupt of the tunnel close after `Restarted` | before a stop or start: unchanged; after one: may be stopped; after `Restarted`: runs | closed, unless the close line says it may be open |
+
+A failed or interrupted close after an outcome with a non-zero code keeps that code. A missing secret or an expired session stops it before
 any tunnel or SQL. Read the status without the master user with
 `ops sql "SHOW REPLICA STATUS\G" --site seoul`, once `scripts/ops/rds-bootstrap-readonly-user.sh`
 has applied the `REPLICATION CLIENT` grant in `rds-readonly-user.sql`.
