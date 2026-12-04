@@ -68,6 +68,7 @@ spec:
         app: traefik
     spec:
       serviceAccountName: traefik
+      priorityClassName: edge
       nodeSelector:
         role: ingress
       hostNetwork: true
@@ -78,7 +79,13 @@ spec:
           args:
             - --entrypoints.websecure.address=:443
             - --providers.kubernetesgateway=true
+            - --providers.kubernetesgateway.namespaces=danteplanner
             - --ping=true
+          env:
+            # The Go runtime collects harder near this soft limit instead of growing the heap
+            # to the container limit.
+            - name: GOMEMLIMIT
+              value: 192MiB
           ports:
             - name: websecure
               containerPort: 443
@@ -90,6 +97,6 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 128Mi
+              memory: 64Mi
             limits:
               memory: 256Mi

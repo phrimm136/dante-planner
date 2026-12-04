@@ -43,6 +43,7 @@ spec:
       labels:
         app: cloudflared
     spec:
+      priorityClassName: edge
       nodeSelector:
         role: ingress
       hostNetwork: true
@@ -57,6 +58,8 @@ spec:
             - 127.0.0.1:2000
             - run
           env:
+            - name: GOMEMLIMIT
+              value: 96MiB
             - name: TUNNEL_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -87,7 +90,7 @@ spec:
           resources:
             requests:
               cpu: 50m
-              memory: 64Mi
+              memory: 32Mi
             limits:
               memory: 128Mi
       volumes:
