@@ -55,18 +55,23 @@ command. `ops list` prints every command, `ops --help` the details.
 `danteplanner/rds/master-password`) and:
 
 - refuses, changing nothing (exit 1), when the server is a primary (`read_only = 0` or an empty
-  status), when replication shows an error (`Last_IO_Errno` or `Last_SQL_Errno` non-zero: a stop
-  would keep it down; the error is printed), or when the status cannot be read;
+  status), when replication is in error (a thread down with `Last_IO_Errno` or `Last_SQL_Errno`
+  non-zero: a stop would keep it down; the error is printed), or when the status cannot be read.
+  Both threads `Yes` with a recorded errno count as Running, and the past error is printed with it.
+  An access-denied answer adds that the tunnel may reach another account's database with the same
+  instance name, since the tunnel check compares the instance name and region only;
 - from Running, calls `mysql.rds_stop_replication`, then `mysql.rds_start_replication`; from
   Stopped without an error, only the start;
 - reads the status after each start attempt and retries a refused start (`ERROR 1644`), up to
   5 attempts 30s apart. A start answered "Replication may already be running" counts only when the
   next status is Running.
 
-Exit 0 once the status is Running. Exit 3 means replication is still not running. The output
-then holds the last status and what comes next: from Stopped, the same command again, which only
-starts; from an unreadable status, the `ops sql` status read below; from Errored, no ops command.
-It opens the seoul tunnel when it is down and
+Exit 0 once the status is Running. Exit 3 means the last read did not show Running, and the
+output says what it showed and what comes next: not running, the same command again, which only
+starts; in error, no ops command (below); unknown because the status could not be read,
+replication may be running, and the `ops sql` status read below. Exit 130 is an interrupt
+(Ctrl-C or SIGTERM): before any stop or start nothing was changed; after one, replication may be
+stopped, and the output names the status read and the restart. It opens the seoul tunnel when it is down and
 closes it after, reuses an open seoul tunnel and leaves it open, and refuses while the tunnel is
 open to oregon (`ops tunnel stop` first). A missing secret or an expired session stops it before
 any tunnel or SQL. Read the status without the master user with

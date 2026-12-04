@@ -13,9 +13,9 @@ from pathlib import Path
 
 from opscli.paths import (
     APP_SCRIPT, BOOTLOG_SCRIPT, CHECKS_CLI_PATH, CLI_PATH, DB_VERIFY_SCRIPT, DEFAULT_ENV, DEFAULT_SITE, ENV_PROFILES,
-    FLEET_VERIFY_SCRIPT, LOGS_SCRIPT, METRICS_SCRIPT, NET_WORDS, NODES_SCRIPT,
+    FLEET_VERIFY_SCRIPT, LOGS_SCRIPT, METRICS_SCRIPT, NET_WORD_GROUPS, NODES_SCRIPT,
     OPS_CLI_NAME, OpsError,
-    PYTHON_PATTERN, REPLICA_SCRIPT, SITE_NAMES, SQL_SCRIPT, TERRAFORM_ROOT, TERRAFORM_RUNNER, TUNNEL_SCRIPT,
+    PYTHON_PATTERN, REPLICA_READ_MODES, REPLICA_SCRIPT, REPLICA_SITE, SITE_NAMES, SQL_SCRIPT, TERRAFORM_ROOT, TERRAFORM_RUNNER, TUNNEL_SCRIPT,
     USER_ONLY_COMMANDS, USER_ONLY_SUBCOMMANDS, VAR_FILE_FLAGS, net_word_pattern, own_checkout_dir)
 
 
@@ -23,6 +23,7 @@ from opscli.paths import (
 class RefusedCommand:
     refused_text: str
     replacement_text: str
+    note_text: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -51,6 +52,7 @@ WRAPPED_NAMES = (*ACCESS_SCRIPT_NAMES, Path(FLEET_VERIFY_SCRIPT).name, Path(TERR
 SITE_COMMANDS = {Path(NODES_SCRIPT).name: "nodes", Path(APP_SCRIPT).name: "app"}
 APPLY_USER_TEXT = f"! {CLI_PATH} tf apply <plan file>, for a plan file {CLI_PATH} tf plan <stack> cleared"
 REPLICA_USER_TEXT = f"! {CLI_PATH} replica restart"
+REPLICA_READ_NOTE = "it needs the REPLICATION CLIENT grant of scripts/ops/rds-readonly-user.sql"
 
 
 def ops_text(*command_words):
@@ -111,6 +113,8 @@ def access_replacement(kind_name, arg_words):
         return ["bootlog", nth_or_empty(arg_words, 0) or "<instance-id>", *flag_pairs(("--site",), arg_words[1:2])]
     if kind_name in SITE_COMMANDS:
         return [SITE_COMMANDS[kind_name], *flag_pairs(("--site",), arg_words[:1])]
+    if kind_name == Path(REPLICA_SCRIPT).name:
+        return ["sql", "SHOW REPLICA STATUS\\G", "--site", REPLICA_SITE]
     return ["verify", "db"]
 
 
@@ -191,7 +195,7 @@ def user_only_text(core_words, command_words):
         return f"! {shlex.join(command_words)}"
     kind_name = wrapped_kind(core_words[0])
     if kind_name == Path(REPLICA_SCRIPT).name:
-        return REPLICA_USER_TEXT
+        return "" if core_words[1:2] and core_words[1] in REPLICA_READ_MODES else REPLICA_USER_TEXT
     if kind_name != Path(TERRAFORM_RUNNER).name:
         return ""
     subcommand_name = next((one_arg for one_arg in core_words[1:] if not one_arg.startswith("-")), "")
@@ -238,7 +242,8 @@ def classify_words(command_words, depth_left):
         return found_refusals
     ops_words = replacement_words(core_words[0], core_words[1:], assigned_env(assignment_words))
     if ops_words is not None:
-        found_refusals.append(RefusedCommand(shlex.join(command_words), ops_text(*ops_words)))
+        read_note = REPLICA_READ_NOTE if wrapped_kind(core_words[0]) == Path(REPLICA_SCRIPT).name else ""
+        found_refusals.append(RefusedCommand(shlex.join(command_words), ops_text(*ops_words), read_note))
     return found_refusals
 
 
@@ -293,6 +298,8 @@ def refusal_message(found_refusals):
         for one_refusal in wrapped_refusals:
             message_lines.append(f"  refused  {one_refusal.refused_text}")
             message_lines.append(f"  run      {one_refusal.replacement_text}")
+            if one_refusal.note_text:
+                message_lines.append(f"           ({one_refusal.note_text})")
     message_lines.append(f"Every command: {CLI_PATH} list")
     return "\n".join(message_lines)
 
@@ -319,15 +326,17 @@ class TextNetMatch:
 
 
 def text_net_match(command_text):
-    for named_path, net_words in NET_WORDS.items():
-        word_match = net_word_pattern(net_words).search(command_text) if named_path in command_text else None
-        if word_match:
-            return TextNetMatch(named_path, word_match.group(1))
+    for named_path, word_groups in NET_WORD_GROUPS.items():
+        if named_path not in command_text:
+            continue
+        for word_group in word_groups:
+            if all(net_word_pattern(net_word).search(command_text) for net_word in word_group):
+                return TextNetMatch(named_path, " ".join(word_group))
     return None
 
 
 def net_message(net_match):
-    replica_match = net_match.named_word == "restart" or net_match.named_path == Path(REPLICA_SCRIPT).name
+    replica_match = "restart" in net_match.named_word or net_match.named_path == Path(REPLICA_SCRIPT).name
     return "\n".join([
         f"ops: this command names {net_match.named_path} together with the word '{net_match.named_word}', and the "
         f"hook cannot show it harmless,",

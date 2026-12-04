@@ -44,7 +44,8 @@ REPLICA_START_ATTEMPTS = 5
 REPLICA_RETRY_SECONDS = 30
 REPLICA_SETTLE_SECONDS = 10
 REPLICA_REFUSED_EXIT = 1
-REPLICA_LEFT_STOPPED_EXIT = 3
+REPLICA_NOT_RESTARTED_EXIT = 3
+REPLICA_INTERRUPTED_EXIT = 130
 EXPIRED_MARKERS = ("Token has expired", "SSO session")
 SINCE_PATTERN = re.compile(r"^\d+[mhd]$")
 STEP_PATTERN = re.compile(r"^\d+[smhd]$")
@@ -78,16 +79,17 @@ PYTHON_PATTERN = re.compile(r"^python3?(\.\d+)?$")
 OPS_CLI_NAME = Path(CLI_PATH).name
 USER_ONLY_SUBCOMMANDS = ("apply", "destroy")
 USER_ONLY_COMMANDS = (("replica", "restart"), ("tf", "apply"))
-REPLICA_MODES = ("start", "stop")
-NET_WORDS = {"skills/ops/bin/ops": (*USER_ONLY_SUBCOMMANDS, "restart"),
-             Path(TERRAFORM_RUNNER).name: USER_ONLY_SUBCOMMANDS,
-             Path(REPLICA_SCRIPT).name: REPLICA_MODES}
-NET_NAMES = tuple(NET_WORDS)
+REPLICA_WRITE_MODES = ("start", "stop")
+REPLICA_READ_MODES = ("status", "check")
+NET_WORD_GROUPS = {"skills/ops/bin/ops": (("apply",), ("destroy",), USER_ONLY_COMMANDS[0]),
+                   Path(TERRAFORM_RUNNER).name: tuple((one_word,) for one_word in USER_ONLY_SUBCOMMANDS),
+                   Path(REPLICA_SCRIPT).name: tuple((one_word,) for one_word in REPLICA_WRITE_MODES)}
+NET_NAMES = tuple(NET_WORD_GROUPS)
 VAR_FILE_FLAGS = {"-var-file", "--var-file"}
 
 
-def net_word_pattern(net_words):
-    return re.compile(rf"(?<![A-Za-z0-9_-])({'|'.join(net_words)})(?![A-Za-z0-9_-])")
+def net_word_pattern(net_word):
+    return re.compile(rf"(?<![A-Za-z0-9_-]){net_word}(?![A-Za-z0-9_-])")
 
 
 class OpsError(Exception):

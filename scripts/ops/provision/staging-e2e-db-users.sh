@@ -27,7 +27,8 @@ exp_pw=$(bundle_key "$SECRET_MYSQLD_EXPORTER_BUNDLE" "$exp" password)
 
 "$repo_root/scripts/ops/access/rds-tunnel.sh" start oregon
 
-docker run --rm -i --network host -e MYSQL_PWD="$master_pw" "$MYSQL_CLIENT_IMAGE" \
+export MYSQL_PWD="$master_pw"
+docker run --rm -i --network host -e MYSQL_PWD "$MYSQL_CLIENT_IMAGE" \
   mysql -h 127.0.0.1 -P "${RDS_TUNNEL_PORT:-3306}" -u admin --connect-timeout=15 <<SQL
 CREATE USER IF NOT EXISTS 'danteplanner'@'%' IDENTIFIED BY '$app_pw';
 GRANT ALL PRIVILEGES ON danteplanner.* TO 'danteplanner'@'%';

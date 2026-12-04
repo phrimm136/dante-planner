@@ -1806,9 +1806,3 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   Sentry noise from crawlers' malformed filters is noticed: add the code to the user-facing set
   and give the frontend its message.
   re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/planner/exception/PlannerValidationException.java -U 'USER_FACING_ERROR_CODES[^;]*INVALID_FILTER_ID'`
-- `scripts/ops/provision/staging-e2e-db-users.sh` hands the RDS master password to the client
-  container as `-e MYSQL_PWD="$master_pw"`, so the value sits in the `docker run` argument list,
-  readable in `/proc/*/cmdline` while the client runs; the other scripts export `MYSQL_PWD` and
-  pass only its name. Staging only, on the operator's machine. Worth doing the next time the
-  script is touched: export the variable and pass `-e MYSQL_PWD`.
-  re-check: `rg -qF -- '-e MYSQL_PWD="$master_pw"' scripts/ops/provision/staging-e2e-db-users.sh`
