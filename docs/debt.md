@@ -1331,12 +1331,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
 
 - 58 of 193 ADRs still trigger the pre-commit "no REJECTED clause" note after its parse was fixed (down from 115); whether each is a forced, corollary or summary bullet is unchecked. Worth doing when an ADR convention pass is next run.
   re-check: `awk 'function c(){if(o&&!r)b[cur]=1;o=0;r=0} FNR==1{c();cur=FILENAME;s=0} /^## /{c();s=($0~/^## Decisions/);next} s&&/^- @/{c();o=1} o&&/REJECTED/{r=1} END{c();n=0;for(f in b)n++;print n;exit n==0}' docs/adr/[0-9]*.md`
-- `RaiseBatcher.java:91` waits on the real clock for the caller-side bound (waitBound + margin). In a
-  fresh JVM under heavy CPU load the first Redis client connect exceeds it and whichever
-  `RaiseBatcherTest` connects first fails; the two clock-driven tests now use a 30 s bound, the rest
-  still use 1.5 s. Worth doing if the class fails in CI on its first connecting test: warm the
-  Lettuce client once per class.
-  re-check: `rg -q 'request.raised\(\).get\(bound.toNanos\(\), TimeUnit.NANOSECONDS\)' backend/src/main/java/org/danteplanner/backend/shared/freshness/RaiseBatcher.java && rg -q 'WAIT_BOUND = Duration.ofSeconds\(1\);' backend/src/test/java/org/danteplanner/backend/shared/freshness/RaiseBatcherTest.java`
 - No `components/ui/textarea` primitive: `DeckImportDialog` and `ModerationReasonDialog` each
   hand-style a `<textarea>` against `components/ui/CLAUDE.md`. Worth doing when either is next
   touched: add the shadcn textarea and use it in both.

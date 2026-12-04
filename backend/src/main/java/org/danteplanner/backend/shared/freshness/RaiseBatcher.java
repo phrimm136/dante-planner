@@ -66,6 +66,15 @@ final class RaiseBatcher implements AutoCloseable {
     private record RaiseRequest(String[] keys, String[] arguments, CompletableFuture<RaiseOutcome> raised) {
     }
 
+    @FunctionalInterface
+    interface CallerBound {
+
+        CallerBound PRODUCTION = (raised, bound) -> raised.get(bound.toNanos(), TimeUnit.NANOSECONDS);
+
+        RaiseOutcome await(CompletableFuture<RaiseOutcome> raised, Duration bound)
+                throws TimeoutException, ExecutionException, InterruptedException;
+    }
+
     private final Supplier<Endpoint> endpointFactory;
     private final int waitReplicas;
     private final Duration waitBound;
@@ -75,6 +84,7 @@ final class RaiseBatcher implements AutoCloseable {
     private final Counter waitTimeouts;
     private final Counter raiseAbandoned;
     private final LongSupplier clock;
+    private final CallerBound callerBound;
     @MutableState
     private final BlockingQueue<RaiseRequest> queue = new LinkedBlockingQueue<>();
     @MutableState
@@ -85,7 +95,8 @@ final class RaiseBatcher implements AutoCloseable {
     private Link link = new Link.Unlinked();
 
     RaiseBatcher(Supplier<Endpoint> endpointFactory, int waitReplicas, Duration waitBound, Duration margin,
-            Counter raiseFailures, Counter waitTimeouts, Counter raiseAbandoned, LongSupplier clock) {
+            Counter raiseFailures, Counter waitTimeouts, Counter raiseAbandoned, LongSupplier clock,
+            CallerBound callerBound) {
         this.endpointFactory = endpointFactory;
         this.waitReplicas = waitReplicas;
         this.waitBound = waitBound;
@@ -95,6 +106,7 @@ final class RaiseBatcher implements AutoCloseable {
         this.waitTimeouts = waitTimeouts;
         this.raiseAbandoned = raiseAbandoned;
         this.clock = clock;
+        this.callerBound = callerBound;
     }
 
     RaiseOutcome raise(String[] keys, String[] arguments) {
@@ -108,7 +120,7 @@ final class RaiseBatcher implements AutoCloseable {
             case QUEUED -> { }
         }
         try {
-            return request.raised().get(bound.toNanos(), TimeUnit.NANOSECONDS);
+            return callerBound.await(request.raised(), bound);
         } catch (TimeoutException e) {
             raiseAbandoned.increment();
             return RaiseOutcome.FAILED;

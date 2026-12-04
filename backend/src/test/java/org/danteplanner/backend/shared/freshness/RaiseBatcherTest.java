@@ -13,12 +13,18 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -36,11 +42,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class RaiseBatcherTest {
 
-    private static final Duration WAIT_BOUND = Duration.ofSeconds(1);
     private static final Duration ROOMY_BOUND = RealClockBounds.ROOMY_WAIT_BOUND.plus(MarkerStore.RAISE_MARGIN);
+    private static final LongSupplier STOPPED_CLOCK = () -> 0L;
+    private static final RaiseBatcher.CallerBound UNTIL_LANDED =
+            (raised, bound) -> Hang.get(raised, "the raise landing");
     private static final String[] KEYS = {new FreshnessScope.Global().key()};
     private static final String[] ARGUMENTS = {"3600000", "3e11fa47-71ca-11e1-9e33-c80aa9429562", "7"};
     private static final String WAIT = "WAIT";
+    private static final String EVALSHA = "EVALSHA";
     private static final String UNBOUNDED_WAIT = "0";
 
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
@@ -53,24 +62,20 @@ class RaiseBatcherTest {
             throws IOException {
         List<Thread> workers = new CopyOnWriteArrayList<>();
         AtomicInteger endpoints = new AtomicInteger();
-        try (FakeRedis redis = new FakeRedis(WaitReply.ACKNOWLEDGES, false);
-                RaiseBatcher batcher = new RaiseBatcher(() -> {
+        try (FakeRedis redis = new FakeRedis(WaitReply.ACKNOWLEDGES, EvalshaReply.LANDS);
+                RaiseBatcher batcher = batcher(() -> {
                     workers.add(Thread.currentThread());
                     if (endpoints.getAndIncrement() == 0) {
                         throw new IllegalStateException("injected");
                     }
                     return redis.endpoint();
-                }, 1, RealClockBounds.ROOMY_WAIT_BOUND, MarkerStore.RAISE_MARGIN, raiseFailures,
-                        waitTimeouts, raiseAbandoned, System::nanoTime)) {
-            long start = System.nanoTime();
+                }, STOPPED_CLOCK, UNTIL_LANDED)) {
             RaiseBatcher.RaiseOutcome first = batcher.raise(KEYS, ARGUMENTS);
-            Duration firstElapsed = Duration.ofNanos(System.nanoTime() - start);
             double failuresAfterFirst = raiseFailures.count();
 
             RaiseBatcher.RaiseOutcome second = batcher.raise(KEYS, ARGUMENTS);
 
             assertThat(first).isEqualTo(RaiseBatcher.RaiseOutcome.FAILED);
-            assertThat(firstElapsed).as("released by the failed batch, not by the bound").isLessThan(RealClockBounds.ROOMY_WAIT_BOUND.dividedBy(2));
             assertThat(failuresAfterFirst).isEqualTo(1.0);
             assertThat(second).isEqualTo(RaiseBatcher.RaiseOutcome.RAISED);
             assertThat(raiseFailures.count()).isEqualTo(1.0);
@@ -80,18 +85,30 @@ class RaiseBatcherTest {
     }
 
     @Test
+    void raise_WhenRedisRepliesToTheBatchWithAnError_ReleasesItsCallerWithTheFailure() throws IOException {
+        try (FakeRedis redis = new FakeRedis(WaitReply.ACKNOWLEDGES, EvalshaReply.ERROR);
+                RaiseBatcher batcher = batcher(redis::endpoint, STOPPED_CLOCK, UNTIL_LANDED)) {
+            RaiseBatcher.RaiseOutcome raised = batcher.raise(KEYS, ARGUMENTS);
+
+            assertThat(raised).isEqualTo(RaiseBatcher.RaiseOutcome.FAILED);
+            assertThat(raiseFailures.count()).isEqualTo(1.0);
+            assertThat(raiseAbandoned.count()).isZero();
+            assertThat(redis.commands).filteredOn(command -> command.get(0).equalsIgnoreCase(EVALSHA)).hasSize(1);
+        }
+    }
+
+    @Test
     void raise_WhenTheWorkerDied_LogsTheDeathAndStartsANewWorkerThatRaises() throws Exception {
         List<Thread> workers = new CopyOnWriteArrayList<>();
         try (LogCapture logs = LogCapture.onThread(RaiseBatcher.THREAD_NAME, RaiseBatcher.class);
-                FakeRedis redis = new FakeRedis(WaitReply.ACKNOWLEDGES, false);
-                RaiseBatcher batcher = new RaiseBatcher(() -> {
+                FakeRedis redis = new FakeRedis(WaitReply.ACKNOWLEDGES, EvalshaReply.LANDS);
+                RaiseBatcher batcher = batcher(() -> {
                     workers.add(Thread.currentThread());
                     if (workers.size() == 1) {
                         throw new StackOverflowError("injected");
                     }
                     return redis.endpoint();
-                }, 1, RealClockBounds.ROOMY_WAIT_BOUND, MarkerStore.RAISE_MARGIN, raiseFailures,
-                        waitTimeouts, raiseAbandoned, System::nanoTime)) {
+                }, STOPPED_CLOCK, UNTIL_LANDED)) {
             RaiseBatcher.RaiseOutcome first = batcher.raise(KEYS, ARGUMENTS);
             double failuresAfterFirst = raiseFailures.count();
             Hang.until(() -> !workers.get(0).isAlive(), "the first worker dying");
@@ -108,12 +125,12 @@ class RaiseBatcherTest {
     }
 
     @Test
-    void raise_WhenTheBatcherIsClosed_ReturnsFalseAndStartsNoWorker() {
+    void raise_WhenTheBatcherIsClosed_ReturnsFailedAndStartsNoWorker() {
         AtomicInteger endpoints = new AtomicInteger();
-        RaiseBatcher batcher = new RaiseBatcher(() -> {
+        RaiseBatcher batcher = batcher(() -> {
             endpoints.incrementAndGet();
             throw new IllegalStateException("no endpoint after close");
-        }, 1, WAIT_BOUND, MarkerStore.RAISE_MARGIN, raiseFailures, waitTimeouts, raiseAbandoned, System::nanoTime);
+        }, STOPPED_CLOCK, UNTIL_LANDED);
         batcher.close();
         ThreadGroup callers = new ThreadGroup("raise-after-close");
         AtomicReference<RaiseBatcher.RaiseOutcome> raised = new AtomicReference<>();
@@ -133,26 +150,22 @@ class RaiseBatcherTest {
             throws Exception {
         AtomicLong now = new AtomicLong();
         AtomicReference<Thread> worker = new AtomicReference<>();
-        try (FakeRedis redis = new FakeRedis(WaitReply.NEVER, true);
-                RaiseBatcher batcher = new RaiseBatcher(() -> {
+        try (FakeRedis redis = new FakeRedis(WaitReply.NEVER, EvalshaReply.HELD);
+                RaiseBatcher batcher = batcher(() -> {
                     worker.set(Thread.currentThread());
                     return redis.endpoint();
-                }, 1, RealClockBounds.ROOMY_WAIT_BOUND, MarkerStore.RAISE_MARGIN, raiseFailures,
-                        waitTimeouts, raiseAbandoned, now::get)) {
+                }, now::get, UNTIL_LANDED)) {
             CompletableFuture<RaiseBatcher.RaiseOutcome> raised = CompletableFuture.supplyAsync(() -> batcher.raise(KEYS, ARGUMENTS));
             Hang.await(redis.evalshaReceived, "the fake receiving EVALSHA");
             Hang.until(() -> worker.get().getState() == Thread.State.TIMED_WAITING, "the worker parking on the reply");
 
             now.set(ROOMY_BOUND.multipliedBy(2).toNanos());
-            long released = System.nanoTime();
             redis.releaseEvalsha.countDown();
             RaiseBatcher.RaiseOutcome result = Hang.get(raised, "the held raise after release");
-            Duration elapsed = Duration.ofNanos(System.nanoTime() - released);
 
             assertThat(result).isEqualTo(RaiseBatcher.RaiseOutcome.RAISED);
-            assertThat(elapsed).isLessThan(RealClockBounds.ROOMY_WAIT_BOUND.dividedBy(2));
             assertThat(waitTimeouts.count()).isEqualTo(1.0);
-            assertThat(raiseFailures.count()).isZero();
+            assertThat(raiseFailures.count()).as("a raise that awaited the unanswered WAIT").isZero();
             assertThat(redis.commands)
                     .filteredOn(command -> command.get(0).equalsIgnoreCase(WAIT))
                     .noneMatch(command -> command.get(2).equals(UNBOUNDED_WAIT));
@@ -164,16 +177,13 @@ class RaiseBatcherTest {
             throws Exception {
         Duration connectCost = Duration.ofMillis(700);
         AtomicLong now = new AtomicLong();
-        try (FakeRedis redis = new FakeRedis(WaitReply.TIMES_OUT, false,
+        try (FakeRedis redis = new FakeRedis(WaitReply.TIMES_OUT, EvalshaReply.LANDS,
                 () -> now.addAndGet(connectCost.toNanos()));
-                RaiseBatcher batcher = new RaiseBatcher(redis::endpoint, 1, RealClockBounds.ROOMY_WAIT_BOUND, MarkerStore.RAISE_MARGIN,
-                        raiseFailures, waitTimeouts, raiseAbandoned, now::get)) {
+                RaiseBatcher batcher = batcher(redis::endpoint, now::get, UNTIL_LANDED)) {
             RaiseBatcher.RaiseOutcome raised = batcher.raise(KEYS, ARGUMENTS);
 
             assertThat(redis.waitTimeouts())
-                    .singleElement()
-                    .satisfies(timeout -> assertThat(timeout).isBetween(1L,
-                            ROOMY_BOUND.minus(connectCost).minus(MarkerStore.RAISE_MARGIN).toMillis()));
+                    .containsExactly(ROOMY_BOUND.minus(connectCost).minus(MarkerStore.RAISE_MARGIN).toMillis());
             assertThat(raised).isEqualTo(RaiseBatcher.RaiseOutcome.RAISED);
             assertThat(waitTimeouts.count()).isEqualTo(1.0);
             assertThat(raiseFailures.count()).isZero();
@@ -182,12 +192,13 @@ class RaiseBatcherTest {
 
     @Test
     void raise_WhenConnectingLeftNoMoreThanTheMargin_SendsNoWaitAndCountsAWaitTimeout() throws Exception {
+        Duration roomyMargin = RealClockBounds.ROOMY_WAIT_BOUND;
         Duration connectCost = RealClockBounds.ROOMY_WAIT_BOUND.plusMillis(100);
         AtomicLong now = new AtomicLong();
-        try (FakeRedis redis = new FakeRedis(WaitReply.TIMES_OUT, false,
+        try (FakeRedis redis = new FakeRedis(WaitReply.TIMES_OUT, EvalshaReply.LANDS,
                 () -> now.addAndGet(connectCost.toNanos()));
-                RaiseBatcher batcher = new RaiseBatcher(redis::endpoint, 1, RealClockBounds.ROOMY_WAIT_BOUND, MarkerStore.RAISE_MARGIN,
-                        raiseFailures, waitTimeouts, raiseAbandoned, now::get)) {
+                RaiseBatcher batcher = new RaiseBatcher(redis::endpoint, 1, RealClockBounds.ROOMY_WAIT_BOUND,
+                        roomyMargin, raiseFailures, waitTimeouts, raiseAbandoned, now::get, UNTIL_LANDED)) {
             RaiseBatcher.RaiseOutcome raised = batcher.raise(KEYS, ARGUMENTS);
 
             assertThat(raised).isEqualTo(RaiseBatcher.RaiseOutcome.RAISED);
@@ -200,17 +211,53 @@ class RaiseBatcherTest {
     @Test
     void raise_WhenTheCallersBoundPassesBeforeItsBatchLands_CountsOneAbandonedRaiseWhoseMarkerStillLands()
             throws Exception {
+        ScriptedCallerBound callerBound = new ScriptedCallerBound();
+        try (FakeRedis redis = new FakeRedis(WaitReply.ACKNOWLEDGES, EvalshaReply.HELD);
+                RaiseBatcher batcher = batcher(redis::endpoint, STOPPED_CLOCK, callerBound)) {
+            CompletableFuture<RaiseBatcher.RaiseOutcome> abandoning =
+                    CompletableFuture.supplyAsync(() -> batcher.raise(KEYS, ARGUMENTS));
+            Hang.await(redis.evalshaReceived, "the batch reaching Redis");
+            callerBound.elapseTheWaitingBound();
+            RaiseBatcher.RaiseOutcome abandoned = Hang.get(abandoning, "the caller giving up at its bound");
+            double abandonedAtTheBound = raiseAbandoned.count();
+
+            redis.releaseEvalsha.countDown();
+            RaiseBatcher.RaiseOutcome landed = Hang.get(callerBound.awaited.get(0), "the abandoned batch's reply");
+            RaiseBatcher.RaiseOutcome next = batcher.raise(KEYS, ARGUMENTS);
+
+            assertThat(abandoned).isEqualTo(RaiseBatcher.RaiseOutcome.FAILED);
+            assertThat(abandonedAtTheBound).isEqualTo(1.0);
+            assertThat(landed).isEqualTo(RaiseBatcher.RaiseOutcome.RAISED);
+            assertThat(next).isEqualTo(RaiseBatcher.RaiseOutcome.RAISED);
+            assertThat(callerBound.bounds).containsExactly(ROOMY_BOUND, ROOMY_BOUND);
+            assertThat(redis.commands)
+                    .as("the abandoned raise and the one after it")
+                    .filteredOn(command -> command.get(0).equalsIgnoreCase(EVALSHA))
+                    .hasSize(2);
+            assertThat(raiseAbandoned.count()).isEqualTo(1.0);
+            assertThat(raiseFailures.count()).isZero();
+            assertThat(waitTimeouts.count()).isZero();
+        }
+    }
+
+    @Test
+    void raise_WhenTheCallersBoundPassesWhileTheWorkerConnects_CountsOneAbandonedAndLaterRaisesStillRaise()
+            throws Exception {
         CountDownLatch connectable = new CountDownLatch(1);
-        try (FakeRedis redis = new FakeRedis(WaitReply.ACKNOWLEDGES, false);
-                RaiseBatcher batcher = new RaiseBatcher(() -> {
+        ScriptedCallerBound callerBound = new ScriptedCallerBound();
+        try (FakeRedis redis = new FakeRedis(WaitReply.ACKNOWLEDGES, EvalshaReply.LANDS);
+                RaiseBatcher batcher = batcher(() -> {
                     Hang.await(connectable, "the caller giving up before the worker connects");
                     return redis.endpoint();
-                }, 1, WAIT_BOUND, MarkerStore.RAISE_MARGIN, raiseFailures, waitTimeouts, raiseAbandoned, () -> 0L)) {
-            RaiseBatcher.RaiseOutcome abandoned = batcher.raise(KEYS, ARGUMENTS);
+                }, STOPPED_CLOCK, callerBound)) {
+            CompletableFuture<RaiseBatcher.RaiseOutcome> abandoning =
+                    CompletableFuture.supplyAsync(() -> batcher.raise(KEYS, ARGUMENTS));
+            callerBound.elapseTheWaitingBound();
+            RaiseBatcher.RaiseOutcome abandoned = Hang.get(abandoning, "the caller giving up at its bound");
             double abandonedAtTheBound = raiseAbandoned.count();
             List<List<String>> sentAtTheBound = List.copyOf(redis.commands);
             connectable.countDown();
-            Hang.until(() -> redis.commands.stream().anyMatch(command -> command.get(0).equalsIgnoreCase("EVALSHA")),
+            Hang.until(() -> redis.commands.stream().anyMatch(command -> command.get(0).equalsIgnoreCase(EVALSHA)),
                     "the abandoned raise landing on the worker's first connection");
 
             RaiseBatcher.RaiseOutcome next = batcher.raise(KEYS, ARGUMENTS);
@@ -221,7 +268,7 @@ class RaiseBatcherTest {
             assertThat(next).isEqualTo(RaiseBatcher.RaiseOutcome.RAISED);
             assertThat(redis.commands)
                     .as("the abandoned raise and the one after it")
-                    .filteredOn(command -> command.get(0).equalsIgnoreCase("EVALSHA"))
+                    .filteredOn(command -> command.get(0).equalsIgnoreCase(EVALSHA))
                     .hasSize(2);
             assertThat(raiseAbandoned.count()).isEqualTo(1.0);
             assertThat(raiseFailures.count()).isZero();
@@ -230,13 +277,17 @@ class RaiseBatcherTest {
     }
 
     @Test
-    void raise_WhenTheCallersBoundPassesAndItsBatchThenFails_CountsOneAbandonedAndOneFailure() {
+    void raise_WhenTheCallersBoundPassesAndItsBatchThenFails_CountsOneAbandonedAndOneFailure() throws Exception {
         CountDownLatch connectable = new CountDownLatch(1);
-        try (RaiseBatcher batcher = new RaiseBatcher(() -> {
+        ScriptedCallerBound callerBound = new ScriptedCallerBound();
+        try (RaiseBatcher batcher = batcher(() -> {
             Hang.await(connectable, "the caller giving up before the worker connects");
             throw new IllegalStateException("injected");
-        }, 1, WAIT_BOUND, MarkerStore.RAISE_MARGIN, raiseFailures, waitTimeouts, raiseAbandoned, () -> 0L)) {
-            RaiseBatcher.RaiseOutcome raised = batcher.raise(KEYS, ARGUMENTS);
+        }, STOPPED_CLOCK, callerBound)) {
+            CompletableFuture<RaiseBatcher.RaiseOutcome> abandoning =
+                    CompletableFuture.supplyAsync(() -> batcher.raise(KEYS, ARGUMENTS));
+            callerBound.elapseTheWaitingBound();
+            RaiseBatcher.RaiseOutcome raised = Hang.get(abandoning, "the caller giving up at its bound");
             double failuresAtTheBound = raiseFailures.count();
 
             connectable.countDown();
@@ -250,8 +301,44 @@ class RaiseBatcherTest {
         assertThat(raiseAbandoned.count()).as("after close drained the queue").isEqualTo(1.0);
     }
 
+    private RaiseBatcher batcher(Supplier<RaiseBatcher.Endpoint> endpoints, LongSupplier clock,
+            RaiseBatcher.CallerBound callerBound) {
+        return new RaiseBatcher(endpoints, 1, RealClockBounds.ROOMY_WAIT_BOUND, MarkerStore.RAISE_MARGIN,
+                raiseFailures, waitTimeouts, raiseAbandoned, clock, callerBound);
+    }
+
+    private static final class ScriptedCallerBound implements RaiseBatcher.CallerBound {
+
+        private final BlockingQueue<CompletableFuture<Void>> waiting = new LinkedBlockingQueue<>();
+        private final List<CompletableFuture<RaiseBatcher.RaiseOutcome>> awaited = new CopyOnWriteArrayList<>();
+        private final List<Duration> bounds = new CopyOnWriteArrayList<>();
+
+        @Override
+        public RaiseBatcher.RaiseOutcome await(CompletableFuture<RaiseBatcher.RaiseOutcome> raised, Duration bound)
+                throws TimeoutException, ExecutionException, InterruptedException {
+            CompletableFuture<Void> elapsed = new CompletableFuture<>();
+            awaited.add(raised);
+            bounds.add(bound);
+            waiting.add(elapsed);
+            Hang.get(CompletableFuture.anyOf(raised, elapsed), "the raise landing or the test elapsing its bound");
+            if (raised.isDone()) {
+                return raised.get();
+            }
+            throw new TimeoutException("the test elapsed the caller's bound");
+        }
+
+        void elapseTheWaitingBound() {
+            Hang.until(() -> !waiting.isEmpty(), "a caller waiting on its bound");
+            waiting.remove().complete(null);
+        }
+    }
+
     private enum WaitReply {
         ACKNOWLEDGES, NEVER, TIMES_OUT
+    }
+
+    private enum EvalshaReply {
+        LANDS, HELD, ERROR
     }
 
     private static final class FakeRedis implements AutoCloseable {
@@ -259,7 +346,7 @@ class RaiseBatcherTest {
         private static final String SCRIPT_SHA = "0123456789abcdef0123456789abcdef01234567";
 
         private final WaitReply waitReply;
-        private final boolean holdsEvalsha;
+        private final EvalshaReply evalshaReply;
         private final Runnable onScriptLoad;
         private final ServerSocket listener;
         private final List<Socket> clients = new CopyOnWriteArrayList<>();
@@ -267,13 +354,13 @@ class RaiseBatcherTest {
         private final CountDownLatch evalshaReceived = new CountDownLatch(1);
         private final CountDownLatch releaseEvalsha = new CountDownLatch(1);
 
-        FakeRedis(WaitReply waitReply, boolean holdsEvalsha) throws IOException {
-            this(waitReply, holdsEvalsha, () -> { });
+        FakeRedis(WaitReply waitReply, EvalshaReply evalshaReply) throws IOException {
+            this(waitReply, evalshaReply, () -> { });
         }
 
-        FakeRedis(WaitReply waitReply, boolean holdsEvalsha, Runnable onScriptLoad) throws IOException {
+        FakeRedis(WaitReply waitReply, EvalshaReply evalshaReply, Runnable onScriptLoad) throws IOException {
             this.waitReply = waitReply;
-            this.holdsEvalsha = holdsEvalsha;
+            this.evalshaReply = evalshaReply;
             this.onScriptLoad = onScriptLoad;
             this.listener = new ServerSocket(0, 0, InetAddress.getLoopbackAddress());
             Thread acceptor = new Thread(this::accept, "fake-redis-accept");
@@ -343,12 +430,16 @@ class RaiseBatcherTest {
                     onScriptLoad.run();
                     yield "$" + SCRIPT_SHA.length() + "\r\n" + SCRIPT_SHA + "\r\n";
                 }
-                case "EVALSHA" -> {
+                case EVALSHA -> {
                     evalshaReceived.countDown();
-                    if (holdsEvalsha) {
-                        Hang.await(releaseEvalsha, "the test releasing the held EVALSHA");
-                    }
-                    yield ":1\r\n";
+                    yield switch (evalshaReply) {
+                        case LANDS -> ":1\r\n";
+                        case HELD -> {
+                            Hang.await(releaseEvalsha, "the test releasing the held EVALSHA");
+                            yield ":1\r\n";
+                        }
+                        case ERROR -> "-ERR injected\r\n";
+                    };
                 }
                 case WAIT -> switch (waitReply) {
                     case ACKNOWLEDGES -> ":1\r\n";
