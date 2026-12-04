@@ -2,72 +2,43 @@ package org.danteplanner.backend.shared.sse;
 
 import java.util.UUID;
 
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
-import io.sentry.Sentry;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.shared.entity.SseEventType;
-import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 @Service
-@RequiredArgsConstructor
-@Slf4j
 public class SsePublisher {
 
-    private static final String DROPPED_COUNTER = "sse.publish.dropped";
+    private final SseEnvelopeSender sender;
 
-    private static final String UNSERIALIZABLE_COUNTER = "sse.publish.unserializable";
-
-    private final SseChannelSender channelSender;
-    private final ObjectMapper objectMapper;
-    private final MeterRegistry meterRegistry;
+    public SsePublisher(SseChannelSender channelSender, ObjectMapper objectMapper, MeterRegistry meterRegistry) {
+        this.sender = new SseEnvelopeSender(channelSender, objectMapper, meterRegistry);
+    }
 
     public void publishUserEvent(Long userId, SseEventType type, String entityId, Object payload) {
-        publish(SseChannel.USER,
+        sender.send(SseChannel.USER,
                 new SseEnvelope.UserEvent(userId, type, entityId, payload));
     }
 
     public void publishSettingsInvalidation(Long userId) {
-        publish(SseChannel.USER, new SseEnvelope.SettingsInvalidation(userId));
+        sender.send(SseChannel.USER, new SseEnvelope.SettingsInvalidation(userId));
     }
 
     public void publishCommentEvent(UUID plannerId, SseEventType type, String entityId,
             Long authorUserId, Object payload) {
-        publish(SseChannel.COMMENT, new SseEnvelope.CommentEvent(
+        sender.send(SseChannel.COMMENT, new SseEnvelope.CommentEvent(
                 plannerId, type, entityId, new SseEnvelope.UserExclusion.User(authorUserId), payload));
     }
 
     public void publishBroadcast(Long excludeUserId, SseEventType type, Object payload) {
-        publish(SseChannel.BROADCAST, new SseEnvelope.Broadcast(
+        sender.send(SseChannel.BROADCAST, new SseEnvelope.Broadcast(
                 new SseEnvelope.UserExclusion.User(excludeUserId), type, payload));
     }
 
     public void publishAccountSuspended(
             Long userId, String reason, SuspensionType suspensionType, int durationMinutes) {
-        publish(SseChannel.USER, new SseEnvelope.AccountSuspended(userId,
+        sender.send(SseChannel.USER, new SseEnvelope.AccountSuspended(userId,
                 new AccountSuspendedPayload(suspensionType, reason, durationMinutes)));
-    }
-
-    private void publish(SseChannel channel, SseEnvelope envelope) {
-        String json;
-        try {
-            json = objectMapper.writeValueAsString(envelope);
-        } catch (JacksonException e) {
-            meterRegistry.counter(UNSERIALIZABLE_COUNTER, "channel", channel.name()).increment();
-            log.error("Failed to serialize SSE envelope for channel {} type {}", channel, envelope.type(), e);
-            Sentry.captureException(e);
-            return;
-        }
-
-        try {
-            channelSender.send(channel.topic(), json);
-        } catch (DataAccessException e) {
-            meterRegistry.counter(DROPPED_COUNTER, "channel", channel.name()).increment();
-            log.warn("SSE publish skipped, Redis unreachable (transient): channel {} type {}: {}",
-                    channel, envelope.type(), e.getMessage());
-        }
     }
 }

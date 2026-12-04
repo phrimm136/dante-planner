@@ -47,6 +47,10 @@ public class TokenBlacklistService {
             return entry == null ? NONE : REVOKES;
         }
 
+        private static StoredMark ofFamilyMarker(@Nullable Object marker) {
+            return marker == null ? NONE : REVOKES;
+        }
+
         private static StoredMark ofInvalidationStamp(@Nullable String stamp, long issuedAt) {
             return stamp != null && issuedAt < Long.parseLong(stamp) ? REVOKES : NONE;
         }
@@ -223,6 +227,18 @@ public class TokenBlacklistService {
                     this::skipped);
         } catch (DataAccessException e) {
             log.warn("User invalidation check failed open due to Redis error", e);
+            return skipped();
+        }
+    }
+
+    public RevocationOutcome familyRevocationCheck(String familyId) {
+        try {
+            return authReadSources.read(
+                    store -> outcomeOf(StoredMark.ofFamilyMarker(store.opsForHash().get(
+                            RefreshRotationService.familyKey(familyId), RefreshRotationService.REVOKED_FIELD))),
+                    this::skipped);
+        } catch (DataAccessException e) {
+            log.warn("Family revocation check failed open due to Redis error", e);
             return skipped();
         }
     }

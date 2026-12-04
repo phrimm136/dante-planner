@@ -29,6 +29,8 @@ import org.danteplanner.backend.shared.controller.SseController;
 import org.danteplanner.backend.shared.exception.ApiExceptionHandler;
 import org.danteplanner.backend.shared.exception.StreamLifecycleExceptionAdvice;
 import org.danteplanner.backend.shared.security.Viewer;
+import org.danteplanner.backend.shared.util.CookieUtils;
+import org.danteplanner.backend.support.FakeStreamSessions;
 import org.danteplanner.backend.support.Hang;
 import org.danteplanner.backend.support.LogCapture;
 
@@ -51,7 +53,7 @@ class SseSubscribeDrainRaceTest {
     void subscribe_WhenTheDrainLandsDuringThePreferenceLookup_DoesNotThrow() throws ExecutionException {
         DrainRace race = new DrainRace();
 
-        assertThatCode(() -> race.subscribed = race.service.subscribe(USER_ID, DEVICE_ID))
+        assertThatCode(() -> race.subscribed = race.service.subscribe(USER_ID, DEVICE_ID, new StreamSessionProvider.PresentedTokens.NoToken()))
                 .as("a subscribe the shutdown drain overtakes after registration")
                 .doesNotThrowAnyException();
 
@@ -67,7 +69,7 @@ class SseSubscribeDrainRaceTest {
     void subscribeRequest_WhenTheDrainLandsDuringThePreferenceLookup_IsNotAnUnexpectedError() throws Exception {
         DrainRace race = new DrainRace();
         ApiExceptionHandler apiExceptionHandler = new ApiExceptionHandler();
-        MockMvc mockMvc = standaloneSetup(new SseController(race.service))
+        MockMvc mockMvc = standaloneSetup(new SseController(race.service, new CookieUtils(false, "", "Lax")))
                 .setControllerAdvice(apiExceptionHandler, new StreamLifecycleExceptionAdvice())
                 .setCustomArgumentResolvers(new FixedMember(), new FixedDevice())
                 .build();
@@ -97,7 +99,7 @@ class SseSubscribeDrainRaceTest {
 
     private static final class DrainRace {
 
-        private final SseService service = new SseService(JsonMapper.builder().build(), this::lookUp, id -> "ab12c",
+        private final SseService service = new SseService(JsonMapper.builder().build(), this::lookUp, id -> "ab12c", new FakeStreamSessions(),
                 new SyncTaskExecutor(), new UniformStreamSpread(), SseShutdownDrainTest.FIXED_CLOCK);
         private final CompletableFuture<Thread> drain = new CompletableFuture<>();
         private SseEmitter subscribed;

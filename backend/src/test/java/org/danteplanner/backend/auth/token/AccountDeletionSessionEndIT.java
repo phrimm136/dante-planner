@@ -24,6 +24,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.UUID;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -54,7 +55,7 @@ class AccountDeletionSessionEndIT extends SharedMySqlContainerSupport {
         mockMvc.perform(get("/api/auth/me").cookie(AuthCookies.accessToken(sameSecondToken)))
                 .andExpect(status().isOk());
 
-        sessionEndHandler.endSession(List.of(new SessionToken.Access(sameSecondToken)));
+        sessionEndHandler.endSession(List.of(new SessionToken.Access(sameSecondToken)), UUID.randomUUID());
 
         mockMvc.perform(get("/api/auth/me").cookie(AuthCookies.accessToken(sameSecondToken)))
                 .andExpect(status().isNoContent());

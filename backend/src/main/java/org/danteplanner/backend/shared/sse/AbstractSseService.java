@@ -6,6 +6,7 @@ import io.micrometer.core.instrument.binder.MeterBinder;
 import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.failure.CommandOutcome;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.security.Viewer;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.event.ContextClosedEvent;
@@ -23,6 +24,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Predicate;
 
 @Slf4j
 public abstract class AbstractSseService<K> implements ApplicationListener<ContextClosedEvent>, MeterBinder {
@@ -79,7 +81,8 @@ public abstract class AbstractSseService<K> implements ApplicationListener<Conte
         HEARTBEAT_FAILED,
         PROBE_FAILED,
         SEND_FAILED,
-        DRAINED
+        DRAINED,
+        SESSION_ENDED
     }
 
     protected enum DeliveryOutcome implements CommandOutcome {
@@ -160,6 +163,21 @@ public abstract class AbstractSseService<K> implements ApplicationListener<Conte
                 logEnded(key, entry, cause);
                 onDeparted.run();
             }
+        }
+    }
+
+    protected void endMatching(K key, Predicate<EmitterEntry> ends, StreamEnd cause) {
+        Option.fromNullable(emitters.get(key)).stream()
+                .flatMap(List::stream)
+                .filter(ends)
+                .forEach(entry -> detach(key, entry, cause, () -> complete(entry.emitter())));
+    }
+
+    private static void complete(SseEmitter emitter) {
+        try {
+            emitter.complete();
+        } catch (IllegalStateException e) {
+            log.debug("Completing an ended SSE emitter failed", e);
         }
     }
 

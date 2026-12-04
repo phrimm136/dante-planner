@@ -1,14 +1,21 @@
 package org.danteplanner.backend.service;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import org.danteplanner.backend.shared.sse.AbstractSseService;
 import org.danteplanner.backend.shared.sse.SseCapacityExceededException;
+import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.sse.SseService;
+import org.danteplanner.backend.shared.sse.StreamSessionProvider;
 import org.danteplanner.backend.shared.sse.StreamSpread;
 import org.danteplanner.backend.shared.sse.UniformStreamSpread;
 import org.danteplanner.backend.shared.sse.StreamAccountProvider;
 import org.danteplanner.backend.shared.sse.NotificationPreferenceProvider.Preferences;
 import org.danteplanner.backend.support.FakeNotificationPreferences;
 import org.danteplanner.backend.support.FakeStreamAccounts;
+import org.danteplanner.backend.support.FakeStreamSessions;
 import org.danteplanner.backend.support.FakeUsers;
 import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.LogCapture;
 import org.danteplanner.backend.support.SseStream;
 import org.danteplanner.backend.support.UsersContract;
 import org.danteplanner.backend.user.api.UserNotFoundException;
@@ -30,21 +37,20 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.isA;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.danteplanner.backend.shared.dto.NotificationSetting.ON;
 import static org.danteplanner.backend.shared.dto.NotificationSetting.OFF;
@@ -84,6 +90,11 @@ class SseServiceTest {
 
     private final StreamAccountProvider accountProvider = new FakeStreamAccounts(users);
 
+    private final FakeStreamSessions sessions = new FakeStreamSessions();
+
+    private static final StreamSessionProvider.PresentedTokens NO_TOKEN =
+            new StreamSessionProvider.PresentedTokens.NoToken();
+
     @Mock
     private ObjectMapper mockedMapper;
 
@@ -93,7 +104,7 @@ class SseServiceTest {
     @BeforeEach
     void setUp() {
         objectMapper = new ObjectMapper();
-        sseService = new SseService(objectMapper, preferenceProvider, accountProvider, SAME_THREAD, SPREAD, CLOCK);
+        sseService = new SseService(objectMapper, preferenceProvider, accountProvider, sessions, SAME_THREAD, SPREAD, CLOCK);
         users.add(UsersContract.newUser().id(USER_ID).build());
         users.add(UsersContract.newUser().id(OTHER_USER_ID).build());
         preferenceProvider.set(USER_ID, allEnabledSettings());
@@ -109,7 +120,7 @@ class SseServiceTest {
 
         @Test
         void subscribe_WhenNewDevice_RegistersConnection() throws IOException {
-            sseService.subscribe(USER_ID, UUID.randomUUID());
+            sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
 
             assertThat(sseService.getActiveConnectionCount(USER_ID)).isEqualTo(1);
         }
@@ -120,10 +131,10 @@ class SseServiceTest {
             users.add(UsersContract.newUser().id(userId).build());
             UUID deviceId = UUID.randomUUID();
             for (int i = 0; i < ACCOUNT_CAP - 1; i++) {
-                sseService.subscribe(userId, deviceId);
+                sseService.subscribe(userId, deviceId, NO_TOKEN);
             }
 
-            sseService.subscribe(userId, deviceId);
+            sseService.subscribe(userId, deviceId, NO_TOKEN);
 
             assertThat(sseService.getActiveConnectionCount(userId)).isEqualTo(ACCOUNT_CAP);
         }
@@ -133,7 +144,7 @@ class SseServiceTest {
             Long userId = 9L;
             users.add(UsersContract.newUser().id(userId).usernameSuffix("ab12c").build());
 
-            SseEmitter emitter = sseService.subscribe(userId, UUID.randomUUID());
+            SseEmitter emitter = sseService.subscribe(userId, UUID.randomUUID(), NO_TOKEN);
 
             assertThat(SseStream.framesOf(emitter)).first()
                     .isEqualTo(new SseStream.Frame("connected", "{\"account\":\"ab12c\"}"));
@@ -144,7 +155,7 @@ class SseServiceTest {
             Long userId = 9L;
             users.add(UsersContract.newUser().id(userId).usernameSuffix("ab12c").build());
 
-            SseEmitter emitter = sseService.subscribe(userId, UUID.randomUUID());
+            SseEmitter emitter = sseService.subscribe(userId, UUID.randomUUID(), NO_TOKEN);
 
             assertThat(SseStream.wireOf(emitter))
                     .startsWith("retry:0\nevent:connected\ndata:{\"account\":\"ab12c\"}\n\n");
@@ -154,7 +165,7 @@ class SseServiceTest {
         void subscribe_WhenTheUserDoesNotExist_ThrowsAndRegistersNothing() {
             Long absent = 404L;
 
-            assertRejected(() -> sseService.subscribe(absent, UUID.randomUUID()))
+            assertRejected(() -> sseService.subscribe(absent, UUID.randomUUID(), NO_TOKEN))
                     .withCode("USER_NOT_FOUND")
                     .isInstanceOf(UserNotFoundException.class);
             assertThat(sseService.getActiveConnectionCount(absent)).isZero();
@@ -165,16 +176,16 @@ class SseServiceTest {
             DataAccessResourceFailureException failure = new DataAccessResourceFailureException("settings unavailable");
             SseService service = new SseService(objectMapper, userId -> {
                 throw failure;
-            }, accountProvider, SAME_THREAD, SPREAD, CLOCK);
+            }, accountProvider, sessions, SAME_THREAD, SPREAD, CLOCK);
 
-            assertThatThrownBy(() -> service.subscribe(USER_ID, UUID.randomUUID())).isSameAs(failure);
+            assertThatThrownBy(() -> service.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN)).isSameAs(failure);
             assertThat(service.getActiveConnectionCount(USER_ID)).isZero();
         }
 
         @Test
         void subscribe_WhenMultipleDevices_CountsAll() throws IOException {
-            sseService.subscribe(USER_ID, UUID.randomUUID());
-            sseService.subscribe(USER_ID, UUID.randomUUID());
+            sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
+            sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
 
             assertThat(sseService.getActiveConnectionCount(USER_ID)).isEqualTo(2);
         }
@@ -186,10 +197,10 @@ class SseServiceTest {
         @Test
         void subscribe_WhenTheAccountHoldsTenStreams_RefusesTheEleventhAndKeepsTen() throws IOException {
             for (int i = 0; i < ACCOUNT_CAP; i++) {
-                sseService.subscribe(USER_ID, UUID.randomUUID());
+                sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
             }
 
-            assertThatThrownBy(() -> sseService.subscribe(USER_ID, UUID.randomUUID()))
+            assertThatThrownBy(() -> sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN))
                     .isInstanceOf(SseCapacityExceededException.class)
                     .hasMessage("SSE connection limit reached for account of user " + USER_ID + " (max 10)");
             assertThat(sseService.getActiveConnectionCount(USER_ID)).isEqualTo(ACCOUNT_CAP);
@@ -197,14 +208,14 @@ class SseServiceTest {
 
         @Test
         void subscribe_WhenOneOfTenStreamsHasEnded_AcceptsANewOne() throws IOException {
-            SseEmitter first = sseService.subscribe(USER_ID, UUID.randomUUID());
+            SseEmitter first = sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
             for (int i = 1; i < ACCOUNT_CAP; i++) {
-                sseService.subscribe(USER_ID, UUID.randomUUID());
+                sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
             }
             first.complete();
             sseService.sweepSseHeartbeats();
 
-            sseService.subscribe(USER_ID, UUID.randomUUID());
+            sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
 
             assertThat(sseService.getActiveConnectionCount(USER_ID)).isEqualTo(ACCOUNT_CAP);
         }
@@ -212,10 +223,10 @@ class SseServiceTest {
         @Test
         void subscribe_WhenAnotherAccountHoldsTenStreams_AcceptsThisAccount() throws IOException {
             for (int i = 0; i < ACCOUNT_CAP; i++) {
-                sseService.subscribe(USER_ID, UUID.randomUUID());
+                sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
             }
 
-            sseService.subscribe(OTHER_USER_ID, UUID.randomUUID());
+            sseService.subscribe(OTHER_USER_ID, UUID.randomUUID(), NO_TOKEN);
 
             assertThat(sseService.getActiveConnectionCount(OTHER_USER_ID)).isEqualTo(1);
         }
@@ -230,7 +241,7 @@ class SseServiceTest {
                     .mapToObj(i -> new Thread(() -> {
                         try {
                             start.await();
-                            sseService.subscribe(USER_ID, UUID.randomUUID());
+                            sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
                             registered.add("subscriber " + i);
                         } catch (SseCapacityExceededException e) {
                             refused.add("subscriber " + i);
@@ -258,21 +269,21 @@ class SseServiceTest {
         @Test
         void sendToUser_WhenEmitterDead_RemovesConnection() throws IOException {
             UUID deviceId = UUID.randomUUID();
-            SseEmitter emitter = sseService.subscribe(USER_ID, deviceId);
+            SseEmitter emitter = sseService.subscribe(USER_ID, deviceId, NO_TOKEN);
             emitter.complete();
             assertThat(sseService.getActiveConnectionCount(USER_ID)).isEqualTo(1);
 
-            sseService.sendToUser(USER_ID, "notify:comment", Map.of("k", "v"));
+            sseService.sendToUser(USER_ID, SseEventType.NOTIFY_COMMENT, Map.of("k", "v"));
 
             assertThat(sseService.getActiveConnectionCount(USER_ID)).isZero();
         }
 
         @Test
         void sendToUser_WhenTheUserHasTwoDevices_SendsToBoth() throws IOException {
-            sseService.subscribe(USER_ID, UUID.randomUUID()).complete();
-            sseService.subscribe(USER_ID, UUID.randomUUID()).complete();
+            sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN).complete();
+            sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN).complete();
 
-            sseService.sendToUser(USER_ID, "notify:comment", Map.of("k", "v"));
+            sseService.sendToUser(USER_ID, SseEventType.NOTIFY_COMMENT, Map.of("k", "v"));
 
             assertThat(sseService.getActiveConnectionCount(USER_ID)).isZero();
         }
@@ -280,10 +291,10 @@ class SseServiceTest {
         @Test
         void sendToUser_WhenCommentNotificationsOff_DoesNotSend() throws IOException {
             preferenceProvider.set(USER_ID, new Preferences(OFF, ON, ON));
-            SseEmitter emitter = sseService.subscribe(USER_ID, UUID.randomUUID());
+            SseEmitter emitter = sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
             emitter.complete();
 
-            sseService.sendToUser(USER_ID, "notify:comment", Map.of("k", "v"));
+            sseService.sendToUser(USER_ID, SseEventType.NOTIFY_COMMENT, Map.of("k", "v"));
 
             assertThat(sseService.getActiveConnectionCount(USER_ID)).isEqualTo(1);
         }
@@ -293,25 +304,11 @@ class SseServiceTest {
             when(mockedMapper.writeValueAsString(any()))
                     .thenReturn(CONNECTED_DATA)
                     .thenThrow(new JacksonException("boom") {});
-            SseService service = new SseService(mockedMapper, preferenceProvider, accountProvider, SAME_THREAD, SPREAD, CLOCK);
-            service.subscribe(USER_ID, UUID.randomUUID());
+            SseService service = new SseService(mockedMapper, preferenceProvider, accountProvider, sessions, SAME_THREAD, SPREAD, CLOCK);
+            service.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
 
-            assertThatCode(() -> service.sendToUser(USER_ID, "notify:comment", Map.of("k", "v")))
+            assertThatCode(() -> service.sendToUser(USER_ID, SseEventType.NOTIFY_COMMENT, Map.of("k", "v")))
                     .doesNotThrowAnyException();
-            assertThat(service.getActiveConnectionCount(USER_ID)).isEqualTo(1);
-        }
-
-        @Test
-        void sendToUser_WhenEventTypeUnrecognized_DoesNotDeliver() throws Exception {
-            when(mockedMapper.writeValueAsString(any())).thenReturn(CONNECTED_DATA);
-            SseService service = new SseService(mockedMapper, preferenceProvider, accountProvider, SAME_THREAD, SPREAD, CLOCK);
-            service.subscribe(USER_ID, UUID.randomUUID());
-
-            service.sendToUser(USER_ID, "notify:something-this-node-cannot-name", Map.of("k", "v"));
-
-            // Serialization is the first step of delivery, so never reaching it is what proves the
-            // event was dropped rather than sent.
-            verify(mockedMapper, never()).writeValueAsString(isA(Map.class));
             assertThat(service.getActiveConnectionCount(USER_ID)).isEqualTo(1);
         }
     }
@@ -322,11 +319,11 @@ class SseServiceTest {
         @Test
         void broadcastToAll_WhenEmitterDead_RemovesConnection() throws IOException {
             UUID deviceId = UUID.randomUUID();
-            SseEmitter emitter = sseService.subscribe(USER_ID, deviceId);
+            SseEmitter emitter = sseService.subscribe(USER_ID, deviceId, NO_TOKEN);
             emitter.complete();
             assertThat(sseService.getActiveConnectionCount(USER_ID)).isEqualTo(1);
 
-            sseService.broadcastToAll(new SseEnvelope.UserExclusion.None(), "notify:published", Map.of("k", "v"));
+            sseService.broadcastToAll(new SseEnvelope.UserExclusion.None(), SseEventType.NOTIFY_PUBLISHED, Map.of("k", "v"));
 
             assertThat(sseService.getActiveConnectionCount(USER_ID)).isZero();
         }
@@ -335,10 +332,10 @@ class SseServiceTest {
         void broadcastToAll_WhenAUserIsExcluded_SkipsOnlyThatUsersEmitters() throws IOException {
             Long excludedUser = USER_ID;
             Long otherUser = OTHER_USER_ID;
-            sseService.subscribe(excludedUser, UUID.randomUUID()).complete();
-            sseService.subscribe(otherUser, UUID.randomUUID()).complete();
+            sseService.subscribe(excludedUser, UUID.randomUUID(), NO_TOKEN).complete();
+            sseService.subscribe(otherUser, UUID.randomUUID(), NO_TOKEN).complete();
 
-            sseService.broadcastToAll(new SseEnvelope.UserExclusion.User(excludedUser), "notify:published",
+            sseService.broadcastToAll(new SseEnvelope.UserExclusion.User(excludedUser), SseEventType.NOTIFY_PUBLISHED,
                     Map.of("k", "v"));
 
             assertThat(sseService.getActiveConnectionCount(excludedUser)).isEqualTo(1);
@@ -350,10 +347,10 @@ class SseServiceTest {
             when(mockedMapper.writeValueAsString(any()))
                     .thenReturn(CONNECTED_DATA)
                     .thenThrow(new JacksonException("boom") {});
-            SseService service = new SseService(mockedMapper, preferenceProvider, accountProvider, SAME_THREAD, SPREAD, CLOCK);
-            service.subscribe(USER_ID, UUID.randomUUID());
+            SseService service = new SseService(mockedMapper, preferenceProvider, accountProvider, sessions, SAME_THREAD, SPREAD, CLOCK);
+            service.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
 
-            assertThatCode(() -> service.broadcastToAll(null, "notify:published", Map.of("k", "v")))
+            assertThatCode(() -> service.broadcastToAll(null, SseEventType.NOTIFY_PUBLISHED, Map.of("k", "v")))
                     .doesNotThrowAnyException();
             assertThat(service.getActiveConnectionCount(USER_ID)).isEqualTo(1);
         }
@@ -364,7 +361,7 @@ class SseServiceTest {
 
         @Test
         void sweepSseHeartbeats_WhenEmitterDead_RemovesConnection() throws IOException {
-            SseEmitter emitter = sseService.subscribe(USER_ID, UUID.randomUUID());
+            SseEmitter emitter = sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
             emitter.complete();
             assertThat(sseService.getActiveConnectionCount(USER_ID)).isEqualTo(1);
 
@@ -375,7 +372,7 @@ class SseServiceTest {
 
         @Test
         void sweepSseHeartbeats_WhenEmitterLive_KeepsConnection() throws IOException {
-            sseService.subscribe(USER_ID, UUID.randomUUID());
+            sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
 
             sseService.sweepSseHeartbeats();
 
@@ -388,7 +385,7 @@ class SseServiceTest {
 
         @Test
         void cleanupZombieConnections_WhenEmitterDead_RemovesConnection() throws IOException {
-            SseEmitter emitter = sseService.subscribe(USER_ID, UUID.randomUUID());
+            SseEmitter emitter = sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
             emitter.complete();
             assertThat(sseService.getActiveConnectionCount(USER_ID)).isEqualTo(1);
 
@@ -399,11 +396,183 @@ class SseServiceTest {
 
         @Test
         void cleanupZombieConnections_WhenEmitterLive_KeepsConnection() throws IOException {
-            sseService.subscribe(USER_ID, UUID.randomUUID());
+            sseService.subscribe(USER_ID, UUID.randomUUID(), NO_TOKEN);
 
             sseService.cleanupZombieConnections();
 
             assertThat(sseService.getActiveConnectionCount(USER_ID)).isEqualTo(1);
         }
+    }
+
+    @Nested
+    class EndSessionStreams {
+
+        private final UUID d1 = UUID.fromString("00000000-0000-0000-0000-0000000000d1");
+        private final UUID d2 = UUID.fromString("00000000-0000-0000-0000-0000000000d2");
+
+        @Test
+        void endSessionStreams_WhenScopedToADevice_EndsThatDevicesStreamsOnly() throws IOException {
+            SseEmitter first = sseService.subscribe(USER_ID, d1, NO_TOKEN);
+            SseEmitter second = sseService.subscribe(USER_ID, d1, NO_TOKEN);
+            SseEmitter other = sseService.subscribe(USER_ID, d2, NO_TOKEN);
+
+            List<String> lines = endedLines(() ->
+                    sseService.endSessionStreams(USER_ID, new SseEnvelope.Scope.Device(d1)));
+
+            assertCompleted(first);
+            assertCompleted(second);
+            assertThatCode(() -> other.send(SseEmitter.event().comment("open"))).doesNotThrowAnyException();
+            assertThat(sseService.getActiveConnectionCount(USER_ID)).isEqualTo(1);
+            assertThat(lines).hasSize(2).allMatch(line -> line.contains("device=" + d1 + " cause=SESSION_ENDED"));
+        }
+
+        @Test
+        void endSessionStreams_WhenScopedToEveryDevice_EndsAllAndDropsTheCachedSettings() throws IOException {
+            SseEmitter first = sseService.subscribe(USER_ID, d1, NO_TOKEN);
+            SseEmitter second = sseService.subscribe(USER_ID, d1, NO_TOKEN);
+            SseEmitter third = sseService.subscribe(USER_ID, d2, NO_TOKEN);
+
+            sseService.endSessionStreams(USER_ID, new SseEnvelope.Scope.EveryDevice());
+
+            assertCompleted(first);
+            assertCompleted(second);
+            assertCompleted(third);
+            assertThat(sseService.getActiveConnectionCount(USER_ID)).isZero();
+            preferenceProvider.set(USER_ID, new Preferences(OFF, ON, ON));
+            sseService.subscribe(USER_ID, d1, NO_TOKEN).complete();
+            sseService.sendToUser(USER_ID, SseEventType.NOTIFY_COMMENT, Map.of("k", "v"));
+            assertThat(sseService.getActiveConnectionCount(USER_ID))
+                    .as("a send under the stale cached ON would have found the completed stream and removed it")
+                    .isEqualTo(1);
+        }
+
+        @Test
+        void endSessionStreams_WhenAnotherUserHoldsTheSameDevice_LeavesTheirStreamOpen() throws IOException {
+            sseService.subscribe(USER_ID, d1, NO_TOKEN);
+            SseEmitter others = sseService.subscribe(OTHER_USER_ID, d1, NO_TOKEN);
+
+            sseService.endSessionStreams(USER_ID, new SseEnvelope.Scope.Device(d1));
+
+            assertThatCode(() -> others.send(SseEmitter.event().comment("open"))).doesNotThrowAnyException();
+            assertThat(sseService.getActiveConnectionCount(OTHER_USER_ID)).isEqualTo(1);
+            assertThat(sseService.getActiveConnectionCount(USER_ID)).isZero();
+        }
+
+        @Test
+        void endSessionStreams_WhenTheUserHoldsNoStreamHere_DoesNothing() {
+            List<String> lines = endedLines(() ->
+                    sseService.endSessionStreams(USER_ID, new SseEnvelope.Scope.EveryDevice()));
+
+            assertThat(lines).isEmpty();
+            assertThat(sseService.getActiveConnectionCount(USER_ID)).isZero();
+        }
+
+        private void assertCompleted(SseEmitter emitter) {
+            assertThatThrownBy(() -> emitter.send(SseEmitter.event().comment("after")))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("has already completed");
+        }
+
+        private List<String> endedLines(Runnable action) {
+            return LogCapture.during(action, Level.INFO, AbstractSseService.class).stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .filter(line -> line.startsWith("SSE ended"))
+                    .toList();
+        }
+    }
+
+    @Nested
+    class SubscribeAfterSessionEnd {
+
+        private final UUID device = UUID.fromString("00000000-0000-0000-0000-0000000000d3");
+
+        @Test
+        void subscribe_WhenTheSessionWasRevokedMeanwhile_RegistersThenEndsTheStream() {
+            String access = sessions.issueAccess(USER_ID);
+            String refresh = sessions.issueRefresh(USER_ID);
+            sessions.logOutBrowser(access, refresh);
+
+            List<String> lines = streamLines(() -> {
+                SseEmitter emitter = sseService.subscribe(USER_ID, device,
+                        new StreamSessionProvider.PresentedTokens.Both(access, refresh));
+
+                assertThatThrownBy(() -> emitter.send(SseEmitter.event().comment("after")))
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("has already completed");
+            });
+
+            assertThat(lines).hasSize(2);
+            assertThat(lines.get(0)).startsWith("SSE subscribed: stream=user key=" + USER_ID);
+            assertThat(lines.get(1)).contains("device=" + device + " cause=SESSION_ENDED");
+            assertThat(sseService.getActiveConnectionCount(USER_ID)).isZero();
+        }
+
+        @Test
+        void subscribe_WhenTheSessionIsLive_KeepsTheStreamOpen() throws IOException {
+            sessions.logOutBrowser(sessions.issueAccess(OTHER_USER_ID), sessions.issueRefresh(OTHER_USER_ID));
+
+            SseEmitter emitter = sseService.subscribe(USER_ID, device, new StreamSessionProvider.PresentedTokens.Both(
+                    sessions.issueAccess(USER_ID), sessions.issueRefresh(USER_ID)));
+
+            assertThatCode(() -> emitter.send(SseEmitter.event().comment("open"))).doesNotThrowAnyException();
+            assertThat(sseService.getActiveConnectionCount(USER_ID)).isEqualTo(1);
+        }
+
+        @Test
+        void subscribe_WhenARotationAdmittedItAfterItsBrowserLoggedOut_EndsTheStream() {
+            String presented = sessions.issueRefresh(USER_ID);
+            String successor = sessions.rotate(presented);
+            sessions.logOutBrowser(sessions.issueAccess(USER_ID), successor);
+
+            List<String> lines = streamLines(() -> sseService.subscribe(USER_ID, device,
+                    new StreamSessionProvider.PresentedTokens.Both(sessions.issueExpiredAccess(USER_ID), presented)));
+
+            assertThat(lines).last().asString().contains("device=" + device + " cause=SESSION_ENDED");
+            assertThat(sseService.getActiveConnectionCount(USER_ID)).isZero();
+        }
+
+        @Test
+        void subscribe_WhenARotationAdmittedItAndNoSessionEnded_KeepsTheStreamOpen() throws IOException {
+            String presented = sessions.issueRefresh(USER_ID);
+            sessions.rotate(presented);
+
+            SseEmitter emitter = sseService.subscribe(USER_ID, device,
+                    new StreamSessionProvider.PresentedTokens.Both(sessions.issueExpiredAccess(USER_ID), presented));
+
+            assertThatCode(() -> emitter.send(SseEmitter.event().comment("open"))).doesNotThrowAnyException();
+            assertThat(sseService.getActiveConnectionCount(USER_ID)).isEqualTo(1);
+        }
+
+        @Test
+        void subscribe_WhenTheSessionIsAsked_FindsTheStreamAlreadyRegistered() throws IOException {
+            AtomicReference<SseService> service = new AtomicReference<>();
+            List<Integer> registeredWhenAsked = new ArrayList<>();
+            service.set(new SseService(objectMapper, preferenceProvider, accountProvider, token -> {
+                registeredWhenAsked.add(service.get().getActiveConnectionCount(USER_ID));
+                return StreamSessionProvider.StreamSessionOutcome.LIVE;
+            }, SAME_THREAD, SPREAD, CLOCK));
+
+            service.get().subscribe(USER_ID, device, NO_TOKEN);
+
+            assertThat(registeredWhenAsked).containsExactly(1);
+        }
+
+        private List<String> streamLines(ThrowingRunnable action) {
+            return LogCapture.during(() -> {
+                try {
+                    action.run();
+                } catch (IOException e) {
+                    throw new AssertionError(e);
+                }
+            }, Level.INFO, AbstractSseService.class).stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .filter(line -> line.startsWith("SSE "))
+                    .toList();
+        }
+    }
+
+    @FunctionalInterface
+    private interface ThrowingRunnable {
+        void run() throws IOException;
     }
 }

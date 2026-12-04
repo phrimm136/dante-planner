@@ -5,8 +5,19 @@ import org.danteplanner.backend.support.RecordingTokenBlacklist;
 import org.danteplanner.backend.support.ScriptedFailuresCheck;
 import org.danteplanner.backend.support.TestJwt;
 import org.danteplanner.backend.user.api.UserRole;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.danteplanner.backend.shared.sse.SessionStreamEnder;
+import org.danteplanner.backend.shared.sse.SseChannel;
+import org.danteplanner.backend.shared.sse.SseChannelSender;
+import org.danteplanner.backend.shared.sse.SseEnvelope;
+import org.danteplanner.backend.support.TestJsonMappers;
 import org.danteplanner.backend.user.api.SessionEndHandler.SessionToken;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -28,11 +39,40 @@ class SessionRevocationServiceTest {
 
     private final RecordingTokenBlacklist tokenBlacklist = new RecordingTokenBlacklist(jwt.clock());
 
+    private static final UUID DEVICE = UUID.fromString("00000000-0000-0000-0000-0000000000d1");
+
+    private final ObjectMapper objectMapper = TestJsonMappers.springDefaults();
+
+    private final List<SessionEnd> sessionEnds = new ArrayList<>();
+
+    /** What the channel was handed, and the revocations already written when it was. */
+    private record SessionEnd(SseEnvelope envelope, List<LogoutRevocation> revokedBefore,
+            Set<Long> invalidatedBefore) {
+    }
+
+    private final SseChannelSender channel = new SseChannelSender(null) {
+        @Override
+        public void sendOnce(String topic, String json) {
+            sessionEnds.add(new SessionEnd(
+                    objectMapper.readValue(json, SseEnvelope.Wire.class).on(SseChannel.fromTopic(topic)),
+                    tokenBlacklist.revocations(), tokenBlacklist.invalidatedUserIds()));
+        }
+    };
+
     private SessionRevocationService sessionRevocationService;
 
     @BeforeEach
     void setUp() {
-        sessionRevocationService = new SessionRevocationService(jwt.service(), tokenBlacklist);
+        sessionRevocationService = new SessionRevocationService(jwt.service(), tokenBlacklist,
+                new SessionStreamEnder(channel, objectMapper, new SimpleMeterRegistry()));
+    }
+
+    private static SseEnvelope endedOnDevice() {
+        return new SseEnvelope.SessionEnded(USER_ID, new SseEnvelope.Scope.Device(DEVICE));
+    }
+
+    private static SseEnvelope endedEverywhere() {
+        return new SseEnvelope.SessionEnded(USER_ID, new SseEnvelope.Scope.EveryDevice());
     }
 
     private String accessToken() {
@@ -67,7 +107,7 @@ class SessionRevocationServiceTest {
             String refreshToken = refreshToken();
 
             // Act
-            sessionRevocationService.logout(List.of(new SessionToken.Access(accessToken), new SessionToken.Refresh(refreshToken)));
+            sessionRevocationService.logout(List.of(new SessionToken.Access(accessToken), new SessionToken.Refresh(refreshToken)), DEVICE);
 
             // Assert
             assertThat(tokenBlacklist.revocations()).containsExactly(
@@ -81,7 +121,7 @@ class SessionRevocationServiceTest {
             String refreshToken = refreshToken();
 
             // Act
-            sessionRevocationService.logout(List.of(new SessionToken.Refresh(refreshToken)));
+            sessionRevocationService.logout(List.of(new SessionToken.Refresh(refreshToken)), DEVICE);
 
             // Assert - only refresh token blacklisted
             assertThat(tokenBlacklist.revocations()).containsExactly(
@@ -94,7 +134,7 @@ class SessionRevocationServiceTest {
             String accessToken = accessToken();
 
             // Act
-            sessionRevocationService.logout(List.of(new SessionToken.Access(accessToken)));
+            sessionRevocationService.logout(List.of(new SessionToken.Access(accessToken)), DEVICE);
 
             // Assert - only access token blacklisted
             assertThat(tokenBlacklist.revocations()).containsExactly(
@@ -105,7 +145,7 @@ class SessionRevocationServiceTest {
         void logout_WhenTheRefreshTokenIsAChild_RevokesItAndItsFamily() {
             String child = jwt.service().generateRefreshToken(USER_ID, "fam-1", "parent-jti");
 
-            sessionRevocationService.logout(List.of(new SessionToken.Refresh(child)));
+            sessionRevocationService.logout(List.of(new SessionToken.Refresh(child)), DEVICE);
 
             assertThat(tokenBlacklist.revocations()).containsExactly(
                     refreshRevocation(child), new LogoutRevocation.FamilyRevocation("fam-1"));
@@ -115,7 +155,7 @@ class SessionRevocationServiceTest {
         void logout_WhenTheRefreshTokenHasNoFamily_RevokesNothing() {
             String withoutFamily = jwt.refreshTokenWithoutFamily(USER_ID);
 
-            sessionRevocationService.logout(List.of(new SessionToken.Refresh(withoutFamily)));
+            sessionRevocationService.logout(List.of(new SessionToken.Refresh(withoutFamily)), DEVICE);
 
             assertThat(tokenBlacklist.revocations()).isEmpty();
         }
@@ -123,7 +163,7 @@ class SessionRevocationServiceTest {
         @Test
         void logout_WhenBothTokensAbsent_DoesNothing() {
             // Act
-            sessionRevocationService.logout(List.of());
+            sessionRevocationService.logout(List.of(), DEVICE);
 
             // Assert - nothing present to revoke
             assertThat(tokenBlacklist.revocations()).isEmpty();
@@ -138,7 +178,7 @@ class SessionRevocationServiceTest {
             String validRefreshToken = refreshToken();
 
             // Act
-            sessionRevocationService.logout(List.of(new SessionToken.Access(invalidAccessToken), new SessionToken.Refresh(validRefreshToken)));
+            sessionRevocationService.logout(List.of(new SessionToken.Access(invalidAccessToken), new SessionToken.Refresh(validRefreshToken)), DEVICE);
 
             // Assert - only refresh token blacklisted
             assertThat(tokenBlacklist.revocations()).containsExactly(
@@ -152,11 +192,150 @@ class SessionRevocationServiceTest {
             String invalidRefreshToken = "invalid-refresh";
 
             // Act
-            sessionRevocationService.logout(List.of(new SessionToken.Access(validAccessToken), new SessionToken.Refresh(invalidRefreshToken)));
+            sessionRevocationService.logout(List.of(new SessionToken.Access(validAccessToken), new SessionToken.Refresh(invalidRefreshToken)), DEVICE);
 
             // Assert - only access token blacklisted
             assertThat(tokenBlacklist.revocations()).containsExactly(
                     new LogoutRevocation.TokenRevocation(validAccessToken, accessExpiry(validAccessToken)));
+        }
+    }
+
+    @Nested
+    class SessionStreamTests {
+
+        @Test
+        void logout_WhenTheAccessTokenIsValid_EndsThatDevicesStreamsAfterTheRevocation() {
+            String accessToken = accessToken();
+
+            sessionRevocationService.logout(List.of(new SessionToken.Access(accessToken)), DEVICE);
+
+            assertThat(sessionEnds).containsExactly(new SessionEnd(endedOnDevice(),
+                    List.of(new LogoutRevocation.TokenRevocation(accessToken, accessExpiry(accessToken))), Set.of()));
+        }
+
+        @Test
+        void logout_WhenBothTokensNameTheUser_EndsTheStreamsOnce() {
+            sessionRevocationService.logout(
+                    List.of(new SessionToken.Access(accessToken()), new SessionToken.Refresh(refreshToken())), DEVICE);
+
+            assertThat(sessionEnds).extracting(SessionEnd::envelope).containsExactly(endedOnDevice());
+        }
+
+        @Test
+        void logout_WhenOnlyTheRefreshTokenIsValid_EndsThatUsersStreams() {
+            String refreshToken = refreshToken();
+
+            sessionRevocationService.logout(List.of(new SessionToken.Refresh(refreshToken)), DEVICE);
+
+            assertThat(sessionEnds).containsExactly(new SessionEnd(endedOnDevice(),
+                    List.of(refreshRevocation(refreshToken), familyRevocation(refreshToken)), Set.of()));
+        }
+
+        @Test
+        void logout_WhenNoTokenIsValid_EndsNoStream() {
+            sessionRevocationService.logout(
+                    List.of(new SessionToken.Access("invalid-access"), new SessionToken.Refresh("invalid-refresh")),
+                    DEVICE);
+
+            assertThat(sessionEnds).isEmpty();
+        }
+
+        @Test
+        void logoutAll_WhenCalled_EndsEveryDevicesStreamsAfterTheInvalidation() {
+            sessionRevocationService.logoutAll(USER_ID, List.of(new SessionToken.Access(accessToken())));
+
+            assertThat(sessionEnds).containsExactly(new SessionEnd(endedEverywhere(), List.of(), Set.of(USER_ID)));
+        }
+
+        @Test
+        void endAllSessions_WhenCalled_EndsEveryDevicesStreamsAfterTheInvalidation() {
+            sessionRevocationService.endAllSessions(USER_ID);
+
+            assertThat(sessionEnds).containsExactly(new SessionEnd(endedEverywhere(), List.of(), Set.of(USER_ID)));
+        }
+
+        @Test
+        void endAllSessions_WhenTheInvalidationFails_EndsNoStream() {
+            tokenBlacklist.failNext(RecordingTokenBlacklist.Operation.INVALIDATE_USER_TOKENS,
+                    new RedisConnectionFailureException("token store unreachable"));
+
+            assertThatThrownBy(() -> sessionRevocationService.endAllSessions(USER_ID))
+                    .isInstanceOf(RedisConnectionFailureException.class)
+                    .hasMessage("token store unreachable");
+            assertThat(sessionEnds).isEmpty();
+        }
+
+        @Test
+        void endSession_WhenCalled_EndsThatDevicesStreams() {
+            sessionRevocationService.endSession(List.of(new SessionToken.Access(accessToken())), DEVICE);
+
+            assertThat(sessionEnds).extracting(SessionEnd::envelope).containsExactly(endedOnDevice());
+        }
+    }
+
+    @Nested
+    class FailedSessionEndTests {
+
+        private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
+        private SessionRevocationService failingWith(RuntimeException failure) {
+            SseChannelSender failing = new SseChannelSender(null) {
+                @Override
+                public void sendOnce(String topic, String json) {
+                    throw failure;
+                }
+            };
+            return new SessionRevocationService(jwt.service(), tokenBlacklist,
+                    new SessionStreamEnder(failing, objectMapper, meters));
+        }
+
+        private double dropped() {
+            return meters.get("sse.publish.dropped").tag("channel", "USER").counter().count();
+        }
+
+        private double failed() {
+            return meters.get("sse.publish.session_end_failed").counter().count();
+        }
+
+        @Test
+        void logout_WhenTheChannelIsUnreachable_StillRevokesAndCountsTheDrop() {
+            String accessToken = accessToken();
+
+            failingWith(new RedisConnectionFailureException("primary unreachable"))
+                    .logout(List.of(new SessionToken.Access(accessToken)), DEVICE);
+
+            assertThat(tokenBlacklist.revocations()).containsExactly(
+                    new LogoutRevocation.TokenRevocation(accessToken, accessExpiry(accessToken)));
+            assertThat(dropped()).isEqualTo(1.0);
+        }
+
+        @Test
+        void logout_WhenTheSendFailsWithAWrappedRedisFailure_StillRevokesAndCountsTheFailure() {
+            String accessToken = accessToken();
+
+            failingWith(new IllegalStateException(new RedisConnectionFailureException("primary unreachable")))
+                    .logout(List.of(new SessionToken.Access(accessToken)), DEVICE);
+
+            assertThat(tokenBlacklist.revocations()).containsExactly(
+                    new LogoutRevocation.TokenRevocation(accessToken, accessExpiry(accessToken)));
+            assertThat(failed()).isEqualTo(1.0);
+        }
+
+        @Test
+        void endAllSessions_WhenTheChannelIsUnreachable_StillInvalidatesAndCountsTheDrop() {
+            failingWith(new RedisConnectionFailureException("primary unreachable")).endAllSessions(USER_ID);
+
+            assertThat(tokenBlacklist.invalidatedUserIds()).containsExactly(USER_ID);
+            assertThat(dropped()).isEqualTo(1.0);
+        }
+
+        @Test
+        void endAllSessions_WhenTheSendFailsWithAWrappedRedisFailure_StillInvalidatesAndCountsTheFailure() {
+            failingWith(new IllegalStateException(new RedisConnectionFailureException("primary unreachable")))
+                    .endAllSessions(USER_ID);
+
+            assertThat(tokenBlacklist.invalidatedUserIds()).containsExactly(USER_ID);
+            assertThat(failed()).isEqualTo(1.0);
         }
     }
 
@@ -187,7 +366,7 @@ class SessionRevocationServiceTest {
             String accessToken = accessToken();
             String refreshToken = refreshToken();
 
-            sessionRevocationService.endSession(List.of(new SessionToken.Access(accessToken), new SessionToken.Refresh(refreshToken)));
+            sessionRevocationService.endSession(List.of(new SessionToken.Access(accessToken), new SessionToken.Refresh(refreshToken)), DEVICE);
 
             assertThat(tokenBlacklist.revocations()).containsExactly(
                     new LogoutRevocation.TokenRevocation(accessToken, accessExpiry(accessToken)),

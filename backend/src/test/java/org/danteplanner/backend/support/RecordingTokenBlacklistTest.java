@@ -9,11 +9,15 @@ import java.util.Date;
 
 import org.springframework.data.redis.RedisConnectionFailureException;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import tools.jackson.databind.ObjectMapper;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import org.danteplanner.backend.auth.service.SessionRevocationService;
 import org.danteplanner.backend.auth.token.RevocationOutcome;
+import org.danteplanner.backend.shared.sse.SessionStreamEnder;
 import org.danteplanner.backend.support.RecordingTokenBlacklist.Failed;
 import org.danteplanner.backend.support.RecordingTokenBlacklist.Operation;
 
@@ -28,7 +32,8 @@ class RecordingTokenBlacklistTest {
 
     private final SteppedClock clock = new SteppedClock(Instant.parse("2026-10-07T00:00:00Z"));
     private final RecordingTokenBlacklist blacklist = new RecordingTokenBlacklist(clock);
-    private final SessionRevocationService sessions = new SessionRevocationService(null, blacklist);
+    private final SessionRevocationService sessions = new SessionRevocationService(null, blacklist,
+            new SessionStreamEnder(new RecordingSseChannelSender(), new ObjectMapper(), new SimpleMeterRegistry()));
 
     @Test
     void invalidationCheck_WhenTheRealHandlerEndsAllSessions_AnswersForTokensIssuedBefore() {

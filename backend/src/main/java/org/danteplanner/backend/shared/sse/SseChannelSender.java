@@ -27,4 +27,8 @@ public class SseChannelSender {
     public void send(String topic, String json) {
         stringRedisTemplate.convertAndSend(topic, json);
     }
+
+    public void sendOnce(String topic, String json) {
+        stringRedisTemplate.convertAndSend(topic, json);
+    }
 }

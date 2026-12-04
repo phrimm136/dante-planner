@@ -1,6 +1,7 @@
 package org.danteplanner.backend.architecture;
 
 import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaMethod;
@@ -8,7 +9,10 @@ import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 
+import org.danteplanner.fixture.publishercaller.DirectChannelSenderCallFixture;
+import org.danteplanner.fixture.publishercaller.DirectEnvelopeSenderFixture;
 import org.danteplanner.fixture.publishercaller.DirectPublisherCallFixture;
+import org.danteplanner.fixture.publishercaller.DirectStreamEnderCallFixture;
 import org.danteplanner.fixture.publishercaller.PublisherMethodReferenceFixture;
 import org.junit.jupiter.api.Test;
 
@@ -32,9 +36,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>MySQL and Redis share no transaction, so ordering substitutes for atomicity and the order is
  * chosen per effect by which stale combination is survivable. Observer effects — SSE publishes —
  * follow a commit, because an inline publish announces rows to subscribers on every rollback path
- * and the frontend patches its cache straight from the envelope. Guard effects — token revocation —
- * precede the commit so their failure aborts it, because a deleted account with live tokens has no
- * durable record to retry from.</p>
+ * and the frontend patches its cache straight from the envelope. Guard effects run inline beside the
+ * revocation they serve, inside or outside a transaction. Token revocation precedes the commit and
+ * throws, so its failure aborts it, because a deleted account with live tokens has no durable record
+ * to retry from. Ending a revoked session's streams swallows its failure instead: a missed end leaves
+ * a stream open until its lifetime runs out, which is how every stream behaved before the end was
+ * sent, while aborting would undo a revocation that already holds.</p>
  *
  * <p>An observer effect reaches that after-commit position through the outbox: the causing
  * transaction commits a {@code domain_events} row, {@code DomainEventDispatcher} derives the effect
@@ -55,6 +62,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       the walk, and an arm that cannot name the publisher cannot publish.</li>
  *   <li>no production class but {@code EffectPushQueue}, with its nested push records, calls or references an
  *       {@code SsePublisher} method, so a controller or service cannot publish around the outbox.</li>
+ *   <li>no production class but {@code SessionRevocationService} calls {@code SessionStreamEnder}, none
+ *       but {@code SsePublisher} and {@code SessionStreamEnder} builds or calls {@code SseEnvelopeSender},
+ *       and none but {@code SseEnvelopeSender} calls {@code SseChannelSender}, so neither the guard
+ *       publish nor the senders under both publishers is a path around the outbox.</li>
  * </ul>
  */
 class EffectPlacementTest {
@@ -76,15 +87,37 @@ class EffectPlacementTest {
     private static final Map<String, Set<String>> OBSERVER_PUBLISHES =
             Map.of(SSE_PUBLISHER, Set.of("*"));
 
-    private static final Map<String, Set<String>> GUARD_EFFECTS =
-            Map.of(TOKEN_BLACKLIST_SERVICE, Set.of("invalidateUserTokens"));
+    private static final String SESSION_STREAM_ENDER =
+            "org.danteplanner.backend.shared.sse.SessionStreamEnder";
+
+    private static final String SESSION_REVOCATION_SERVICE =
+            "org.danteplanner.backend.auth.service.SessionRevocationService";
+
+    private static final String SSE_CHANNEL_SENDER = "org.danteplanner.backend.shared.sse.SseChannelSender";
+
+    private static final String SSE_ENVELOPE_SENDER = "org.danteplanner.backend.shared.sse.SseEnvelopeSender";
+
+    /**
+     * The cross-store effects that may run inline next to a revocation, as owner type to method names.
+     *
+     * <p>An effect belongs here, inside or outside a transaction, only when it withdraws access and
+     * nothing more, so running it for a transaction that then rolls back costs a reconnect and grants
+     * nothing, and when it is idempotent. Revoking tokens meets both, and so does ending the streams of
+     * a revoked session: a stream that ends for nothing is reopened, and ending one already gone does
+     * nothing. A notification, or any event a client renders, meets neither and stays an observer
+     * publish.</p>
+     */
+    private static final Map<String, Set<String>> GUARD_EFFECTS = Map.of(
+            TOKEN_BLACKLIST_SERVICE, Set.of("invalidateUserTokens"),
+            SESSION_STREAM_ENDER, Set.of("endStreams"));
 
     /**
      * The transactional methods permitted to reach a guard effect inline.
      *
      * <p>Both revoke the deleted account's tokens before the commit that deletes it: auth is
      * token-only, so a revocation deferred past the commit leaves a window where a deleted account
-     * still authenticates, and a crash inside that window leaves no record to retry from.</p>
+     * still authenticates, and a crash inside that window leaves no record to retry from. The same
+     * call ends the account's open streams, which were authenticated once when they opened.</p>
      */
     private static final Set<String> GUARDS_ALLOWED_INLINE = Set.of(
             "org.danteplanner.backend.user.service.UserAccountLifecycleService.deleteAccount",
@@ -97,8 +130,7 @@ class EffectPlacementTest {
         for (JavaMethod root : transactionalMethods()) {
             String rootName = qualifiedName(root);
             for (String target : effectsReachableFrom(root)) {
-                boolean allowedGuard = target.startsWith(TOKEN_BLACKLIST_SERVICE)
-                        && GUARDS_ALLOWED_INLINE.contains(rootName);
+                boolean allowedGuard = isGuard(target) && GUARDS_ALLOWED_INLINE.contains(rootName);
                 if (!allowedGuard) {
                     offenders.add(rootName + " -> " + target);
                 }
@@ -121,7 +153,7 @@ class EffectPlacementTest {
         Set<String> stale = new TreeSet<>(GUARDS_ALLOWED_INLINE);
 
         for (JavaMethod root : transactionalMethods()) {
-            if (effectsReachableFrom(root).stream().anyMatch(t -> t.startsWith(TOKEN_BLACKLIST_SERVICE))) {
+            if (effectsReachableFrom(root).stream().anyMatch(EffectPlacementTest::isGuard)) {
                 stale.remove(qualifiedName(root));
             }
         }
@@ -281,7 +313,7 @@ class EffectPlacementTest {
 
     @Test
     void publisher_WhenCalledOutsideTheEffectPushQueue_IsRejected() {
-        assertThat(publisherCallers(MAIN_CLASSES))
+        assertThat(callersOf(MAIN_CLASSES, SSE_PUBLISHER))
                 .as("a publish from anywhere but the queue leaves the request or listener thread with no "
                         + "durable row behind it; record a domain event and let its arm enqueue the push")
                 .containsExactly(EFFECT_PUSH_QUEUE);
@@ -292,17 +324,56 @@ class EffectPlacementTest {
         JavaClasses classes = new ClassFileImporter()
                 .importClasses(DirectPublisherCallFixture.class, PublisherMethodReferenceFixture.class);
 
-        assertThat(publisherCallers(classes)).containsExactlyInAnyOrder(
+        assertThat(callersOf(classes, SSE_PUBLISHER)).containsExactlyInAnyOrder(
                 DirectPublisherCallFixture.class.getName(), PublisherMethodReferenceFixture.class.getName());
     }
 
-    private static Set<String> publisherCallers(JavaClasses classes) {
+    @Test
+    void sessionStreamEnder_WhenCalledOutsideTheRevocationService_IsRejected() {
+        assertThat(callersOf(MAIN_CLASSES, SESSION_STREAM_ENDER))
+                .as("ending a session's streams is a guard only beside the revocation that withdraws "
+                        + "the session; anywhere else it is a publish around the outbox")
+                .containsExactly(SESSION_REVOCATION_SERVICE);
+    }
+
+    @Test
+    void channelSender_WhenCalledOutsideTheEnvelopeSender_IsRejected() {
+        assertThat(callersOf(MAIN_CLASSES, SSE_CHANNEL_SENDER))
+                .as("the channel sits under both the outbox publisher and the guard publish; a class "
+                        + "sending on it directly publishes around both rules")
+                .containsExactly(SSE_ENVELOPE_SENDER);
+    }
+
+    @Test
+    void envelopeSender_WhenBuiltOrCalledOutsideTheTwoPublishers_IsRejected() {
+        assertThat(callersOf(MAIN_CLASSES, SSE_ENVELOPE_SENDER))
+                .as("the envelope sender publishes on the channel with no placement of its own; only the "
+                        + "outbox publisher and the guard publish may hold one")
+                .containsExactlyInAnyOrder(SSE_PUBLISHER, SESSION_STREAM_ENDER);
+    }
+
+    @Test
+    void callersOf_WhenAClassCallsTheEnderTheChannelOrBuildsAnEnvelopeSender_NamesIt() {
+        JavaClasses classes = new ClassFileImporter().importClasses(DirectStreamEnderCallFixture.class,
+                DirectChannelSenderCallFixture.class, DirectEnvelopeSenderFixture.class);
+
+        assertThat(callersOf(classes, SESSION_STREAM_ENDER))
+                .containsExactly(DirectStreamEnderCallFixture.class.getName());
+        assertThat(callersOf(classes, SSE_CHANNEL_SENDER))
+                .containsExactly(DirectChannelSenderCallFixture.class.getName());
+        assertThat(callersOf(classes, SSE_ENVELOPE_SENDER))
+                .containsExactly(DirectEnvelopeSenderFixture.class.getName());
+    }
+
+    private static Set<String> callersOf(JavaClasses classes, String owner) {
         return classes.stream()
-                .filter(javaClass -> !SSE_PUBLISHER.equals(javaClass.getFullName()))
-                .filter(javaClass -> Stream.concat(
+                .filter(javaClass -> !owner.equals(javaClass.getFullName()))
+                .filter(javaClass -> Stream.of(
                                 javaClass.getMethodCallsFromSelf().stream(),
-                                javaClass.getMethodReferencesFromSelf().stream())
-                        .anyMatch(access -> SSE_PUBLISHER.equals(access.getTargetOwner().getFullName())))
+                                javaClass.getMethodReferencesFromSelf().stream(),
+                                javaClass.getConstructorCallsFromSelf().stream())
+                        .<JavaAccess<?>>flatMap(accesses -> accesses)
+                        .anyMatch(access -> owner.equals(access.getTargetOwner().getFullName())))
                 .map(EffectPlacementTest::topLevel)
                 .collect(Collectors.toCollection(TreeSet::new));
     }
@@ -435,6 +506,11 @@ class EffectPlacementTest {
             }
         }
         return reached;
+    }
+
+    private static boolean isGuard(String target) {
+        int split = target.lastIndexOf('.');
+        return isEffect(GUARD_EFFECTS, target.substring(0, split), target.substring(split + 1));
     }
 
     private static boolean isEffect(Map<String, Set<String>> effects, String owner, String methodName) {

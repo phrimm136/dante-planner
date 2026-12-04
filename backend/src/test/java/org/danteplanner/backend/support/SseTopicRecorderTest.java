@@ -23,7 +23,7 @@ class SseTopicRecorderTest {
         envelopes.record(SseChannel.USER, new SseEnvelope.UserEvent(2L, SseEventType.NOTIFY_COMMENT, "c-2", Map.of()).wire());
         envelopes.record(SseChannel.USER, new SseEnvelope.UserEvent(1L, SseEventType.NOTIFY_PUBLISHED, "c-3", Map.of()).wire());
 
-        assertThat(envelopes.userEvents(1L, SseEventType.NOTIFY_COMMENT)).containsExactly(own);
+        assertThat(envelopes.userEvents(1L, SseEventType.NOTIFY_COMMENT.getValue())).containsExactly(own);
     }
 
     @Test
@@ -35,7 +35,7 @@ class SseTopicRecorderTest {
         envelopes.record(SseChannel.COMMENT,
                 new SseEnvelope.CommentEvent(UUID.randomUUID(), SseEventType.COMMENT_ADDED, "c-2", new SseEnvelope.UserExclusion.User(7L), Map.of()).wire());
 
-        assertThat(envelopes.commentEvents(planner, SseEventType.COMMENT_ADDED)).containsExactly(own);
+        assertThat(envelopes.commentEvents(planner, SseEventType.COMMENT_ADDED.getValue())).containsExactly(own);
     }
 
     @Test
@@ -46,7 +46,7 @@ class SseTopicRecorderTest {
         envelopes.record(SseChannel.BROADCAST,
                 new SseEnvelope.Broadcast(new SseEnvelope.UserExclusion.User(1L), SseEventType.NOTIFY_PUBLISHED, Map.of("plannerId", "p-2")).wire());
 
-        assertThat(envelopes.broadcasts(SseEventType.NOTIFY_PUBLISHED,
+        assertThat(envelopes.broadcasts(SseEventType.NOTIFY_PUBLISHED.getValue(),
                 payload -> payload instanceof Map<?, ?> map && "p-1".equals(map.get("plannerId"))))
                 .containsExactly(own);
     }
@@ -58,7 +58,7 @@ class SseTopicRecorderTest {
         Thread publisher = new Thread(() -> envelopes.record(SseChannel.USER, arriving));
         publisher.start();
 
-        assertThat(envelopes.await(() -> envelopes.userEvents(3L, SseEventType.NOTIFY_COMMENT),
+        assertThat(envelopes.await(() -> envelopes.userEvents(3L, SseEventType.NOTIFY_COMMENT.getValue()),
                 Duration.ofSeconds(5), "the arriving envelope")).containsExactly(arriving);
         Hang.ended(publisher, "the publisher ending");
     }
@@ -67,7 +67,7 @@ class SseTopicRecorderTest {
     void await_WhenNothingArrives_FailsNamingWhatItWaitedFor() {
         SseTopicRecorder.Envelopes envelopes = new SseTopicRecorder.Envelopes();
 
-        assertThatThrownBy(() -> envelopes.await(() -> envelopes.userEvents(4L, SseEventType.NOTIFY_COMMENT),
+        assertThatThrownBy(() -> envelopes.await(() -> envelopes.userEvents(4L, SseEventType.NOTIFY_COMMENT.getValue()),
                 Duration.ofMillis(50), "a NOTIFY_COMMENT envelope for user 4"))
                 .isInstanceOf(AssertionError.class)
                 .hasMessage("hang: a NOTIFY_COMMENT envelope for user 4 did not complete within 50ms");

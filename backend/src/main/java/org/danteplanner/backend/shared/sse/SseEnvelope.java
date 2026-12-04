@@ -3,6 +3,7 @@ package org.danteplanner.backend.shared.sse;
 import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonValue;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.security.Viewer;
 import org.jspecify.annotations.Nullable;
 
@@ -10,11 +11,20 @@ import org.danteplanner.backend.shared.entity.SseEventType;
 
 public sealed interface SseEnvelope {
 
-    SseEventType type();
-
     @JsonValue
     default Wire wire() {
         return Wire.of(this);
+    }
+
+    default String typeValue() {
+        return switch (this) {
+            case UserEvent event -> event.type().getValue();
+            case CommentEvent event -> event.type().getValue();
+            case Broadcast broadcast -> broadcast.type().getValue();
+            case AccountSuspended suspended -> suspended.type().getValue();
+            case SettingsInvalidation invalidation -> ServerEventType.SETTINGS_INVALIDATED.getValue();
+            case SessionEnded ended -> ServerEventType.SESSION_ENDED.getValue();
+        };
     }
 
     record UserEvent(Long userId, SseEventType type, String entityId, Object payload)
@@ -22,11 +32,6 @@ public sealed interface SseEnvelope {
     }
 
     record SettingsInvalidation(Long userId) implements SseEnvelope {
-
-        @Override
-        public SseEventType type() {
-            return SseEventType.SETTINGS_INVALIDATED;
-        }
     }
 
     record CommentEvent(UUID plannerId, SseEventType type, String entityId, UserExclusion exclusion, Object payload)
@@ -38,9 +43,45 @@ public sealed interface SseEnvelope {
 
     record AccountSuspended(Long userId, Object payload) implements SseEnvelope {
 
-        @Override
         public SseEventType type() {
             return SseEventType.ACCOUNT_SUSPENDED;
+        }
+    }
+
+    record SessionEnded(Long userId, Scope scope) implements SseEnvelope {
+    }
+
+    sealed interface WireType {
+
+        record Client(SseEventType type) implements WireType {
+        }
+
+        record Server(ServerEventType type) implements WireType {
+        }
+
+        static WireType parse(String value) {
+            return switch (SseEventType.lookup(value)) {
+                case SseEventType.Lookup.Known known -> new Client(known.type());
+                case SseEventType.Lookup.Unknown unknown -> Option.fromNullable(ServerEventType.byValue().get(value))
+                        .<WireType>map(Server::new)
+                        .orElseThrow(() -> new IllegalArgumentException("unknown SSE envelope type " + value));
+            };
+        }
+    }
+
+    sealed interface Scope {
+
+        default boolean covers(UUID deviceId) {
+            return switch (this) {
+                case Device device -> device.deviceId().equals(deviceId);
+                case EveryDevice everyDevice -> true;
+            };
+        }
+
+        record Device(UUID deviceId) implements Scope {
+        }
+
+        record EveryDevice() implements Scope {
         }
     }
 
@@ -75,42 +116,59 @@ public sealed interface SseEnvelope {
     }
 
     record Wire(
-            SseEventType type,
+            String type,
             @Nullable Long userId,
             @Nullable String plannerId,
             @Nullable String entityId,
             @Nullable Long excludeUserId,
-            @Nullable Object payload
+            @Nullable Object payload,
+            @Nullable String deviceId
     ) {
 
         static Wire of(SseEnvelope envelope) {
+            String type = envelope.typeValue();
             return switch (envelope) {
-                case UserEvent event -> new Wire(event.type(), event.userId(), null, event.entityId(),
-                        null, event.payload());
+                case UserEvent event -> new Wire(type, event.userId(), null, event.entityId(),
+                        null, event.payload(), null);
                 case SettingsInvalidation invalidation ->
-                        new Wire(invalidation.type(), invalidation.userId(), null, null, null, null);
-                case CommentEvent event -> new Wire(event.type(), null, event.plannerId().toString(),
-                        event.entityId(), excludedUser(event.exclusion()), event.payload());
-                case Broadcast broadcast -> new Wire(broadcast.type(), null, null, null,
-                        excludedUser(broadcast.exclusion()), broadcast.payload());
+                        new Wire(type, invalidation.userId(), null, null, null, null, null);
+                case CommentEvent event -> new Wire(type, null, event.plannerId().toString(),
+                        event.entityId(), excludedUser(event.exclusion()), event.payload(), null);
+                case Broadcast broadcast -> new Wire(type, null, null, null,
+                        excludedUser(broadcast.exclusion()), broadcast.payload(), null);
                 case AccountSuspended suspended ->
-                        new Wire(suspended.type(), suspended.userId(), null, null, null, suspended.payload());
+                        new Wire(type, suspended.userId(), null, null, null, suspended.payload(), null);
+                case SessionEnded ended ->
+                        new Wire(type, ended.userId(), null, null, null, null, scopedDevice(ended.scope()));
             };
         }
 
         public SseEnvelope on(SseChannel channel) {
             return switch (channel) {
-                case COMMENT -> new CommentEvent(UUID.fromString(required(plannerId, "plannerId")), type,
+                case COMMENT -> new CommentEvent(UUID.fromString(required(plannerId, "plannerId")), clientType(),
                         required(entityId, "entityId"), userExclusion(),
                         required(payload, "payload"));
-                case BROADCAST -> new Broadcast(userExclusion(), type, required(payload, "payload"));
-                case USER -> switch (type.userDelivery()) {
-                    case SETTINGS_CACHE -> new SettingsInvalidation(required(userId, "userId"));
-                    case SUSPENSION_NOTICE ->
-                            new AccountSuspended(required(userId, "userId"), required(payload, "payload"));
-                    case EMITTERS -> new UserEvent(required(userId, "userId"), type, required(entityId, "entityId"),
-                            required(payload, "payload"));
+                case BROADCAST -> new Broadcast(userExclusion(), clientType(), required(payload, "payload"));
+                case USER -> switch (WireType.parse(type)) {
+                    case WireType.Server server -> switch (server.type()) {
+                        case SETTINGS_INVALIDATED -> new SettingsInvalidation(required(userId, "userId"));
+                        case SESSION_ENDED -> new SessionEnded(required(userId, "userId"), scope());
+                    };
+                    case WireType.Client client -> switch (client.type().userDelivery()) {
+                        case SUSPENSION_NOTICE ->
+                                new AccountSuspended(required(userId, "userId"), required(payload, "payload"));
+                        case EMITTERS -> new UserEvent(required(userId, "userId"), client.type(),
+                                required(entityId, "entityId"), required(payload, "payload"));
+                    };
                 };
+            };
+        }
+
+        private SseEventType clientType() {
+            return switch (WireType.parse(type)) {
+                case WireType.Client client -> client.type();
+                case WireType.Server server ->
+                        throw new IllegalArgumentException(type + " is a server-only type and names no channel but the user one");
             };
         }
 
@@ -119,6 +177,17 @@ public sealed interface SseEnvelope {
                 case UserExclusion.None none -> null;
                 case UserExclusion.User user -> user.userId();
             };
+        }
+
+        private static @Nullable String scopedDevice(Scope scope) {
+            return switch (scope) {
+                case Scope.Device device -> device.deviceId().toString();
+                case Scope.EveryDevice everyDevice -> null;
+            };
+        }
+
+        private Scope scope() {
+            return deviceId == null ? new Scope.EveryDevice() : new Scope.Device(UUID.fromString(deviceId));
         }
 
         private UserExclusion userExclusion() {

@@ -19,11 +19,13 @@ import org.junit.jupiter.api.Test;
 import org.danteplanner.backend.comment.service.PlannerCommentSseService;
 import org.danteplanner.backend.planner.api.PlannerAccess;
 import org.danteplanner.backend.planner.api.PlannerThread;
+import org.danteplanner.backend.shared.sse.StreamSessionProvider;
 import org.danteplanner.backend.shared.freshness.ScopedRead;
 import org.danteplanner.backend.shared.security.Viewer;
 import org.danteplanner.backend.shared.sse.NotificationPreferenceProvider;
 import org.danteplanner.backend.shared.sse.SseService;
 import org.danteplanner.backend.shared.sse.UniformStreamSpread;
+import org.danteplanner.backend.support.FakeStreamSessions;
 import org.danteplanner.backend.support.SseStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,7 +42,7 @@ class SseConnectedPayloadParityTest {
     void connectedFile_WhenComparedWithEachStreamsFirstFrame_HoldsBothPayloads() throws Exception {
         JsonNode connected = MAPPER.readTree(Files.readString(CONNECTED, StandardCharsets.UTF_8));
 
-        assertThat(firstData(userStream().subscribe(1L, UUID.randomUUID())))
+        assertThat(firstData(userStream().subscribe(1L, UUID.randomUUID(), new StreamSessionProvider.PresentedTokens.NoToken())))
                 .isEqualTo(connected.get("user"));
         assertThat(firstData(commentStream().subscribe(UUID.randomUUID(), UUID.randomUUID(), new Viewer.Guest())))
                 .isEqualTo(connected.get("comment"));
@@ -49,7 +51,7 @@ class SseConnectedPayloadParityTest {
 
     private static SseService userStream() {
         return new SseService(MAPPER, userId -> new NotificationPreferenceProvider.Preferences(ON, ON, ON),
-                userId -> SUFFIX, new SyncTaskExecutor(), new UniformStreamSpread(), CLOCK);
+                userId -> SUFFIX, new FakeStreamSessions(), new SyncTaskExecutor(), new UniformStreamSpread(), CLOCK);
     }
 
     private static PlannerCommentSseService commentStream() {

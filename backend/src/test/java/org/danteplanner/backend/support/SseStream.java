@@ -39,6 +39,7 @@ public final class SseStream implements AutoCloseable {
     private final Stream<String> lines;
     private final BlockingQueue<Frame> frames = new LinkedBlockingQueue<>();
     private final String connected;
+    private final Thread reader;
     private volatile RuntimeException ended;
 
     public record Frame(String event, String data) {
@@ -48,7 +49,7 @@ public final class SseStream implements AutoCloseable {
         this.guard = guard;
         this.client = client;
         this.lines = response.body();
-        Thread reader = new Thread(this::read, readerName(response.uri()));
+        this.reader = new Thread(this::read, readerName(response.uri()));
         reader.setDaemon(true);
         reader.start();
         this.connected = awaitConnected();
@@ -163,6 +164,10 @@ public final class SseStream implements AutoCloseable {
             throw hang;
         }
         return match.get();
+    }
+
+    public void awaitEnd() {
+        Hang.ended(reader, "the server ending the event stream");
     }
 
     public boolean received(String event, Predicate<String> data) {

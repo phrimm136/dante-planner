@@ -33,7 +33,7 @@ class RecordingSseChannelSenderTest {
         publisher.publishUserEvent(USER_ID, SseEventType.NOTIFY_COMMENT, "comment-1", Map.of("title", "Planner"));
 
         assertThat(sender.envelopes(SseChannel.USER)).singleElement().satisfies(envelope -> {
-            assertThat(envelope.type()).isEqualTo(SseEventType.NOTIFY_COMMENT);
+            assertThat(envelope.type()).isEqualTo(SseEventType.NOTIFY_COMMENT.getValue());
             assertThat(envelope.userId()).isEqualTo(USER_ID);
             assertThat(envelope.entityId()).isEqualTo("comment-1");
         });

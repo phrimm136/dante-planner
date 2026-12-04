@@ -33,8 +33,6 @@ class SseEventTypeMatrixTest {
         rows.put(SseEventType.NOTIFY_COMMENT, new String[] {"notify:comment", "EMITTERS", "payload"});
         rows.put(SseEventType.NOTIFY_PUBLISHED, new String[] {"notify:published", "EMITTERS", "payload"});
         rows.put(SseEventType.NOTIFY_RECOMMENDED, new String[] {"notify:recommended", "EMITTERS", "payload"});
-        rows.put(SseEventType.SETTINGS_INVALIDATED,
-                new String[] {"settings:invalidated", "SETTINGS_CACHE", "envelope"});
         rows.put(SseEventType.ACCOUNT_SUSPENDED,
                 new String[] {"account_suspended", "SUSPENSION_NOTICE", "payload"});
         return rows;

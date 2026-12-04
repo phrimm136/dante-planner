@@ -166,8 +166,6 @@ export function useAppSse(): void {
         return
       case SSE_EVENTS.COMMENT_ADDED:
         return
-      case SSE_EVENTS.SETTINGS_INVALIDATED:
-        return
       default:
         assertNever(type)
     }

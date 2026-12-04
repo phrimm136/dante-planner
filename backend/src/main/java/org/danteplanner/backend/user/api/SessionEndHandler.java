@@ -1,6 +1,7 @@
 package org.danteplanner.backend.user.api;
 
 import java.util.List;
+import java.util.UUID;
 
 public interface SessionEndHandler {
 
@@ -13,7 +14,7 @@ public interface SessionEndHandler {
         }
     }
 
-    void endSession(List<SessionToken> tokens);
+    void endSession(List<SessionToken> tokens, UUID deviceId);
 
     void endAllSessions(Long userId);
 }

@@ -42,7 +42,7 @@ public class AccessTokenAuthenticator {
         return decision.outcome;
     }
 
-    private RevocationOutcome revocationOf(String token, AccessClaims claims) {
+    RevocationOutcome revocationOf(String token, AccessClaims claims) {
         return switch (tokenBlacklistService.blacklistCheck(token)) {
             case REVOKED -> RevocationOutcome.REVOKED;
             case CLEAR, SKIPPED ->

@@ -2,6 +2,7 @@ package org.danteplanner.backend.integration;
 
 import java.net.SocketAddress;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.redis.testcontainers.RedisContainer;
 import io.lettuce.core.metrics.CommandLatencyRecorder;
+import io.lettuce.core.protocol.CommandType;
 import io.lettuce.core.protocol.ProtocolKeyword;
 import io.lettuce.core.resource.ClientResources;
 import io.lettuce.core.resource.DefaultClientResources;
@@ -82,7 +84,8 @@ class LogoutRevocationIT {
     /**
      * Overrides the {@code @Primary} auth {@link StringRedisTemplate} with one whose Lettuce
      * client resources carry a command-counting latency recorder, so the test can observe how
-     * many commands the logout path sends to the auth store over the wire.
+     * many commands the logout path sends to the auth store over the wire, the session-end PUBLISH
+     * aside.
      */
     @TestBean(name = "stringRedisTemplate")
     private StringRedisTemplate stringRedisTemplate;
@@ -92,7 +95,9 @@ class LogoutRevocationIT {
             @Override
             public void recordCommandLatency(SocketAddress local, SocketAddress remote,
                     ProtocolKeyword commandType, long firstResponseLatency, long completionLatency) {
-                AUTH_COMMAND_COUNT.incrementAndGet();
+                if (commandType != CommandType.PUBLISH) {
+                    AUTH_COMMAND_COUNT.incrementAndGet();
+                }
             }
         };
         ClientResources resources = DefaultClientResources.builder()
@@ -161,7 +166,7 @@ class LogoutRevocationIT {
                 .isEqualTo(1L);
 
         AUTH_COMMAND_COUNT.set(0L);
-        sessionRevocationService.logout(List.of(new SessionToken.Access(accessToken), new SessionToken.Refresh(refreshToken)));
+        sessionRevocationService.logout(List.of(new SessionToken.Access(accessToken), new SessionToken.Refresh(refreshToken)), UUID.randomUUID());
         long roundTrips = AUTH_COMMAND_COUNT.get();
 
         assertThat(authStringRedisTemplate.keys("bl:*"))
@@ -192,7 +197,7 @@ class LogoutRevocationIT {
         String accessToken = jwtTokenService.generateAccessToken(userId, UserRole.NORMAL);
 
         AUTH_COMMAND_COUNT.set(0L);
-        sessionRevocationService.logout(List.of(new SessionToken.Access(accessToken)));
+        sessionRevocationService.logout(List.of(new SessionToken.Access(accessToken)), UUID.randomUUID());
         long roundTrips = AUTH_COMMAND_COUNT.get();
 
         Set<String> blacklistKeys = authStringRedisTemplate.keys("bl:*");

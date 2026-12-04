@@ -31,6 +31,11 @@ class SseEnvelopeTest {
     private static final String ACCOUNT_SUSPENDED = "{\"type\":\"account_suspended\",\"userId\":7,"
             + "\"payload\":{\"reason\":\"spam\"}}";
 
+    private static final UUID DEVICE = UUID.fromString("22222222-3333-4444-8555-666666666666");
+    private static final String SESSION_ENDED_ON_A_DEVICE = "{\"type\":\"session:ended\",\"userId\":7,"
+            + "\"deviceId\":\"22222222-3333-4444-8555-666666666666\"}";
+    private static final String SESSION_ENDED_EVERYWHERE = "{\"type\":\"session:ended\",\"userId\":7}";
+
     private final ObjectMapper objectMapper = TestJsonMappers.springDefaults().rebuild()
             .changeDefaultPropertyInclusion(inclusion -> inclusion.withValueInclusion(JsonInclude.Include.NON_NULL))
             .build();
@@ -69,6 +74,69 @@ class SseEnvelopeTest {
     void accountSuspended_WhenRoundTripped_MatchesThePreviousReleasesJson() {
         assertRoundTrip(new SseEnvelope.AccountSuspended(7L, Map.of("reason", "spam")), SseChannel.USER,
                 ACCOUNT_SUSPENDED);
+    }
+
+    @Test
+    void sessionEnded_WhenScopedToADevice_RoundTripsThroughTheWire() {
+        assertRoundTrip(new SseEnvelope.SessionEnded(7L, new SseEnvelope.Scope.Device(DEVICE)), SseChannel.USER,
+                SESSION_ENDED_ON_A_DEVICE);
+    }
+
+    @Test
+    void sessionEnded_WhenScopedToEveryDevice_RoundTripsThroughTheWire() {
+        assertRoundTrip(new SseEnvelope.SessionEnded(7L, new SseEnvelope.Scope.EveryDevice()), SseChannel.USER,
+                SESSION_ENDED_EVERYWHERE);
+    }
+
+    @Test
+    void sessionEnded_WhenReadOnTheCommentChannel_IsRefusedForItsMissingPlanner() {
+        SseEnvelope.Wire wire = objectMapper.readValue(SESSION_ENDED_ON_A_DEVICE, SseEnvelope.Wire.class);
+
+        assertThatThrownBy(() -> wire.on(SseChannel.COMMENT))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("plannerId");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"session:ended", "settings:invalidated"})
+    void serverOnlyEnvelope_WhenReadOnTheBroadcastChannel_IsRefusedAsServerOnly(String type) {
+        SseEnvelope.Wire wire = objectMapper.readValue(
+                "{\"type\":\"" + type + "\",\"userId\":7,\"payload\":{}}", SseEnvelope.Wire.class);
+
+        assertThatThrownBy(() -> wire.on(SseChannel.BROADCAST))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(type + " is a server-only type and names no channel but the user one");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"session:ended", "settings:invalidated"})
+    void serverOnlyEnvelope_WhenReadOnTheCommentChannel_IsRefusedAsServerOnly(String type) {
+        SseEnvelope.Wire wire = objectMapper.readValue("{\"type\":\"" + type
+                + "\",\"plannerId\":\"11111111-2222-4333-8444-555555555555\",\"entityId\":\"c1\",\"payload\":{}}",
+                SseEnvelope.Wire.class);
+
+        assertThatThrownBy(() -> wire.on(SseChannel.COMMENT))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(type + " is a server-only type and names no channel but the user one");
+    }
+
+    @Test
+    void userEnvelope_WhenItsTypeIsUnknown_IsRefused() {
+        SseEnvelope.Wire wire = objectMapper.readValue(
+                USER_EVENT.replace("notify:comment", "notify:something-this-node-cannot-name"), SseEnvelope.Wire.class);
+
+        assertThatThrownBy(() -> wire.on(SseChannel.USER))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("unknown SSE envelope type notify:something-this-node-cannot-name");
+    }
+
+    @Test
+    void scope_WhenItNamesADevice_CoversOnlyThatDevice() {
+        UUID other = UUID.fromString("33333333-4444-4555-8666-777777777777");
+
+        assertThat(new SseEnvelope.Scope.Device(DEVICE).covers(DEVICE)).isTrue();
+        assertThat(new SseEnvelope.Scope.Device(DEVICE).covers(other)).isFalse();
+        assertThat(new SseEnvelope.Scope.EveryDevice().covers(other)).isTrue();
     }
 
     @Test

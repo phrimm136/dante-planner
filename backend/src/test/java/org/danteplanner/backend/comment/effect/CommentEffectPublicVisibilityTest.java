@@ -163,7 +163,7 @@ class CommentEffectPublicVisibilityTest {
 
         assertThat(sseChannel.envelopes(SseChannel.COMMENT))
                 .extracting(SseEnvelope.Wire::type, SseEnvelope.Wire::plannerId, SseEnvelope.Wire::excludeUserId)
-                .containsExactly(tuple(SseEventType.COMMENT_ADDED, PLANNER_ID.toString(), WRITER_ID));
+                .containsExactly(tuple(SseEventType.COMMENT_ADDED.getValue(), PLANNER_ID.toString(), WRITER_ID));
     }
 
     @Test
@@ -209,7 +209,7 @@ class CommentEffectPublicVisibilityTest {
     private void assertNotifyCommentPushedTo(Long recipientId) {
         assertThat(sseChannel.envelopes(SseChannel.USER))
                 .extracting(SseEnvelope.Wire::type, SseEnvelope.Wire::userId)
-                .containsExactly(tuple(SseEventType.NOTIFY_COMMENT, recipientId));
+                .containsExactly(tuple(SseEventType.NOTIFY_COMMENT.getValue(), recipientId));
     }
 
     private void givenAReplyUnder(Long parentAuthorId) {

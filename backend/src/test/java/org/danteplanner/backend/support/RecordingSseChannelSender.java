@@ -12,7 +12,8 @@ import org.danteplanner.backend.shared.sse.SseEnvelope;
 public class RecordingSseChannelSender extends SseChannelSender {
 
     public enum Operation {
-        SEND
+        SEND,
+        SEND_ONCE
     }
 
     public sealed interface Attempt permits Sent, Failed {
@@ -40,6 +41,13 @@ public class RecordingSseChannelSender extends SseChannelSender {
     @Override
     public void send(String topic, String json) {
         failures.throwIfScripted(Operation.SEND, failure -> attempts.add(new Failed(Operation.SEND, failure)));
+        attempts.add(new Sent(topic, json));
+    }
+
+    @Override
+    public void sendOnce(String topic, String json) {
+        failures.throwIfScripted(Operation.SEND_ONCE,
+                failure -> attempts.add(new Failed(Operation.SEND_ONCE, failure)));
         attempts.add(new Sent(topic, json));
     }
 

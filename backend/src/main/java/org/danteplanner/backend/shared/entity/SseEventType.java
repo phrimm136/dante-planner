@@ -12,12 +12,10 @@ public enum SseEventType {
     NOTIFY_COMMENT("notify:comment", PayloadDelivery.RAW, UserDelivery.EMITTERS),
     NOTIFY_PUBLISHED("notify:published", PayloadDelivery.RAW, UserDelivery.EMITTERS),
     NOTIFY_RECOMMENDED("notify:recommended", PayloadDelivery.RAW, UserDelivery.EMITTERS),
-    SETTINGS_INVALIDATED("settings:invalidated", PayloadDelivery.ENVELOPE, UserDelivery.SETTINGS_CACHE),
     ACCOUNT_SUSPENDED("account_suspended", PayloadDelivery.RAW, UserDelivery.SUSPENSION_NOTICE);
 
     public enum UserDelivery {
         EMITTERS,
-        SETTINGS_CACHE,
         SUSPENSION_NOTICE
     }
 

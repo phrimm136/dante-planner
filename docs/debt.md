@@ -18,13 +18,6 @@ asset pipeline.
   sees every resend as a change and ADR 136's hidden floors are lost. Worth doing when a consumer
   needs a content shape the stored JSON cannot give, or the double hold causes a drift bug.
   re-check: `rg -qF 'this.content = write.json();' backend/src/main/java/org/danteplanner/backend/planner/entity/PlannerContent.java && rg -qF 'private final String json;' backend/src/main/java/org/danteplanner/backend/planner/validation/PlannerDocument.java`
-- A stream opened under a session that is revoked elsewhere (logout on another device, logout of
-  every device, a ban) keeps receiving that account's notification events until it next
-  reconnects; with the timed client reconnect gone that is bounded by the server's emitter
-  lifetime, at most seventy-five minutes. Worth doing as the third step of the stream work, or sooner if a
-  revocation is ever expected to cut delivery at once: the server completes the streams of a
-  revoked session, across pods through the existing pub/sub.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/shared/sse/SseService.java -i 'revok'`
 - 90 non-test frontend files still hold a type assertion and are switched out of
   `typescript/consistent-type-assertions` by the last `overrides` entry of `frontend/.oxlintrc.json`
   (two of them, under `src/test-utils`, are test support the rule's test exemption does not
@@ -441,11 +434,6 @@ switch cannot poison dev credentials.
   re-check: `rg -q -e '- mysql-data:/var/lib/mysql' docker-compose.local.yml && .claude/skills/debt-ledger/bin/debt absent docker-compose.local.yml '^name:' && .claude/skills/debt-ledger/bin/debt absent docker-compose.yml '^name:'`
 - 2026-08-16 — Dead client surface found by coverage audit: `usePlannerStorage.clearCorruptedLocal` (no consumer).
   re-check: `.claude/skills/debt-ledger/bin/debt python 'import pathlib,sys; P=pathlib.Path; src=[p for p in P("frontend/src").rglob("*.ts*") if "__tests__" not in p.parts]; s="frontend/src/pages/planner/hooks/usePlannerStorage.ts"; dead="function clearCorruptedLocal" in P(s).read_text() and not any("clearCorruptedLocal" in p.read_text() for p in src if p.as_posix()!=s); sys.exit(0 if dead else 1)'`
-- The client's event vocabulary lists `settings:invalidated`, which no client receives: the server
-  delivers that type to its own settings cache. The two stream hooks carry an empty arm for it
-  because the vocabulary is checked against the server's list as a whole. Worth doing when the
-  vocabulary file can mark a type as server-only: drop the constant and the arms.
-  re-check: `rg -qF 'SETTINGS_INVALIDATED("settings:invalidated", PayloadDelivery.ENVELOPE, UserDelivery.SETTINGS_CACHE)' backend/src/main/java/org/danteplanner/backend/shared/entity/SseEventType.java && rg -q 'SETTINGS_INVALIDATED' frontend/src/lib/constants/api.ts`
 - 2026-08-16 — The pull pass counts purges it did not verify (`purgeLocalPlanners` discards
 `deleteLocal`'s Result) and a failed background sync marks the session synced with no
 retry and no indicator (`hasSyncedRef` set on error; the `isSyncing` consumer is a TODO in

@@ -71,8 +71,6 @@ export function usePlannerCommentsSse(plannerId: string) {
         return
       case SSE_EVENTS.NOTIFY_PUBLISHED:
         return
-      case SSE_EVENTS.SETTINGS_INVALIDATED:
-        return
       case SSE_EVENTS.ACCOUNT_SUSPENDED:
         return
       default:
