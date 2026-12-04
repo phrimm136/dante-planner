@@ -165,7 +165,7 @@ org.danteplanner.backend.shared.gtid.GtidCapturingDataSource.unwrap(java.lang.Cl
 org.danteplanner.backend.shared.gtid.GtidWriteCapture.recordCommit(java.lang.String) # 1
 org.danteplanner.backend.shared.gtid.GtidWriteCapture.takeCapture() # 1
 org.danteplanner.backend.shared.lock.LockOrder$Binding.current() # 3
-org.danteplanner.backend.shared.lock.LockOrder.acquire(org.danteplanner.backend.shared.lock.LockOrder$LockRequest, java.util.function.Supplier, java.util.function.Function) # 2
+org.danteplanner.backend.shared.lock.LockOrder.acquire(org.danteplanner.backend.shared.lock.LockOrder$LockRequest, java.util.function.Supplier) # 2
 org.danteplanner.backend.shared.outbox.service.DomainEventClaim.claimAndApply(long) # 1
 org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher.alarmIfSpent(long, int, java.lang.RuntimeException) # 1
 org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher.dispatchDomainEvent(long) # 1

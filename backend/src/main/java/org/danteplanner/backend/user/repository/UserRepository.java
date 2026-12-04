@@ -12,7 +12,6 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.Assert;
-import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
 import java.util.List;
@@ -36,27 +35,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     @Query(value = "SELECT * FROM users WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<User> findWithLockById(@Param("id") Long id);
-
-    interface AccountLockRow {
-        Long getId();
-
-        UserRole getRole();
-
-        @Nullable Instant getBannedAt();
-
-        @Nullable Instant getTimeoutUntil();
-    }
-
-    String ACCOUNT_LOCK_ROW = "SELECT u.id AS id, u.role AS role, u.bannedAt AS bannedAt,"
-            + " u.timeoutUntil AS timeoutUntil FROM User u WHERE u.id = :id AND u.deletedAt IS NULL";
-
-    @Lock(LockModeType.PESSIMISTIC_READ)
-    @Query(ACCOUNT_LOCK_ROW)
-    Optional<AccountLockRow> holdActiveRow(@Param("id") long id);
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query(ACCOUNT_LOCK_ROW)
-    Optional<AccountLockRow> ownActiveRow(@Param("id") long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.id = :id AND u.deletedAt IS NOT NULL "

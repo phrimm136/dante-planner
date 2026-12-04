@@ -1488,7 +1488,7 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   re-check: `rg -q 'Isolation.SERIALIZABLE' backend/src/main/java/org/danteplanner/backend/admin/service/AdminService.java`
 - Account deactivation and reactivation lock every content row the user owns
   (`lockContentOwnedBy`, ADR 185 @lock-order) and publish holds a shared lock on the author row
-  (`holdActiveAccount`), because the author's liveness is folded into the catalog and filter
+  (`AccountLocks.hold`), because the author's liveness is folded into the catalog and filter
   projections. Moving the author term to read time (owner id on `planner_catalog`, list queries
   join `users` on `deleted_at IS NULL`) would drop both locks and the non-idempotent
   `RESTORE_ALL_OWNED_BY`, but a publish racing a deactivation could then commit as a published

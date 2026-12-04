@@ -23,6 +23,18 @@ valid:
       void tick() {
       }
     }
+  - |
+    class AccountLocksImpl {
+      Tuple row(long id) {
+        return entityManager.createQuery(ROW, Tuple.class).setLockMode(LockModeType.PESSIMISTIC_READ).getSingleResult();
+      }
+    }
+  - |
+    class Reads {
+      Optional<User> user(long id) {
+        return Optional.ofNullable(entityManager.find(User.class, id, LockModeType.NONE));
+      }
+    }
 invalid:
   - |
     interface PlannerRepository {
@@ -57,5 +69,29 @@ invalid:
     class PlannerService {
       void lock() {
         jdbc.queryForList("SELECT * FROM planner_content WHERE planner_id = ? FOR UPDATE OF c");
+      }
+    }
+  - |
+    class UserService {
+      List<Long> held(long id) {
+        return jdbc.queryForList("SELECT id FROM users WHERE id = ? LOCK IN SHARE MODE", Long.class, id);
+      }
+    }
+  - |
+    class UserService {
+      User locked(long id) {
+        return entityManager.find(User.class, id, LockModeType.PESSIMISTIC_WRITE);
+      }
+    }
+  - |
+    class UserService {
+      Tuple row(long id) {
+        return entityManager.createQuery(ROW, Tuple.class).setLockMode(LockModeType.PESSIMISTIC_READ).getSingleResult();
+      }
+    }
+  - |
+    class UserService {
+      void lock(User user) {
+        entityManager.lock(user, PESSIMISTIC_FORCE_INCREMENT);
       }
     }
