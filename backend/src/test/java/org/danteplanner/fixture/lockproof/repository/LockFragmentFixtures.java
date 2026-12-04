@@ -5,12 +5,15 @@ import jakarta.persistence.EntityManager;
 import org.springframework.jdbc.core.JdbcOperations;
 
 import java.util.UUID;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 
 import org.danteplanner.backend.planner.repository.LockedPlanner;
 import org.danteplanner.backend.planner.repository.PlannerLocks;
 import org.danteplanner.backend.shared.lock.LockOrder;
 import org.danteplanner.backend.shared.lock.LockOrder.LockRequest;
 import org.danteplanner.backend.shared.lock.LockOrder.Mode;
+import org.danteplanner.backend.shared.lock.LockOrder.Witness;
 import org.danteplanner.backend.user.api.AccountLocks;
 import org.danteplanner.backend.user.api.HeldAccount;
 import org.danteplanner.backend.user.api.OwnedAccount;
@@ -92,6 +95,21 @@ public final class LockFragmentFixtures {
         public OwnedAccount own(long userId) {
             return LockOrder.acquire(new LockRequest.Account(userId, Mode.EXCLUSIVE),
                     witness -> OwnedAccount.of(witness, userId, UserRole.ADMIN, null, null));
+        }
+    }
+
+    public static final class ReferencedEntryLocksImpl implements AccountLocks {
+
+        @Override
+        public HeldAccount hold(long userId) {
+            BiFunction<LockRequest, Function<Witness, HeldAccount>, HeldAccount> enter = LockOrder::acquire;
+            return enter.apply(new LockRequest.Account(userId, Mode.SHARED),
+                    witness -> HeldAccount.of(witness, userId, UserRole.ADMIN, null, null));
+        }
+
+        @Override
+        public OwnedAccount own(long userId) {
+            throw new UnsupportedOperationException("the fixture enters the order only through hold");
         }
     }
 }

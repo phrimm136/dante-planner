@@ -128,16 +128,6 @@ public sealed interface LockOrder {
         }
 
         @Override
-        public boolean equals(Object other) {
-            return other instanceof Witness witness && witness.request.equals(request);
-        }
-
-        @Override
-        public int hashCode() {
-            return request.hashCode();
-        }
-
-        @Override
         public String toString() {
             return "Witness[" + request + "]";
         }
