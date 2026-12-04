@@ -260,7 +260,6 @@
         {
           "check_ids": [
             "CKV_K8S_11",
-            "CKV_K8S_15",
             "CKV_K8S_19",
             "CKV_K8S_20",
             "CKV_K8S_22",
@@ -272,15 +271,13 @@
             "CKV_K8S_35",
             "CKV_K8S_37",
             "CKV_K8S_38",
-            "CKV_K8S_40",
-            "CKV_K8S_43"
+            "CKV_K8S_40"
           ],
           "resource": "DaemonSet.danteplanner.cloudflared"
         },
         {
           "check_ids": [
             "CKV_K8S_11",
-            "CKV_K8S_15",
             "CKV_K8S_19",
             "CKV_K8S_20",
             "CKV_K8S_22",
@@ -293,7 +290,6 @@
             "CKV_K8S_37",
             "CKV_K8S_38",
             "CKV_K8S_40",
-            "CKV_K8S_43",
             "CKV_K8S_8"
           ],
           "resource": "DaemonSet.danteplanner.traefik"
@@ -301,11 +297,9 @@
         {
           "check_ids": [
             "CKV_K8S_11",
-            "CKV_K8S_15",
             "CKV_K8S_22",
             "CKV_K8S_38",
-            "CKV_K8S_40",
-            "CKV_K8S_43"
+            "CKV_K8S_40"
           ],
           "resource": "Deployment.danteplanner.redis-ratelimit"
         },
@@ -342,12 +336,10 @@
         {
           "check_ids": [
             "CKV_K8S_11",
-            "CKV_K8S_15",
             "CKV_K8S_22",
             "CKV_K8S_35",
             "CKV_K8S_38",
-            "CKV_K8S_40",
-            "CKV_K8S_43"
+            "CKV_K8S_40"
           ],
           "resource": "StatefulSet.danteplanner.redis-auth"
         }
@@ -370,7 +362,6 @@
         {
           "check_ids": [
             "CKV_K8S_11",
-            "CKV_K8S_15",
             "CKV_K8S_19",
             "CKV_K8S_20",
             "CKV_K8S_22",
@@ -382,15 +373,13 @@
             "CKV_K8S_35",
             "CKV_K8S_37",
             "CKV_K8S_38",
-            "CKV_K8S_40",
-            "CKV_K8S_43"
+            "CKV_K8S_40"
           ],
           "resource": "DaemonSet.danteplanner.cloudflared"
         },
         {
           "check_ids": [
             "CKV_K8S_11",
-            "CKV_K8S_15",
             "CKV_K8S_19",
             "CKV_K8S_20",
             "CKV_K8S_22",
@@ -403,7 +392,6 @@
             "CKV_K8S_37",
             "CKV_K8S_38",
             "CKV_K8S_40",
-            "CKV_K8S_43",
             "CKV_K8S_8"
           ],
           "resource": "DaemonSet.danteplanner.traefik"
@@ -411,11 +399,9 @@
         {
           "check_ids": [
             "CKV_K8S_11",
-            "CKV_K8S_15",
             "CKV_K8S_22",
             "CKV_K8S_38",
-            "CKV_K8S_40",
-            "CKV_K8S_43"
+            "CKV_K8S_40"
           ],
           "resource": "Deployment.danteplanner.redis-ratelimit"
         },
@@ -452,12 +438,10 @@
         {
           "check_ids": [
             "CKV_K8S_11",
-            "CKV_K8S_15",
             "CKV_K8S_22",
             "CKV_K8S_35",
             "CKV_K8S_38",
-            "CKV_K8S_40",
-            "CKV_K8S_43"
+            "CKV_K8S_40"
           ],
           "resource": "StatefulSet.danteplanner.redis-auth"
         }

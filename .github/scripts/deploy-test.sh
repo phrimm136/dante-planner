@@ -432,7 +432,7 @@ behavior_region() {
     doc_named Service backend < "$rendered"
     docs_of_kind HTTPRoute < "$rendered"
     printf -- '---\n'
-    sed -e "s|TRAEFIK_IMAGE|$traefik_image|" -e "s|WHOAMI_IMAGE|${WHOAMI_IMAGE%@*}|" "$harness/fixture.yaml"
+    sed -e "s|TRAEFIK_IMAGE|${traefik_image%@*}|" -e "s|WHOAMI_IMAGE|${WHOAMI_IMAGE%@*}|" "$harness/fixture.yaml"
   } | docker exec -i "$cluster" kubectl -n danteplanner apply -f - >/dev/null
   kube -n danteplanner rollout status deployment/traefik --timeout=120s >/dev/null \
     || fail behavior "$region: Traefik ($traefik_image) did not become ready within 120s"

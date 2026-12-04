@@ -1,4 +1,4 @@
-FROM redis:7-alpine
+FROM redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
 
 # Two role configs are baked in; each compose service selects one via `command`:
 #   redis-auth.conf      - durable auth store (AOF everysec + RDB preamble, noeviction)
