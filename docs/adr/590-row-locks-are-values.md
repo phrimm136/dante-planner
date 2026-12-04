@@ -4,13 +4,13 @@ epic: none · pr: none
 ## Decisions
 - @locks @proof — A row lock is taken through one entry point per aggregate and comes back as a
   value: `HeldAccount` for a shared lock on a `users` row, `OwnedAccount` for an exclusive one,
-  `LockedPlanner` for the exclusive lock on a planner's `planner_content` row. A write command
-  states who acts and what it changes; code outside the entry points holds the value and never
-  writes a locking query. The three cover every row lock the write paths take: acting as a user
-  (a publish, a moderator's action) holds the account, changing an account or the set of what it
-  owns (a role change, a deactivation, a create counted against a cap) owns it, and changing a
-  planner locks it. Before this each service called a lock query at the place it remembered to,
-  and a path that forgot one (the recommended-listing change) raced the paths that did not.
+  `LockedPlanner` for the exclusive lock on a planner's `planner_content` row. Code outside the
+  entry points holds the value and writes no locking query. Before this each service called a
+  lock query at the place it remembered to, and a path that forgot one (the recommended-listing
+  change) raced the paths that did not. The planner lock sites and the publish path's account
+  hold are on the entry points; the role change, the account lifecycle, the purge, the
+  per-planner filter rebuild and the settings row still call their own locking queries, each in
+  a file the rule's ignore list names, and no write asks for a proof yet.
   REJECTED: a lock call per service method, by convention — the convention is what failed.
   REJECTED: one lock mode for accounts — exclusive everywhere serializes a user's own requests
   and every insert that references the user; shared everywhere cannot arbitrate a decision made
@@ -22,8 +22,7 @@ epic: none · pr: none
   NON-GOAL: the last-administrator guard — it reads a count over the administrators at
   SERIALIZABLE (001), which no single row lock expresses.
 - @locks @order — Locks are taken in one order: accounts first, ascending by user id, then
-  planners. A transaction never raises a shared account lock to an exclusive one; the command's
-  kind decides the mode before the first lock. `LockOrder` holds what a transaction has locked and
+  planners. A transaction never raises a shared account lock to an exclusive one. `LockOrder` holds what a transaction has locked and
   refuses a request out of order with an `IllegalStateException`, so a mis-ordered path fails in
   its first test instead of deadlocking under load.
   REJECTED: relying on InnoDB's deadlock detection — it turns an ordering mistake into a rare

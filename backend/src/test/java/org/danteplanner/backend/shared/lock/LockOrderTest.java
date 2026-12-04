@@ -88,16 +88,29 @@ class LockOrderTest {
     }
 
     @Test
-    void acquire_WhenTheAccountIsAlreadyHeld_AnswersTheRecordedProofWithoutAStatement() {
+    void acquire_WhenTheAccountIsAlreadyHeld_RunsItsStatementAgainAndLeavesTheOrderUnchanged() {
         List<String> answers = new ArrayList<>();
 
         inTransaction(() -> {
             answers.add(acquire(EXCLUSIVE_5));
-            answers.add(LockOrder.acquire(SHARED_5, () -> "statement " + SHARED_5, held -> "held " + held));
+            answers.add(acquire(SHARED_5));
+            answers.add(acquire(EXCLUSIVE_5));
         });
 
-        assertThat(statements).containsExactly(EXCLUSIVE_5.toString());
-        assertThat(answers).containsExactly("proof " + EXCLUSIVE_5, "held proof " + EXCLUSIVE_5);
+        assertThat(statements).containsExactly(EXCLUSIVE_5.toString(), SHARED_5.toString(), EXCLUSIVE_5.toString());
+        assertThat(answers).containsExactly("proof " + EXCLUSIVE_5, "proof " + SHARED_5, "proof " + EXCLUSIVE_5);
+    }
+
+    @Test
+    void acquire_WhenASharedAccountIsHeldAgain_StillRefusesTheUpgrade() {
+        assertThatThrownBy(() -> inTransaction(() -> {
+            acquire(SHARED_5);
+            acquire(SHARED_5);
+            acquire(EXCLUSIVE_5);
+        }))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("upgrade");
+        assertThat(statements).containsExactly(SHARED_5.toString(), SHARED_5.toString());
     }
 
     @Test
@@ -132,7 +145,7 @@ class LockOrderTest {
         return LockOrder.acquire(request, () -> {
             statements.add(request.toString());
             return "proof " + request;
-        }, held -> "held " + held);
+        });
     }
 
     private void inTransaction(Runnable work) {

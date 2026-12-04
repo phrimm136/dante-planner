@@ -17,6 +17,30 @@ snapshots:
       style: primary
       start: 41
       end: 117
+  "class UserService {\n  List<Long> held(long id) {\n    return jdbc.queryForList(\"SELECT id FROM users WHERE id = ? LOCK IN SHARE MODE\", Long.class, id);\n  }\n}\n":
+    labels:
+    - source: "\"SELECT id FROM users WHERE id = ? LOCK IN SHARE MODE\""
+      style: primary
+      start: 78
+      end: 132
+  "class UserService {\n  Tuple row(long id) {\n    return entityManager.createQuery(ROW, Tuple.class).setLockMode(LockModeType.PESSIMISTIC_READ).getSingleResult();\n  }\n}\n":
+    labels:
+    - source: PESSIMISTIC_READ
+      style: primary
+      start: 123
+      end: 139
+  "class UserService {\n  User locked(long id) {\n    return entityManager.find(User.class, id, LockModeType.PESSIMISTIC_WRITE);\n  }\n}\n":
+    labels:
+    - source: PESSIMISTIC_WRITE
+      style: primary
+      start: 104
+      end: 121
+  "class UserService {\n  void lock(User user) {\n    entityManager.lock(user, PESSIMISTIC_FORCE_INCREMENT);\n  }\n}\n":
+    labels:
+    - source: PESSIMISTIC_FORCE_INCREMENT
+      style: primary
+      start: 74
+      end: 101
   "interface PlannerRepository {\n  @Query(value = \"SELECT COUNT(*) FROM planner_content WHERE planner_id = :id FOR UPDATE\", nativeQuery = true)\n  long lockContent(UUID id);\n}\n":
     labels:
     - source: "\"SELECT COUNT(*) FROM planner_content WHERE planner_id = :id FOR UPDATE\""

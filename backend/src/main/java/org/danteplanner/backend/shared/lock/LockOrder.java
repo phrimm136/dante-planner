@@ -4,11 +4,9 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.function.Supplier;
 
 import org.danteplanner.backend.shared.MutableState;
-import org.danteplanner.backend.shared.failure.Option;
 
 public sealed interface LockOrder {
 
@@ -81,12 +79,11 @@ public sealed interface LockOrder {
         return new Admission.Refused(request + " refused: " + reason);
     }
 
-    static <P> P acquire(LockRequest request, Supplier<P> statement, Function<Object, P> heldProof) {
+    static <P> P acquire(LockRequest request, Supplier<P> statement) {
         Binding binding = Binding.current();
         return switch (binding.state.admit(request)) {
-            case Admission.Admitted(LockOrder next) -> binding.record(next, statement.get());
-            case Admission.AlreadyHeld held -> heldProof.apply(binding.lastProof.orElseThrow(
-                    () -> new IllegalStateException(request + " is held but no proof was recorded")));
+            case Admission.Admitted(LockOrder next) -> binding.advance(next, statement.get());
+            case Admission.AlreadyHeld held -> statement.get();
             case Admission.Refused(String reason) -> throw new IllegalStateException(reason);
         };
     }
@@ -95,9 +92,6 @@ public sealed interface LockOrder {
 
         @MutableState
         private LockOrder state;
-
-        @MutableState
-        private Option<Object> lastProof = new Option.None<>();
 
         private Binding(LockOrder state) {
             this.state = state;
@@ -118,9 +112,8 @@ public sealed interface LockOrder {
             return begun;
         }
 
-        private <P> P record(LockOrder next, P proof) {
+        private <P> P advance(LockOrder next, P proof) {
             state = next;
-            lastProof = new Option.Some<>(proof);
             return proof;
         }
 

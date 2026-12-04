@@ -23,6 +23,6 @@ class PlannerLocksImpl implements PlannerLocks {
         return LockOrder.acquire(new LockRequest.Planner(plannerId), () -> {
             entityManager.createNativeQuery(LOCK_CONTENT).setParameter("plannerId", plannerId).getSingleResult();
             return LockedPlanner.of(plannerId);
-        }, held -> LockedPlanner.of(plannerId));
+        });
     }
 }
