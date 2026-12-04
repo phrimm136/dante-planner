@@ -87,6 +87,7 @@ class FakeEffects:
             if tool_paths is None else tool_paths
         self.capture_calls = []
         self.stream_calls = []
+        self.silenced_streams = []
 
     def run_captured(self, command_argv, child_env=None, work_dir=None, timeout_seconds=None):
         command_argv = list(command_argv)
@@ -128,6 +129,9 @@ class FakeEffects:
 
     def tool_path(self, tool_name):
         return self.tool_paths.get(tool_name, "")
+
+    def silence_stream(self, stream_name):
+        self.silenced_streams.append(stream_name)
 
 
 class RepoCase(unittest.TestCase):
@@ -1557,13 +1561,15 @@ def next_or_last(value_queue):
 class ReplicaEffects(FakeEffects):
     def __init__(self, status_names, start_runs=((0, ""),), stop_code=0, check_run=(0, ""), tunnel_start=(0, ""),
                  check_text="read danteplanner/rds/master-password\n", interrupt_at=None, failure_at=None,
-                 close_failure=None, sleep_signal=None, fills_disk_at=None, **fake_args):
+                 close_failure=None, sleep_signal=None, fills_disk_at=None, kills_terminal_at=None, **fake_args):
         super().__init__(**fake_args)
         self.failure_at = failure_at if failure_at else ((interrupt_at, KeyboardInterrupt()) if interrupt_at else None)
         self.close_failure = close_failure
         self.sleep_signal = sleep_signal
         self.fills_disk_at = fills_disk_at
         self.disk_full = False
+        self.kills_terminal_at = kills_terminal_at
+        self.terminal_dead = False
         self.status_texts = [fixture_name if fixture_name in FAILED_READS else replica_fixture(fixture_name)
                              for fixture_name in status_names]
         self.call_counts = {}
@@ -1579,6 +1585,8 @@ class ReplicaEffects(FakeEffects):
         self.call_counts[call_kind] = self.call_counts.get(call_kind, 0) + 1
         if self.fills_disk_at == call_kind:
             self.disk_full = True
+        if self.kills_terminal_at == call_kind:
+            self.terminal_dead = True
         if self.failure_at and self.failure_at[0] == (call_kind, self.call_counts[call_kind]):
             raise self.failure_at[1]
 
@@ -1588,6 +1596,8 @@ class ReplicaEffects(FakeEffects):
         self.script_calls.append(script_call)
         if script_call[0] == REPLICA_NAME:
             self.count_call(script_call[1])
+        if script_call[:2] == (TUNNEL_NAME, "start"):
+            self.count_call("tunnel start")
         if script_call[:2] == (TUNNEL_NAME, "start"):
             tunnel_code, tunnel_err = self.tunnel_start
             tunnel_out = "" if tunnel_code else f"tunnel up: 127.0.0.1:3306 -> {SEOUL_HOST}\n"
@@ -1614,8 +1624,26 @@ class ReplicaEffects(FakeEffects):
     def sleep_for(self, wait_seconds):
         self.sleep_calls.append(wait_seconds)
         if self.sleep_signal is not None:
+            self.terminal_dead = self.terminal_dead or self.kills_terminal_at == "signal"
             signal.raise_signal(self.sleep_signal)
         self.count_call("sleep")
+
+
+class DeadTerminal:
+    def __init__(self, replica_effects, terminal_error):
+        self.replica_effects = replica_effects
+        self.terminal_error = terminal_error
+        self.written_text = []
+
+    def write(self, text_chunk):
+        if self.replica_effects.terminal_dead:
+            raise self.terminal_error
+        self.written_text.append(text_chunk)
+        return len(text_chunk)
+
+    def flush(self):
+        if self.replica_effects.terminal_dead:
+            raise self.terminal_error
 
 
 def replica_calls(*mode_names, opens_tunnel=True):
@@ -1804,17 +1832,77 @@ class ReplicaRestartTest(RepoCase):
                 self.assertEqual(replica_effects.script_calls[-1], (TUNNEL_NAME, "stop", "seoul"))
                 self.assertNotIn("Traceback", out_text + err_text)
 
-    def test_an_error_before_the_stop_says_nothing_was_changed_and_is_raised(self):
+    def test_an_error_before_the_stop_says_nothing_was_changed_and_exits_one(self):
         replica_effects = ReplicaEffects(("running",), failure_at=(("status", 1),
                                                                    OSError(errno.ENOMEM, "Cannot allocate memory")))
-        out_buffer = io.StringIO()
-        with contextlib.redirect_stdout(out_buffer), contextlib.redirect_stderr(io.StringIO()):
-            with self.assertRaises(OSError):
-                ops_cli.main(["replica", "restart"], replica_effects, str(self.repo_root), RUN_MOMENT,
-                             self.repo_paths)
+        exit_code, out_text, err_text = self.restart_run(replica_effects)
+        self.assertEqual(exit_code, ops_cli.REPLICA_REFUSED_EXIT)
         self.assertIn("replica restart: Unfinished before any stop or start was issued (OSError: [Errno 12] Cannot "
-                      "allocate memory); nothing was changed", out_buffer.getvalue())
+                      "allocate memory); nothing was changed", out_text)
         self.assertEqual(replica_effects.script_calls, replica_calls("status"))
+        self.assertNotIn("Traceback", out_text + err_text)
+
+    def test_every_ending_before_a_change_says_nothing_was_changed_with_a_documented_code(self):
+        secret_error = "cannot read danteplanner/rds/master-password\n"
+        tunnel_error = "An error occurred (ExpiredToken) when calling the DescribeDBInstances operation\n"
+        for effect_args, expected_line, expected_exit, expected_calls in (
+                ({"tunnel_start": (254, tunnel_error)},
+                 "replica restart: Refused, nothing was changed: the seoul tunnel did not open (script exit 254: An "
+                 "error occurred (ExpiredToken)", ops_cli.REPLICA_REFUSED_EXIT,
+                 [(REPLICA_NAME, "check"), (TUNNEL_NAME, "start", "seoul")]),
+                ({"check_run": (255, secret_error)},
+                 "replica restart: Refused, nothing was changed: the master password could not be read (script exit "
+                 "255: cannot read danteplanner/rds/master-password); no tunnel was opened",
+                 ops_cli.REPLICA_REFUSED_EXIT, [(REPLICA_NAME, "check")]),
+                ({"interrupt_at": ("tunnel start", 1)},
+                 "replica restart: Unfinished before any stop or start was issued (interrupted (Ctrl-C)); nothing was "
+                 "changed", ops_cli.REPLICA_INTERRUPTED_EXIT,
+                 [(REPLICA_NAME, "check"), (TUNNEL_NAME, "start", "seoul"), (TUNNEL_NAME, "stop", "seoul")]),
+                ({"failure_at": (("tunnel start", 1), OSError(errno.EAGAIN, "Resource temporarily unavailable"))},
+                 "replica restart: Unfinished before any stop or start was issued (BlockingIOError: [Errno 11] "
+                 "Resource temporarily unavailable); nothing was changed", ops_cli.REPLICA_REFUSED_EXIT,
+                 [(REPLICA_NAME, "check"), (TUNNEL_NAME, "start", "seoul"), (TUNNEL_NAME, "stop", "seoul")])):
+            with self.subTest(expected_line=expected_line):
+                replica_effects = ReplicaEffects(("running",), **effect_args)
+                exit_code, out_text, err_text = self.restart_run(replica_effects)
+                self.assertEqual(exit_code, expected_exit)
+                self.assertIn(expected_line, out_text)
+                self.assertEqual(replica_effects.script_calls, expected_calls)
+                self.assertIn(f"# ops: exit {expected_exit}", Path(err_text.rsplit(", log ", 1)[1].strip()).read_text())
+
+    def dead_terminal_run(self, replica_effects, terminal_error):
+        dead_terminal = DeadTerminal(replica_effects, terminal_error)
+        err_buffer = io.StringIO()
+        with contextlib.redirect_stdout(dead_terminal), contextlib.redirect_stderr(err_buffer):
+            exit_code = ops_cli.main(["replica", "restart"], replica_effects, str(self.repo_root), RUN_MOMENT,
+                                     self.repo_paths)
+        return exit_code, "".join(dead_terminal.written_text), err_buffer.getvalue()
+
+    def test_a_dead_terminal_after_the_stop_leaves_the_outcome_in_the_log_and_its_exit_code(self):
+        for terminal_error in (BrokenPipeError(errno.EPIPE, "Broken pipe"), OSError(errno.EIO, "Input/output error")):
+            with self.subTest(terminal_error=repr(terminal_error)):
+                replica_effects = ReplicaEffects(("running", "running"), kills_terminal_at="stop",
+                                                 failure_at=(("start", 1), RuntimeError("worker vanished")))
+                exit_code, shown_text, err_text = self.dead_terminal_run(replica_effects, terminal_error)
+                self.assertEqual(exit_code, ops_cli.REPLICA_UNFINISHED_EXIT)
+                log_text = Path(err_text.rsplit(", log ", 1)[1].strip()).read_text()
+                self.assertIn("# ops: replica restart: Unfinished after a stop or start was issued (RuntimeError: "
+                              "worker vanished); replication may be stopped", log_text)
+                self.assertIn(f"# ops:   run next:    ! {CLI_TEXT} replica restart", log_text)
+                self.assertIn("# ops: exit 4", log_text)
+                self.assertIn("# ops: the terminal's stdout stopped taking output", log_text)
+                self.assertNotIn("Unfinished", shown_text)
+                self.assertIn("stdout", replica_effects.silenced_streams)
+                self.assertEqual(replica_effects.script_calls[-1], (TUNNEL_NAME, "stop", "seoul"))
+
+    def test_a_dead_terminal_alone_does_not_end_the_restart(self):
+        replica_effects = ReplicaEffects(("running", "running"), kills_terminal_at="stop")
+        exit_code, _, err_text = self.dead_terminal_run(replica_effects, BrokenPipeError(errno.EPIPE, "Broken pipe"))
+        self.assertEqual(exit_code, 0)
+        log_text = Path(err_text.rsplit(", log ", 1)[1].strip()).read_text()
+        self.assertIn("# ops: replica restart: Restarted: Running", log_text)
+        self.assertIn("# ops: exit 0", log_text)
+        self.assertEqual(replica_effects.script_calls, replica_calls("status", "stop", "start", "status"))
 
     def test_a_full_disk_after_the_stop_warns_and_the_restart_goes_on(self):
         replica_effects = ReplicaEffects(("running", "running"), fills_disk_at="stop")
@@ -1850,10 +1938,9 @@ class ReplicaRestartTest(RepoCase):
                 (("sleep", 1), ((1, START_REFUSAL),), ("running", "stopped"),
                  "replica restart: Unfinished after a stop or start was issued", KeyboardInterrupt(),
                  ops_cli.REPLICA_INTERRUPTED_EXIT),
-                (None, ((0, ""),), ("running", "running"), restarted_text, KeyboardInterrupt(),
-                 ops_cli.REPLICA_INTERRUPTED_EXIT),
+                (None, ((0, ""),), ("running", "running"), restarted_text, KeyboardInterrupt(), 0),
                 (None, ((0, ""),), ("running", "running"), restarted_text,
-                 OSError(errno.ENOMEM, "Cannot allocate memory"), ops_cli.REPLICA_TUNNEL_OPEN_EXIT),
+                 OSError(errno.ENOMEM, "Cannot allocate memory"), 0),
                 (None, ((1, START_REFUSAL),), ("running", "stopped"),
                  "replica restart: NotRestarted: replication is NOT running", KeyboardInterrupt(),
                  ops_cli.REPLICA_NOT_RESTARTED_EXIT)):
@@ -1879,22 +1966,26 @@ class ReplicaRestartTest(RepoCase):
                                   for signal_number in (signal.SIGTERM, signal.SIGHUP)}
                 try:
                     replica_effects = ReplicaEffects(("running", "stopped"), start_runs=((1, START_REFUSAL),),
-                                                     sleep_signal=sent_signal)
-                    exit_code, out_text, err_text = self.restart_run(replica_effects)
+                                                     sleep_signal=sent_signal, kills_terminal_at="signal")
+                    exit_code, shown_text, err_text = self.dead_terminal_run(
+                        replica_effects, OSError(errno.EIO, "Input/output error"))
                     for signal_number in (signal.SIGTERM, signal.SIGHUP):
                         self.assertIs(signal.getsignal(signal_number), previous_handler)
                 finally:
                     for signal_number, saved_handler in saved_handlers.items():
                         signal.signal(signal_number, saved_handler)
                 self.assertEqual(exit_code, ops_cli.REPLICA_INTERRUPTED_EXIT)
-                self.assert_after_change_lines(out_text, f"interrupted by {sent_signal.name}")
+                log_text = Path(err_text.rsplit(", log ", 1)[1].strip()).read_text()
+                self.assertIn(f"# ops: replica restart: Unfinished after a stop or start was issued (interrupted by "
+                              f"{sent_signal.name}); replication may be stopped", log_text)
+                self.assertIn("# ops: exit 130", log_text)
+                self.assertNotIn("Unfinished", shown_text)
                 self.assertEqual(replica_effects.script_calls[-1], (TUNNEL_NAME, "stop", "seoul"))
 
     def test_the_exit_codes_are_the_documented_table(self):
         access_text = (REPO_ROOT / "docs" / "external-access.md").read_text()
         for exit_code in (0, ops_cli.REPLICA_REFUSED_EXIT, ops_cli.REPLICA_NOT_RESTARTED_EXIT,
-                          ops_cli.REPLICA_UNFINISHED_EXIT, ops_cli.REPLICA_TUNNEL_OPEN_EXIT,
-                          ops_cli.REPLICA_INTERRUPTED_EXIT):
+                          ops_cli.REPLICA_UNFINISHED_EXIT, ops_cli.REPLICA_INTERRUPTED_EXIT):
             self.assertRegex(access_text, rf"(?m)^\| {exit_code} \|")
         self.assertIn("the table in docs/external-access.md", ops_cli.USAGE_TEXT)
         self.assertIn("the table in `docs/external-access.md`", (SKILL_DIR / "SKILL.md").read_text())
@@ -1963,7 +2054,7 @@ class ReplicaRestartTest(RepoCase):
         self.assertEqual(exit_code, 1)
         self.assertEqual(replica_effects.script_calls, [(REPLICA_NAME, "check")])
         self.assertIn(secret_error, err_text)
-        self.assertIn("no tunnel was opened and nothing was changed", out_text)
+        self.assertIn("Refused, nothing was changed: the master password could not be read (script exit 1: ", out_text)
 
     def test_an_expired_session_stops_before_any_script(self):
         replica_effects = ReplicaEffects(("running",), session_rows={"prod": (255, EXPIRED_STDERR)})

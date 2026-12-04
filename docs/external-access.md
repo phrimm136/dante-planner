@@ -67,24 +67,30 @@ command. `ops list` prints every command, `ops --help` the details.
   next status is Running.
 
 It opens the seoul tunnel when it is down and closes it after, reuses an open seoul tunnel and
-leaves it open, and refuses while the tunnel is open to oregon (`ops tunnel stop` first). Once a
-stop or start was issued, every ending other than a decided outcome (an error of any kind,
-Ctrl-C, SIGTERM, SIGHUP) prints `Unfinished` with its cause in one line, the status read and
-`! ops replica restart`; the log is best effort, so a full disk warns and the run goes on. The
-tunnel close is attempted after the outcome is printed, and a failed or interrupted close says
-the tunnel may still be open (`ops tunnel stop`).
+leaves it open, and refuses while the tunnel is open to oregon (`ops tunnel stop` first). From
+its first step every ending is one outcome: before any stop or start, a refusal, a failed script
+(its own exit code is named in the cause, not passed through), an error of any kind or an
+interrupt prints a line that ends "nothing was changed"; after one, any ending other than a
+decided outcome (an error of any kind, Ctrl-C, SIGTERM, SIGHUP) prints `Unfinished` with its
+cause in one line, the status read and `! ops replica restart`. The outcome lines and the
+`# ops: exit N` line go to the log first, then to the terminal; the log and the terminal are both
+best effort, so a full disk or a closed terminal (a dropped SSH session, a closed pipe) never
+ends the run or changes its exit code. The tunnel close comes after the outcome; a failed or
+interrupted close says the tunnel may still be open (`ops tunnel stop`) and leaves the exit code
+as the outcome's.
 
-| Exit | Printed outcome | Replication | Tunnel this run opened |
-|------|-----------------|-------------|------------------------|
-| 0 | `Restarted` | runs (the last read is Running) | closed |
-| 1 | `Refused, nothing was changed`; also a failed secret read, a seoul tunnel that did not open, or an unexpected error before any stop or start (its traceback follows "nothing was changed") | unchanged | closed, or never opened |
-| 2 | an `ops:` error before the run (session, Docker, a tunnel open to oregon), or an ops error before any stop or start | unchanged | closed, or never opened |
-| 3 | `NotRestarted`: not running (run the restart again, it only starts), in error (no ops command, below) or unknown (status unreadable, it may be running; read it) | not Running at the last read | closed, unless the close line says otherwise |
-| 4 | `Unfinished after a stop or start` by an error | may be stopped: read the status, then `! ops replica restart` | closed, unless the close line says otherwise |
-| 5 | `Restarted`, then the tunnel close failed | runs | may be open: `ops tunnel stop` |
-| 130 | `Unfinished` by Ctrl-C, SIGTERM or SIGHUP: before any stop or start nothing was changed; after one, replication may be stopped. Also an interrupt of the tunnel close after `Restarted` | before a stop or start: unchanged; after one: may be stopped; after `Restarted`: runs | closed, unless the close line says it may be open |
+| Exit | Outcome printed and logged | Replication | Tunnel this run opened |
+|------|----------------------------|-------------|------------------------|
+| 0 | `Restarted` | runs (the last read is Running) | closed, unless the close line says it may still be open |
+| 1 | `Refused, nothing was changed` (a primary, an errored or unreadable status, a refused stop of running replication, a secret that could not be read, a seoul tunnel that did not open), or `Unfinished before any stop or start was issued (<error>); nothing was changed` (any error before a change, including a log that could not be created) | unchanged | closed, or never opened |
+| 2 | an `ops:` error before the run starts: an SSO session, Docker, or a tunnel open to oregon | unchanged | never opened |
+| 3 | `NotRestarted`: not running (run the restart again, it only starts), in error (no ops command, below) or unknown (status unreadable, it may be running; read it) | not Running at the last read | closed, unless the close line says it may still be open |
+| 4 | `Unfinished after a stop or start was issued (<error>)` | may be stopped: read the status, then `! ops replica restart` | closed, unless the close line says it may still be open |
+| 130 | `Unfinished` by Ctrl-C, SIGTERM or SIGHUP: before any stop or start, "nothing was changed"; after one, "replication may be stopped" | before a stop or start: unchanged; after one: may be stopped | closed, unless the close line says it may still be open |
 
-A failed or interrupted close after an outcome with a non-zero code keeps that code. A missing secret or an expired session stops it before
+A second signal in the instant between the outcome being decided and its first write, or inside
+the close message, can still lose the terminal message; the log then holds the outcome only if
+that first log write completed. A missing secret or an expired session stops it before
 any tunnel or SQL. Read the status without the master user with
 `ops sql "SHOW REPLICA STATUS\G" --site seoul`, once `scripts/ops/rds-bootstrap-readonly-user.sh`
 has applied the `REPLICATION CLIENT` grant in `rds-readonly-user.sql`.

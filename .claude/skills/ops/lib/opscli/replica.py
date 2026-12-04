@@ -7,7 +7,7 @@ import sys
 
 from opscli.paths import (
     CLI_PATH, DEFAULT_ENV, ENV_PROFILES, REPLICA_INTERRUPTED_EXIT, REPLICA_NOT_RESTARTED_EXIT, REPLICA_REFUSED_EXIT,
-    REPLICA_TUNNEL_OPEN_EXIT, REPLICA_UNFINISHED_EXIT, REPLICA_RETRY_SECONDS, REPLICA_SCRIPT, REPLICA_SETTLE_SECONDS, REPLICA_SITE, REPLICA_START_ATTEMPTS, TUNNEL_SCRIPT, log_stem)
+    REPLICA_UNFINISHED_EXIT, REPLICA_RETRY_SECONDS, REPLICA_SCRIPT, REPLICA_SETTLE_SECONDS, REPLICA_SITE, REPLICA_START_ATTEMPTS, TUNNEL_SCRIPT, log_stem)
 from opscli.redaction import redacted_log
 from opscli.session import (
     TunnelDown, child_environment, require_docker, require_session, require_tunnel_site, write_header)
@@ -240,21 +240,36 @@ def cause_line(stop_cause):
     return " ".join(f"{type(stop_cause).__name__}: {stop_cause}".split())
 
 
-def outcome_exit(replica_outcome, env_words):
+def script_failure(script_run):
+    return f"script exit {script_run.returncode}: {error_line(script_run)}"
+
+
+def outcome_report(replica_outcome, env_words):
     match replica_outcome:
         case Restarted(final_status):
-            print(f"replica restart: Restarted: {state_line(final_status)}")
-            return 0
+            return [f"replica restart: Restarted: {state_line(final_status)}"], 0
         case Refused(reason_text):
-            print(f"replica restart: Refused, nothing was changed: {reason_text}")
-            return REPLICA_REFUSED_EXIT
+            return [f"replica restart: Refused, nothing was changed: {reason_text}"], REPLICA_REFUSED_EXIT
         case NotRestarted(final_status, attempt_count):
-            print("\n".join(not_restarted_lines(final_status, attempt_count, env_words)))
-            return REPLICA_NOT_RESTARTED_EXIT
+            return not_restarted_lines(final_status, attempt_count, env_words), REPLICA_NOT_RESTARTED_EXIT
         case Unfinished(after_change, cause_text, interrupted):
-            print("\n".join(unfinished_lines(after_change, cause_text, env_words)), flush=True)
-            return REPLICA_INTERRUPTED_EXIT if interrupted else REPLICA_UNFINISHED_EXIT
+            if interrupted:
+                unfinished_exit = REPLICA_INTERRUPTED_EXIT
+            else:
+                unfinished_exit = REPLICA_UNFINISHED_EXIT if after_change else REPLICA_REFUSED_EXIT
+            return unfinished_lines(after_change, cause_text, env_words), unfinished_exit
     raise TypeError(f"not a replica outcome: {replica_outcome!r}")
+
+
+def write_terminal(system_effects, stream_name, terminal_text):
+    try:
+        target_stream = getattr(sys, stream_name)
+        target_stream.write(terminal_text)
+        target_stream.flush()
+    except OSError as terminal_error:
+        system_effects.silence_stream(stream_name)
+        return terminal_error
+    return None
 
 
 class ReplicaSteps:
@@ -264,7 +279,9 @@ class ReplicaSteps:
         self.system_effects = system_effects
         self.log_file = log_file
         self.changed_replication = False
+        self.tunnel_to_close = False
         self.log_failure = None
+        self.dead_streams = set()
 
     def write_log(self, *text_chunks):
         if self.log_failure:
@@ -275,8 +292,18 @@ class ReplicaSteps:
             self.log_file.flush()
         except OSError as log_error:
             self.log_failure = log_error
-            print(f"ops: the log stopped being written ({cause_line(log_error)}); the run goes on", file=sys.stderr,
-                  flush=True)
+            self.tell(f"ops: the log stopped being written ({cause_line(log_error)}); the run goes on", "stderr")
+
+    def tell(self, text_line, stream_name="stdout"):
+        self.write_terminal(stream_name, f"{text_line}\n")
+
+    def write_terminal(self, stream_name, terminal_text):
+        if not terminal_text or stream_name in self.dead_streams:
+            return
+        terminal_error = write_terminal(self.system_effects, stream_name, terminal_text)
+        if terminal_error:
+            self.dead_streams.add(stream_name)
+            self.write_log(f"# ops: the terminal's {stream_name} stopped taking output ({cause_line(terminal_error)})\n")
 
     def run_script(self, script_path, *script_args):
         command_argv = (str(self.repo_paths.repo_root / script_path), *script_args)
@@ -292,64 +319,59 @@ class ReplicaSteps:
         return self.run_script(REPLICA_SCRIPT, mode_name)
 
     def show_run(self, script_run):
-        sys.stdout.write(script_run.stdout)
-        sys.stderr.write(script_run.stderr)
+        self.write_terminal("stdout", script_run.stdout)
+        self.write_terminal("stderr", script_run.stderr)
 
     def sleep_for(self, wait_seconds):
         self.system_effects.sleep_for(wait_seconds)
 
     def say(self, text_line):
-        print(text_line, flush=True)
         self.write_log(f"# ops: {text_line}\n")
+        self.tell(text_line)
+
+
+def owned_outcome(replica_steps, tunnel_before):
+    try:
+        check_run = replica_steps.run_mode("check")
+        if check_run.returncode != 0:
+            replica_steps.show_run(check_run)
+            return Refused(f"the master password could not be read ({script_failure(check_run)}); "
+                           "no tunnel was opened")
+        if isinstance(tunnel_before, TunnelDown):
+            replica_steps.tunnel_to_close = True
+            tunnel_run = replica_steps.run_script(TUNNEL_SCRIPT, "start", REPLICA_SITE)
+            replica_steps.show_run(tunnel_run)
+            if tunnel_run.returncode != 0:
+                replica_steps.tunnel_to_close = False
+                return Refused(f"the {REPLICA_SITE} tunnel did not open ({script_failure(tunnel_run)}), so no "
+                               f"replica was reached; an account without a {REPLICA_SITE} replica ends here")
+        else:
+            replica_steps.say(f"reusing the open {REPLICA_SITE} tunnel; it stays open")
+        return restart_outcome(replica_steps)
+    except BaseException as stop_cause:
+        return Unfinished(replica_steps.changed_replication, cause_line(stop_cause),
+                          isinstance(stop_cause, KeyboardInterrupt))
 
 
 def guarded_restart(replica_steps, tunnel_before, env_words):
-    check_run = replica_steps.run_mode("check")
-    if check_run.returncode != 0:
-        replica_steps.show_run(check_run)
-        replica_steps.say("replica restart: the master password could not be read; no tunnel was opened and "
-                          "nothing was changed")
-        return check_run.returncode
-    opens_tunnel = isinstance(tunnel_before, TunnelDown)
-    if opens_tunnel:
-        tunnel_run = replica_steps.run_script(TUNNEL_SCRIPT, "start", REPLICA_SITE)
-        replica_steps.show_run(tunnel_run)
-        if tunnel_run.returncode != 0:
-            replica_steps.say(f"replica restart: the {REPLICA_SITE} tunnel did not open, so no replica was reached "
-                              f"(an account without a {REPLICA_SITE} replica ends here); nothing was changed")
-            return tunnel_run.returncode
-    else:
-        replica_steps.say(f"reusing the open {REPLICA_SITE} tunnel; it stays open")
-    exit_code = REPLICA_UNFINISHED_EXIT
+    report_lines, exit_code = outcome_report(owned_outcome(replica_steps, tunnel_before), env_words)
     try:
-        exit_code = outcome_exit(finished_outcome(replica_steps), env_words)
+        replica_steps.write_log(*[f"# ops: {report_line}\n" for report_line in report_lines],
+                                f"\n# ops: exit {exit_code}\n")
+        for report_line in report_lines:
+            replica_steps.tell(report_line)
     finally:
-        if opens_tunnel:
-            exit_code = tunnel_closed_exit(replica_steps, exit_code)
+        if replica_steps.tunnel_to_close:
+            close_tunnel(replica_steps)
     return exit_code
 
 
-def finished_outcome(replica_steps):
-    try:
-        return restart_outcome(replica_steps)
-    except BaseException as stop_cause:
-        interrupted = isinstance(stop_cause, KeyboardInterrupt)
-        if replica_steps.changed_replication or interrupted:
-            return Unfinished(replica_steps.changed_replication, cause_line(stop_cause), interrupted)
-        print("\n".join(unfinished_lines(False, cause_line(stop_cause), ())), flush=True)
-        raise
-
-
-def tunnel_closed_exit(replica_steps, exit_code):
+def close_tunnel(replica_steps):
     try:
         replica_steps.show_run(replica_steps.run_script(TUNNEL_SCRIPT, "stop", REPLICA_SITE))
     except BaseException as close_cause:
-        print(f"closing the {REPLICA_SITE} tunnel did not finish ({cause_line(close_cause)}); it may still be "
-              f"open: {CLI_PATH} tunnel stop", flush=True)
-        if exit_code:
-            return exit_code
-        return REPLICA_INTERRUPTED_EXIT if isinstance(close_cause, KeyboardInterrupt) else REPLICA_TUNNEL_OPEN_EXIT
-    return exit_code
+        replica_steps.say(f"closing the {REPLICA_SITE} tunnel did not finish ({cause_line(close_cause)}); it may "
+                          f"still be open: {CLI_PATH} tunnel stop")
 
 
 @contextlib.contextmanager
@@ -374,15 +396,20 @@ def run_replica_restart(repo_paths, env_name, system_effects, run_moment):
     repo_paths.log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_stem(repo_paths.log_dir, ("replica", "restart"), run_moment).with_suffix(".log")
     exit_code = None
+    replica_steps = None
     try:
-        with redacted_log(log_path, "w") as log_file, signals_as_interrupt():
+        with signals_as_interrupt(), redacted_log(log_path, "w") as log_file:
             write_header(log_file, (CLI_PATH, *env_words, "replica", "restart"), profile_name, repo_paths.repo_root)
             replica_steps = ReplicaSteps(repo_paths, profile_name, system_effects, log_file)
             exit_code = guarded_restart(replica_steps, tunnel_before, env_words)
-            replica_steps.write_log(f"\n# ops: exit {exit_code}\n")
-    except OSError as log_error:
-        if exit_code is None:
+    except BaseException as log_cause:
+        if exit_code is not None and isinstance(log_cause, OSError):
+            write_terminal(system_effects, "stderr", f"ops: the log could not be closed ({cause_line(log_cause)})\n")
+        elif replica_steps is None:
+            report_lines, exit_code = outcome_report(
+                Unfinished(False, cause_line(log_cause), isinstance(log_cause, KeyboardInterrupt)), env_words)
+            write_terminal(system_effects, "stdout", "".join(f"{report_line}\n" for report_line in report_lines))
+        else:
             raise
-        print(f"ops: the log could not be closed ({cause_line(log_error)})", file=sys.stderr)
-    print(f"ops: exit {exit_code}, log {log_path}", file=sys.stderr)
+    write_terminal(system_effects, "stderr", f"ops: exit {exit_code}, log {log_path}\n")
     return exit_code
