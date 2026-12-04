@@ -83,8 +83,8 @@ class LockProofRuleTest {
     static final ArchRule LOCK_ORDER_ENTRIES_RUN_A_STATEMENT =
             classes()
                     .should(reachTheEntityManagerFromEveryLockOrderEntry())
-                    .as("a lock fragment method that calls LockOrder.acquire also calls the EntityManager, itself or"
-                            + " through the private methods of its class that it calls");
+                    .as("a lock fragment method that calls or references LockOrder.acquire also calls the"
+                            + " EntityManager, itself or through the private methods of its class that it calls");
 
     static final ArchRule NO_FIELD_HOLDS_A_PROOF =
             classes()
@@ -136,6 +136,13 @@ class LockProofRuleTest {
                 .hasMessageContaining(FRAGMENT_FIXTURE + "$NoStatementLocksImpl.hold(long)")
                 .hasMessageContaining(FRAGMENT_FIXTURE + "$NoStatementLocksImpl.own(long)")
                 .hasMessageNotContaining("GuardedLocksImpl");
+    }
+
+    @Test
+    void fixture_WhenAFragmentEntersTheOrderByReferenceWithoutAStatement_FailsNamingTheMethod() {
+        assertThatThrownBy(() -> LOCK_ORDER_ENTRIES_RUN_A_STATEMENT.check(FIXTURE_CLASSES))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(FRAGMENT_FIXTURE + "$ReferencedEntryLocksImpl.hold(long)");
     }
 
     @Test
@@ -307,7 +314,9 @@ class LockProofRuleTest {
                     return;
                 }
                 origin.getCodeUnits().stream()
-                        .filter(unit -> unit.getCallsFromSelf().stream().anyMatch(LockProofRuleTest::entersTheLockOrder))
+                        .filter(unit -> Stream.<JavaAccess<?>>concat(
+                                        unit.getCallsFromSelf().stream(), unit.getMethodReferencesFromSelf().stream())
+                                .anyMatch(LockProofRuleTest::entersTheLockOrder))
                         .filter(unit -> !reachesTheEntityManager(unit, new HashSet<>()))
                         .forEach(unit -> events.add(SimpleConditionEvent.violated(unit,
                                 unit.getFullName() + " enters LockOrder.acquire without calling the entity manager")));

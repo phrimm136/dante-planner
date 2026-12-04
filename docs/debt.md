@@ -1829,4 +1829,4 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   yet, so nothing can act on a stale one. Worth doing with the step of ADR 590 that passes proofs
   into repository writes: the witness records its transaction and a write refuses a proof from
   another.
-  re-check: `rg -q 'LockedPlanner _ = ' backend/src/main/java/org/danteplanner/backend/planner/service/PlannerCommandService.java`
+  re-check: `rg -qF 'private Witness(LockRequest request) {' backend/src/main/java/org/danteplanner/backend/shared/lock/LockOrder.java`
