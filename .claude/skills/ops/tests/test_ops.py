@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1554,8 +1555,11 @@ def next_or_last(value_queue):
 
 class ReplicaEffects(FakeEffects):
     def __init__(self, status_names, start_runs=((0, ""),), stop_code=0, check_run=(0, ""), tunnel_start=(0, ""),
-                 check_text="read danteplanner/rds/master-password\n", interrupt_at=None, **fake_args):
+                 check_text="read danteplanner/rds/master-password\n", interrupt_at=None, close_interrupt=False,
+                 sleep_signal=None, **fake_args):
         super().__init__(**fake_args)
+        self.close_interrupt = close_interrupt
+        self.sleep_signal = sleep_signal
         self.status_texts = [fixture_name if fixture_name in FAILED_READS else replica_fixture(fixture_name)
                              for fixture_name in status_names]
         self.interrupt_at = interrupt_at
@@ -1584,6 +1588,8 @@ class ReplicaEffects(FakeEffects):
             tunnel_out = "" if tunnel_code else f"tunnel up: 127.0.0.1:3306 -> {SEOUL_HOST}\n"
             return subprocess.CompletedProcess(command_argv, tunnel_code, tunnel_out, tunnel_err)
         if script_call[0] == TUNNEL_NAME:
+            if self.close_interrupt:
+                raise KeyboardInterrupt
             return subprocess.CompletedProcess(command_argv, 0, f"tunnel stopped (was -> {SEOUL_HOST})\n", "")
         mode_name = script_call[1]
         if mode_name == "check":
@@ -1602,6 +1608,8 @@ class ReplicaEffects(FakeEffects):
 
     def sleep_for(self, wait_seconds):
         self.sleep_calls.append(wait_seconds)
+        if self.sleep_signal is not None:
+            signal.raise_signal(self.sleep_signal)
         self.count_call("sleep")
 
 
@@ -1772,6 +1780,43 @@ class ReplicaRestartTest(RepoCase):
                               "stopped", out_text)
                 self.assertIn(f"  {CLI_TEXT} sql 'SHOW REPLICA STATUS\\G' --site seoul", out_text)
                 self.assertIn(f"  run next:    ! {CLI_TEXT} replica restart", out_text)
+
+    def test_an_interrupt_while_the_tunnel_closes_keeps_the_printed_outcome(self):
+        for interrupt_at, start_runs, status_names, outcome_text, expected_exit in (
+                (("sleep", 1), ((1, START_REFUSAL),), ("running", "stopped"),
+                 "replica restart: Interrupted after a stop or start was issued", ops_cli.REPLICA_INTERRUPTED_EXIT),
+                (None, ((0, ""),), ("running", "running"), "replica restart: Restarted: Running",
+                 ops_cli.REPLICA_INTERRUPTED_EXIT),
+                (None, ((1, START_REFUSAL),), ("running", "stopped"),
+                 "replica restart: NotRestarted: replication is NOT running", ops_cli.REPLICA_NOT_RESTARTED_EXIT)):
+            with self.subTest(outcome_text=outcome_text):
+                replica_effects = ReplicaEffects(status_names, start_runs=start_runs, interrupt_at=interrupt_at,
+                                                 close_interrupt=True)
+                exit_code, out_text, err_text = self.restart_run(replica_effects)
+                self.assertEqual(exit_code, expected_exit)
+                self.assertNotEqual(exit_code, 0)
+                log_path = Path(err_text.rsplit(", log ", 1)[1].strip())
+                self.assertEqual(replica_effects.script_calls[-1], (TUNNEL_NAME, "stop", "seoul"))
+                close_text = f"interrupted while closing the seoul tunnel; it may still be open: {CLI_TEXT} tunnel stop"
+                self.assertIn(close_text, out_text)
+                self.assertLess(out_text.index(outcome_text), out_text.index(close_text))
+                self.assertIn(f"# ops: exit {expected_exit}", log_path.read_text())
+
+    def test_sigterm_becomes_the_interrupt_outcome_and_the_handler_is_restored(self):
+        def previous_handler(signal_number, stack_frame):
+            raise AssertionError("SIGTERM reached the handler that was installed before the run")
+        saved_handler = signal.signal(signal.SIGTERM, previous_handler)
+        try:
+            replica_effects = ReplicaEffects(("running", "stopped"), start_runs=((1, START_REFUSAL),),
+                                             sleep_signal=signal.SIGTERM)
+            exit_code, out_text, _ = self.restart_run(replica_effects)
+            self.assertIs(signal.getsignal(signal.SIGTERM), previous_handler)
+        finally:
+            signal.signal(signal.SIGTERM, saved_handler)
+        self.assertEqual(exit_code, ops_cli.REPLICA_INTERRUPTED_EXIT)
+        self.assertIn("replica restart: Interrupted after a stop or start was issued; replication may be stopped",
+                      out_text)
+        self.assertEqual(replica_effects.script_calls[-1], (TUNNEL_NAME, "stop", "seoul"))
 
     def test_the_next_command_keeps_the_env(self):
         replica_effects = ReplicaEffects(("stopped",), start_runs=((1, START_REFUSAL),))
@@ -2322,7 +2367,9 @@ ORDINARY_CASES = (
     f"{CLI_TEXT} metrics 'changes(process_start_time_seconds{{reason=\"restart\"}}[1h])' --since 6h",
     f"{CLI_TEXT} sql \"SELECT 1 FROM t WHERE status = 'restart'\" --site seoul",
 )
-KNOWN_COST_CASES = (f"rg -n apply {CLI_TEXT}",)
+KNOWN_COST_CASES = (f"rg -n apply {CLI_TEXT}",
+                    f"{CLI_TEXT} logs '{{app=\"backend\"}} |= \"replica\" |= \"restart\"' --since 1h")
+CHARACTER_CLASS_READ = f"{CLI_TEXT} logs '{{app=\"backend\"}} |~ \"replic[a]\" |= \"restart\"' --since 1h"
 
 
 class HookTest(unittest.TestCase):
@@ -2350,7 +2397,12 @@ class HookTest(unittest.TestCase):
 
     def test_naming_the_cli_with_the_word_is_the_known_cost(self):
         for command_text in KNOWN_COST_CASES:
-            self.assertIn("rg -f <pattern file>", ops_cli.hook_refusal(command_text))
+            refusal_text = ops_cli.hook_refusal(command_text)
+            self.assertIn("rg -f <pattern file>", refusal_text)
+            self.assertIn('with a character class: |~ "replic[a]"', refusal_text)
+            self.assertIn("sql -f <file>", refusal_text)
+        self.assertEqual(ops_cli.hook_refusal(CHARACTER_CLASS_READ), "")
+        self.assertIn('|~ "replic[a]"', ops_cli.USAGE_TEXT)
 
     def test_the_net_word_is_standalone(self):
         for word_text, is_match in (("apply;", True), ("apply)", True), ("'apply'", True), ('"apply"', True),
