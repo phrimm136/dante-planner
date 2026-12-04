@@ -5,7 +5,9 @@
   },
   "enabledManagers": [
     "argocd",
-    "custom.regex"
+    "custom.regex",
+    "dockerfile",
+    "kubernetes"
   ],
   "minimumReleaseAge": "7 days",
   "automerge": false,
@@ -86,6 +88,28 @@
       ],
       "groupName": "k3s",
       "dependencyDashboardApproval": true
+    },
+    {
+      "matchDepNames": [
+        "redis"
+      ],
+      "allowedVersions": "<8"
+    },
+    {
+      "matchDepNames": [
+        "traefik"
+      ],
+      "allowedVersions": "<3.2"
     }
-  ]
+  ],
+  "kubernetes": {
+    "managerFilePatterns": [
+      "/^deploy/chart/templates/[^/]+\\.yaml$/"
+    ]
+  },
+  "dockerfile": {
+    "managerFilePatterns": [
+      "/^redis/Dockerfile$/"
+    ]
+  }
 }

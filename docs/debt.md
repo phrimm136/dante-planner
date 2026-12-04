@@ -1682,8 +1682,7 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   cloudflared accepts several connectors for one tunnel and spreads requests over live ones,
   so moving both DaemonSets to `role=app` gives the entry the same redundancy as the app ASG
   and drops one t4g.small per region. Worth doing with the Deployment entry above, or when
-  the ingress node's cost or a single-node outage matters. The Traefik image is also pinned by
-  tag only (`traefik:v3.1`), not by digest.
+  the ingress node's cost or a single-node outage matters.
   re-check: `rg -q 'role: ingress' deploy/chart/templates/traefik-controller.yaml && rg -q 'role: ingress' deploy/chart/templates/cloudflared.yaml`
 - **Stack boundaries are joined by scripts and README sentences.** `terraform/README.md`
   ("The edges Terraform cannot enforce") lists the joins by hand, and four of them can move into
@@ -1732,8 +1731,8 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   is a one-replica StatefulSet on `role=data` with an 8Gi `volumeClaimTemplates` entry and no
   `storageClassName`, so it gets k3s's default `local-path` volume, a directory on that node.
   Replacing the data node loses the AOF file. The auth Redis holds the refresh-token lineage and the revocation
-  state, so an empty one can fail every refresh and accept revoked tokens until they expire
-  (inferred from what the store holds; the app's behavior on an empty store is not checked).
+  state. On an empty one refreshes keep rotating (the rotation script treats a missing family
+  as `UNUSED_LATEST`), but revoked and logged-out tokens work again until they expire.
   Worth doing before the data node's generation number is raised or the node is replaced for any
   other reason: an EBS-backed volume that survives the node, or a tested restore path.
   re-check: `rg -q 'volumeClaimTemplates' deploy/chart/templates/redis-auth.yaml && .claude/skills/debt-ledger/bin/debt absent deploy/chart/templates/redis-auth.yaml 'storageClassName'`
@@ -1749,14 +1748,18 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   restricted profile is still admitted. Which pods break it today is not listed. Worth doing
   once the warnings are listed and fixed: add `enforce: restricted`.
   re-check: `.claude/skills/debt-ledger/bin/debt absent deploy/chart/templates/namespace.yaml 'pod-security.kubernetes.io/enforce'`
-- **Every image is pinned by tag, and two tags move.** No image in the rendered chart
-  carries a digest, and no bot raises one: Renovate reads the chart versions in
-  the chart's Applications, the k3s release and the pins in the CI scripts, not the manifests. `redis:7-alpine` moves with every Redis 7 release and
-  `traefik:v3.1` with every 3.1 patch, so a replaced node can pull a different version than the
-  one it replaced. Pin by digest, or at least by full version, and turn on Renovate's
-  manager for the manifests in the same change. An image that moves to an upstream chart leaves
-  this entry. Worth doing with the next component that stays hand-written.
-  re-check: `rg -q 'image: redis:7-alpine' deploy/chart/templates/redis-auth.yaml`
+- **Redis stays on 7.4 under its source-available license.** `redis-auth` and `redis-ratelimit` run
+  `redis:7.4.12-alpine` pinned by digest, and Renovate holds `redis` below 8. Redis 7.4 ships under
+  RSALv2/SSPL, and 8.x adds AGPLv3; Valkey (the Linux Foundation fork of Redis 7.2.4, BSD) is the
+  open-source line. Valkey cannot load a Redis 7.4 RDB or AOF file, so switching re-creates both
+  datasets. On an empty auth store refreshes keep rotating (`RefreshRotationService`'s script
+  treats a missing family as `UNUSED_LATEST`), but every revocation (`bl:`, `uinv:`, a family's
+  `__revoked__`) is lost until those tokens expire, so the switch needs a cutover that bumps
+  every user's invalidation stamp or rotates the JWT signing key; rate-limit counters restart.
+  Worth doing with the fix of the auth-Redis-disk entry above (an EBS-backed volume), which
+  re-creates the volume anyway: the official valkey-io/valkey-helm chart in an Argo CD
+  Application.
+  re-check: `rg -q 'image: redis:7\.4' deploy/chart/templates/redis-auth.yaml`
 - **The alloy log shipper has no liveness probe.** `alloy-logs.yaml` sets no probe, and
   `kubernetes.baseline.json` keeps CKV_K8S_8 and CKV_K8S_9 for `Deployment.danteplanner.alloy`.
   No Service sends it traffic, so a readiness probe changes nothing; a hung alloy stops shipping
