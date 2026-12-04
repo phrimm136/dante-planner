@@ -84,7 +84,7 @@ class PlannerModerationTargetAdapterTest {
                 objectMapper, clock, 100, 2);
         PlannerPublishingService publishingService = new PlannerPublishingService(plannerRepository,
                 statsRepository, publicationRepository, moderationRepository, commandService, null, catalogService,
-                null, accessGuard, null, null, null, null, clock);
+                null, accessGuard, null, null, null, null, null, clock);
         adapter = new PlannerModerationTargetAdapter(publishingService, accessGuard);
         planner = TestDataFactory.planner(TestDataFactory.unsavedUser(1L))
                 .title("Moderated Planner")

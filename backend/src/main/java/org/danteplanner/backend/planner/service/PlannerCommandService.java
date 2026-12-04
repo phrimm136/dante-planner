@@ -26,6 +26,7 @@ import org.danteplanner.backend.planner.gamedata.Stage;
 import org.danteplanner.backend.planner.repository.ContentWrite;
 import org.danteplanner.backend.planner.repository.PlannerContentRepository;
 import org.danteplanner.backend.planner.repository.PlannerPublicationRepository;
+import org.danteplanner.backend.planner.repository.LockedPlanner;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
@@ -406,7 +407,7 @@ public class PlannerCommandService {
     void lockForUpsert(Long userId, UUID id) {
         UpsertableId upsertable =
                 ownershipValidator.requireUpsertableId(id, userId, Option.from(plannerRepository.findOwnershipById(id)));
-        plannerRepository.lockContent(upsertable.plannerId());
+        LockedPlanner _ = plannerRepository.lock(upsertable.plannerId());
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -493,7 +494,7 @@ public class PlannerCommandService {
     public void deletePlanner(Long userId, UUID id) {
         LiveOwned owned =
                 ownershipValidator.requireLiveOwnedBy(id, userId, Option.from(plannerRepository.findOwnershipById(id)));
-        plannerRepository.lockContent(owned.plannerId());
+        LockedPlanner _ = plannerRepository.lock(owned.plannerId());
         StoredPlanner planner = accessGuard.findPlannerOrThrow(userId, id);
 
         switch (withdraw(planner)) {

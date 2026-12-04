@@ -25,7 +25,6 @@ import org.danteplanner.backend.user.api.UserSummary;
 import org.danteplanner.backend.user.api.Users;
 import org.danteplanner.backend.user.api.dto.UserResponse;
 import org.danteplanner.backend.user.entity.User;
-import org.danteplanner.backend.user.exception.AccountDeletedException;
 import org.danteplanner.backend.user.exception.RoleUnchangedException;
 import org.danteplanner.backend.user.exception.UserForbiddenException;
 import org.danteplanner.backend.user.service.UserService;
@@ -145,11 +144,6 @@ public class FakeUsers implements Users {
                 .filter(user -> !user.isDeleted() && user.getTimeoutUntil() != null
                         && user.getTimeoutUntil().isAfter(now))
                 .map(UsersApiAdapter::toSummary).toList();
-    }
-
-    @Override
-    public UserSummary holdActiveById(Long userId) {
-        return UsersApiAdapter.toSummary(active(userId).orElseThrow(() -> new AccountDeletedException(userId)));
     }
 
     @Override

@@ -440,7 +440,7 @@ class PlannerCommandServiceTest {
             commandService.upsertPlanner(testUser.getId(), deviceId, planner.id(),
                     UpsertRequests.resending(planner).title("Locked First").build(), WriteMode.CHECKED);
 
-            assertThat(plannerCalls()).startsWith("findOwnershipById", "lockContent", "findAggregateForOwner");
+            assertThat(plannerCalls()).startsWith("findOwnershipById", "lock", "findAggregateForOwner");
         }
 
         @Test
@@ -454,7 +454,7 @@ class PlannerCommandServiceTest {
 
             commandService.deletePlanner(testUser.getId(), planner.id());
 
-            assertThat(plannerCalls()).startsWith("findOwnershipById", "lockContent", "findAggregateForOwner");
+            assertThat(plannerCalls()).startsWith("findOwnershipById", "lock", "findAggregateForOwner");
         }
 
         @Test
@@ -793,7 +793,7 @@ class PlannerCommandServiceTest {
                     UpsertRequests.resending(planner).build(), WriteMode.FORCED))
                     .withCode("PLANNER_NOT_FOUND");
             assertThat(MockCalls.inOrder(plannerRepository)).containsExactly(
-                    "findOwnershipById", "lockContent", "findAggregateForOwner", "findOwnershipById");
+                    "findOwnershipById", "lock", "findAggregateForOwner", "findOwnershipById");
             assertThat(restrictionCheck.decisions()).isEmpty();
         }
     }

@@ -93,11 +93,6 @@ public class UsersApiAdapter implements Users, StreamAccountProvider {
     }
 
     @Override
-    public UserSummary holdActiveById(Long userId) {
-        return toSummary(userService.holdActiveById(userId));
-    }
-
-    @Override
     public Option<UserSummary> findOptionalById(Long id) {
         return userService.findOptionalById(id).map(UsersApiAdapter::toSummary);
     }

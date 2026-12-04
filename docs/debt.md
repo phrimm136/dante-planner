@@ -1457,13 +1457,11 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   one request-context type with a single owner of open and close, and routing pins that restore
   the previous pin instead of clearing it.
   re-check: `rg -q 'ThreadLocal<' backend/src/main/java/org/danteplanner/backend/shared/gtid/GtidWriteCapture.java`
-- The planner write lock is implicit. `lockForUpsert` takes it with `lockContent`, a
-  `SELECT COUNT(*) ... FOR UPDATE` whose result is discarded. The global order (content before
-  publication, ADR 185) holds only because each call site calls things in that order, and only the
-  upsert order is tested (`LockOrderTests`, with mocks). Worth doing when another writer of
-  `planner_content` or `planner_publication` is added: a named lock step whose result the
-  aggregate load requires, so the order is enforced by types instead of by call order.
-  re-check: `rg -q 'long lockContent\(' backend/src/main/java/org/danteplanner/backend/planner/repository/PlannerRepository.java`
+- The planner lock is a value (`LockedPlanner`, ADR 590) that no write asks for yet: every call
+  site takes it into an unnamed local, so the order (the lock before the aggregate read and before
+  any write) still holds only because each call site calls things in that order. Worth doing as
+  the next step of ADR 590: the planner repositories' write methods take the proof.
+  re-check: `rg -q 'LockedPlanner _ = ' backend/src/main/java/org/danteplanner/backend/planner/service/PlannerCommandService.java`
 - A ban does not survive account deletion: purge removes the `users` row with `banned_at`, so the
   same Google account signs up again as a clean user, and the ban survives only as
   `moderation_actions` rows keyed by the old `target_uuid` (inferred from
@@ -1817,3 +1815,10 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   fresh transaction so it takes the update path, as the OAuth race does in ADR 023, or answer the
   key violation as the concurrent write it is) and narrow the test to that code.
   re-check: `rg -qF 'isIn("UUID_COLLISION", "SYNC_CONFLICT", "CONCURRENT_WRITE")' backend/src/test/java/org/danteplanner/backend/integration/PlannerUpsertConflictIT.java`
+- In the `it` profile a native query reads a `TIMESTAMP` nine hours off a Hibernate read of the
+  same column on a JVM that is not in UTC: the test datasource url carries no `serverTimezone=UTC`
+  (production's does), so a native read converts through the JVM's zone. Seen in `AccountLocksIT`,
+  where a native lock projection returned a ban instant shifted by the local offset; the
+  projection is JPQL for that reason. Worth doing before the next native read of an instant is
+  compared with an entity's in a test: put `serverTimezone=UTC` on the test url.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/test/java/org/danteplanner/backend/integration/JdbcUrls.java 'serverTimezone'`

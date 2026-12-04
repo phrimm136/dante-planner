@@ -12,6 +12,7 @@ import org.danteplanner.backend.planner.repository.PlannerKeywordBackfillReposit
 import org.danteplanner.backend.planner.repository.PlannerKeywordBackfillRepository.KeywordBackfillRow;
 import org.danteplanner.backend.planner.repository.PlannerKeywordBackfillRepository.KeywordColumn;
 import org.danteplanner.backend.planner.repository.PlannerKeywordBackfillRepository.PublishState;
+import org.danteplanner.backend.planner.repository.LockedPlanner;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.springframework.stereotype.Service;
@@ -76,7 +77,7 @@ public class PlannerKeywordBackfillService {
     }
 
     private int correctUnderLock(KeywordBackfillRow candidate) {
-        plannerRepository.lockContent(candidate.plannerId());
+        LockedPlanner _ = plannerRepository.lock(candidate.plannerId());
         return repository.keywordRowOf(candidate.plannerId())
                 .map(row -> correct(row, candidate.syncVersion()))
                 .orElse(0);

@@ -429,6 +429,7 @@ val astGrepStaleIgnores by tasks.registering {
     val rulePaths = listOf(
         "config/ast-grep/rules/no-wall-clock-wait-in-tests.yml",
         "config/ast-grep/rules/no-raw-clock-in-tests.yml",
+        "config/ast-grep/rules/row-locks-live-in-lock-fragments.yml",
     )
     doLast {
         val item = Regex("""^\s+-\s+(.+)$""")

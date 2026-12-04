@@ -52,6 +52,7 @@ import org.danteplanner.backend.planner.validation.floor.FloorRules;
 import org.danteplanner.backend.planner.validation.sinner.SinnerIdValidator;
 import org.danteplanner.backend.planner.gamedata.GameDataLoader;
 import org.danteplanner.backend.planner.gamedata.GameDataRegistry;
+import org.danteplanner.backend.support.FakeAccountLocks;
 import org.danteplanner.backend.support.FakeUsers;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.support.UpsertRequests;
@@ -73,6 +74,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -139,6 +141,8 @@ class PlannerPublishingServiceTest {
     private DomainEventRepository domainEventRepository;
 
     private final FakeUsers users = new FakeUsers();
+
+    private final FakeAccountLocks accountLocks = new FakeAccountLocks(users);
 
     private PlannerPublishingService publishingService;
 
@@ -208,6 +212,7 @@ class PlannerPublishingServiceTest {
                 catalogService,
                 new PlannerSubscriptionService(subscriptionRepository, accessGuard, Clock.systemUTC()),
                 accessGuard,
+                accountLocks,
                 new PlannerOwnershipValidator(),
                 new PlannerPublishValidator(),
                 new PlannerCategoryValidator(),
@@ -443,6 +448,15 @@ class PlannerPublishingServiceTest {
                     publicationRepository, moderationRepository);
         }
 
+        private List<String> accountsHeldAtThePlannerLock() {
+            List<String> held = new ArrayList<>();
+            when(plannerRepository.lock(any())).thenAnswer(invocation -> {
+                held.addAll(accountLocks.taken());
+                return null;
+            });
+            return held;
+        }
+
         private void stored(StoredPlanner planner) {
             when(plannerRepository.findAggregate(planner.id())).thenReturn(Optional.of(planner));
             when(plannerRepository.findOwnershipById(planner.id()))
@@ -454,10 +468,12 @@ class PlannerPublishingServiceTest {
             StoredPlanner planner = testPlannerBuilder().published(false).build();
             stored(planner);
             publishedEventsPersist();
+            List<String> held = accountsHeldAtThePlannerLock();
 
             publishingService.publish(testUser.getId(), planner.id());
 
-            assertThat(plannerCalls()).startsWith("findOwnershipById", "lockContent");
+            assertThat(plannerCalls()).startsWith("findOwnershipById", "lock");
+            assertThat(held).containsExactly("hold " + testUser.getId());
         }
 
         @Test
@@ -466,12 +482,14 @@ class PlannerPublishingServiceTest {
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
             publishedEventsPersist();
+            List<String> held = accountsHeldAtThePlannerLock();
 
             publishingService.publish(testUser.getId(), UUID.randomUUID(), planner.id(),
                     UpsertRequests.resending(planner).title("Locked First").build());
 
-            assertThat(plannerCalls()).startsWith("findOwnershipById", "lockContent");
-            assertThat(plannerCalls()).filteredOn("lockContent"::equals).hasSize(1);
+            assertThat(plannerCalls()).startsWith("findOwnershipById", "lock");
+            assertThat(plannerCalls()).filteredOn("lock"::equals).hasSize(1);
+            assertThat(held).containsExactly("hold " + testUser.getId());
         }
 
         @Test
@@ -481,7 +499,7 @@ class PlannerPublishingServiceTest {
 
             publishingService.unpublish(testUser.getId(), planner.id());
 
-            assertThat(plannerCalls()).startsWith("findOwnershipById", "lockContent");
+            assertThat(plannerCalls()).startsWith("findOwnershipById", "lock");
         }
 
         @Test
@@ -491,7 +509,7 @@ class PlannerPublishingServiceTest {
 
             publishingService.withdrawFromPublicView(planner.id(), new ModeratorAction.TakeDown());
 
-            assertThat(plannerCalls()).startsWith("lockContent");
+            assertThat(plannerCalls()).startsWith("lock");
         }
 
         @Test

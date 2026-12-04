@@ -57,7 +57,7 @@ class PlannerKeywordBackfillServiceTest {
 
         backfill(new RecordingBackfillRepository(stale, stale));
 
-        assertThat(calls).containsExactly("lockContent", "keywordRowOf",
+        assertThat(calls).containsExactly("lock", "keywordRowOf",
                 "refreshContentKeywords [\"Burst\"]", "syncFilterRows", "refreshCatalogKeywords [\"Burst\"]");
     }
 
@@ -71,7 +71,7 @@ class PlannerKeywordBackfillServiceTest {
 
         backfill(new RecordingBackfillRepository(paged, locked));
 
-        assertThat(calls).containsExactly("lockContent", "keywordRowOf",
+        assertThat(calls).containsExactly("lock", "keywordRowOf",
                 "refreshContentKeywords [\"Combustion\"]", "syncFilterRows",
                 "refreshCatalogKeywords [\"Combustion\"]");
     }
@@ -86,7 +86,7 @@ class PlannerKeywordBackfillServiceTest {
 
         PlannerKeywordBackfillService.BackfillPage page = backfill(new RecordingBackfillRepository(paged, locked));
 
-        assertThat(calls).containsExactly("lockContent", "keywordRowOf", "refreshContentKeywords [\"Burst\"]");
+        assertThat(calls).containsExactly("lock", "keywordRowOf", "refreshContentKeywords [\"Burst\"]");
         assertThat(page.corrected()).isZero();
     }
 
@@ -101,7 +101,7 @@ class PlannerKeywordBackfillServiceTest {
 
         PlannerKeywordBackfillService.BackfillPage page = backfill(new RecordingBackfillRepository(paged, locked));
 
-        assertThat(calls).containsExactly("lockContent", "keywordRowOf");
+        assertThat(calls).containsExactly("lock", "keywordRowOf");
         assertThat(page.corrected()).isZero();
     }
 
@@ -126,7 +126,7 @@ class PlannerKeywordBackfillServiceTest {
 
         PlannerKeywordBackfillService.BackfillPage page = backfill(new RecordingBackfillRepository(stale, stale));
 
-        assertThat(calls).containsExactly("lockContent", "keywordRowOf", "refreshContentKeywords [\"Burst\"]");
+        assertThat(calls).containsExactly("lock", "keywordRowOf", "refreshContentKeywords [\"Burst\"]");
         assertThat(page.corrected()).isOne();
     }
 
@@ -138,7 +138,7 @@ class PlannerKeywordBackfillServiceTest {
 
         PlannerKeywordBackfillService.BackfillPage page = backfill(new RecordingBackfillRepository(stale, stale));
 
-        assertThat(calls).containsExactly("lockContent", "keywordRowOf", "refreshCatalogKeywords [\"Burst\"]");
+        assertThat(calls).containsExactly("lock", "keywordRowOf", "refreshCatalogKeywords [\"Burst\"]");
         assertThat(page.corrected()).isOne();
     }
 
@@ -149,7 +149,7 @@ class PlannerKeywordBackfillServiceTest {
 
         backfill(new RecordingBackfillRepository(stale, stale));
 
-        assertThat(calls).containsExactly("lockContent", "keywordRowOf", "clearContentKeywords", "syncFilterRows",
+        assertThat(calls).containsExactly("lock", "keywordRowOf", "clearContentKeywords", "syncFilterRows",
                 "clearCatalogKeywords");
     }
 
@@ -160,7 +160,7 @@ class PlannerKeywordBackfillServiceTest {
 
         PlannerKeywordBackfillService.BackfillPage page = backfill(new RecordingBackfillRepository(stale, null));
 
-        assertThat(calls).containsExactly("lockContent", "keywordRowOf");
+        assertThat(calls).containsExactly("lock", "keywordRowOf");
         assertThat(page.scanned()).isOne();
         assertThat(page.corrected()).isZero();
     }
@@ -171,9 +171,9 @@ class PlannerKeywordBackfillServiceTest {
 
     private PlannerKeywordBackfillService.BackfillPage backfill(RecordingBackfillRepository rows) {
         UUID plannerId = rows.paged.plannerId();
-        lenient().when(plannerRepository.lockContent(plannerId)).thenAnswer(invocation -> {
-            calls.add("lockContent");
-            return 1L;
+        lenient().when(plannerRepository.lock(plannerId)).thenAnswer(invocation -> {
+            calls.add("lock");
+            return null;
         });
         lenient().when(entityFilterRepository.floorScopeOf(plannerId)).thenAnswer(invocation -> {
             calls.add("syncFilterRows");

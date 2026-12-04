@@ -28,8 +28,6 @@ public interface Users {
 
     List<UserSummary> listTimedOutAccounts();
 
-    UserSummary holdActiveById(Long userId);
-
     Option<UserSummary> findOptionalById(Long id);
 
     void reactivateAccount(Long userId);
