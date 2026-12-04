@@ -2,23 +2,16 @@ package org.danteplanner.fixture.lockproof;
 
 import jakarta.persistence.EntityManager;
 
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
-import java.util.UUID;
 
 import org.danteplanner.backend.shared.failure.Option;
-import org.danteplanner.backend.shared.lock.LockOrder;
-import org.danteplanner.backend.planner.repository.LockedPlanner;
-import org.danteplanner.backend.planner.repository.PlannerLocks;
-import org.danteplanner.backend.shared.lock.LockOrder.LockRequest;
-import org.danteplanner.backend.shared.lock.LockOrder.Mode;
+import org.danteplanner.backend.user.api.AccountLocks;
 import org.danteplanner.backend.user.api.HeldAccount;
 import org.danteplanner.backend.user.api.OwnedAccount;
 import org.danteplanner.backend.user.api.UserRole;
-import org.danteplanner.backend.user.repository.UserLocks;
 
 public final class LockProofFixtures {
 
@@ -122,40 +115,6 @@ public final class LockProofFixtures {
         }
     }
 
-    public static final class UnguardedLocksImpl implements PlannerLocks {
-
-        private final EntityManager entityManager;
-
-        UnguardedLocksImpl(EntityManager entityManager) {
-            this.entityManager = entityManager;
-        }
-
-        @Override
-        public LockedPlanner lock(UUID plannerId) {
-            entityManager.createNativeQuery("SELECT 1").setParameter("plannerId", plannerId).getSingleResult();
-            return null;
-        }
-    }
-
-    public static final class GuardedLocksImpl implements PlannerLocks {
-
-        private final EntityManager entityManager;
-
-        GuardedLocksImpl(EntityManager entityManager) {
-            this.entityManager = entityManager;
-        }
-
-        @Override
-        public LockedPlanner lock(UUID plannerId) {
-            return LockOrder.acquire(new LockRequest.Planner(plannerId), () -> statement(plannerId));
-        }
-
-        private LockedPlanner statement(UUID plannerId) {
-            entityManager.createNativeQuery("SELECT 1").setParameter("plannerId", plannerId).getSingleResult();
-            return null;
-        }
-    }
-
     public static final class ForgedLocksImpl {
 
         static HeldAccount assume(long userId) {
@@ -163,28 +122,16 @@ public final class LockProofFixtures {
         }
     }
 
-    public static final class JdbcLocksImpl implements UserLocks {
-
-        private final JdbcTemplate jdbc;
-
-        JdbcLocksImpl(JdbcTemplate jdbc) {
-            this.jdbc = jdbc;
-        }
+    public static final class TrustedLocks implements AccountLocks {
 
         @Override
         public HeldAccount hold(long userId) {
-            return LockOrder.acquire(new LockRequest.Account(userId, Mode.SHARED), () -> {
-                jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR SHARE", userId);
-                return HeldAccount.of(userId, UserRole.NORMAL, null, null);
-            });
+            return HeldAccount.of(userId, UserRole.ADMIN, null, null);
         }
 
         @Override
         public OwnedAccount own(long userId) {
-            return LockOrder.acquire(new LockRequest.Account(userId, Mode.EXCLUSIVE), () -> {
-                jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", userId);
-                return OwnedAccount.of(userId, UserRole.NORMAL, null, null);
-            });
+            return OwnedAccount.of(userId, UserRole.ADMIN, null, null);
         }
     }
 

@@ -4,25 +4,29 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.Tuple;
 
+import org.springframework.stereotype.Repository;
+
 import java.time.Instant;
 
 import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.lock.LockOrder;
 import org.danteplanner.backend.shared.lock.LockOrder.LockRequest;
 import org.danteplanner.backend.shared.lock.LockOrder.Mode;
+import org.danteplanner.backend.user.api.AccountLocks;
 import org.danteplanner.backend.user.api.HeldAccount;
 import org.danteplanner.backend.user.api.OwnedAccount;
 import org.danteplanner.backend.user.api.UserRole;
 import org.danteplanner.backend.user.exception.AccountDeletedException;
 
-class UserLocksImpl implements UserLocks {
+@Repository
+class AccountLocksImpl implements AccountLocks {
 
     private static final String ACCOUNT_LOCK_ROW = "SELECT u.id AS id, u.role AS role, u.bannedAt AS bannedAt,"
             + " u.timeoutUntil AS timeoutUntil FROM User u WHERE u.id = :id AND u.deletedAt IS NULL";
 
     private final EntityManager entityManager;
 
-    UserLocksImpl(EntityManager entityManager) {
+    AccountLocksImpl(EntityManager entityManager) {
         this.entityManager = entityManager;
     }
 

@@ -5,7 +5,7 @@ valid:
       private static final String LOCK = "SELECT COUNT(*) FROM planner_content WHERE planner_id = :id FOR UPDATE";
     }
   - |
-    class UserLocksImpl implements UserLocks {
+    class AccountLocksImpl implements AccountLocks {
       private static final String HOLD = "SELECT id FROM users WHERE id = :id FOR SHARE";
     }
   - |
@@ -24,7 +24,7 @@ valid:
       }
     }
   - |
-    class UserLocksImpl implements UserLocks {
+    class AccountLocksImpl implements AccountLocks {
       Tuple row(long id) {
         return entityManager.createQuery(ROW, Tuple.class).setLockMode(LockModeType.PESSIMISTIC_READ).getSingleResult();
       }
