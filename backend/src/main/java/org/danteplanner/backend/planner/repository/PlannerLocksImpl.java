@@ -20,9 +20,9 @@ class PlannerLocksImpl implements PlannerLocks {
 
     @Override
     public LockedPlanner lock(UUID plannerId) {
-        return LockOrder.acquire(new LockRequest.Planner(plannerId), () -> {
+        return LockOrder.acquire(new LockRequest.Planner(plannerId), witness -> {
             entityManager.createNativeQuery(LOCK_CONTENT).setParameter("plannerId", plannerId).getSingleResult();
-            return LockedPlanner.of(plannerId);
+            return LockedPlanner.of(witness, plannerId);
         });
     }
 }

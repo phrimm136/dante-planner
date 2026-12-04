@@ -22,14 +22,14 @@ public class FakeAccountLocks implements AccountLocks {
     public HeldAccount hold(long userId) {
         UserSummary user = active(userId);
         taken.add("hold " + userId);
-        return HeldAccount.of(user.id(), user.role(), user.bannedAt(), user.timeoutUntil());
+        return Proofs.heldAccount(user);
     }
 
     @Override
     public OwnedAccount own(long userId) {
         UserSummary user = active(userId);
         taken.add("own " + userId);
-        return OwnedAccount.of(user.id(), user.role(), user.bannedAt(), user.timeoutUntil());
+        return Proofs.ownedAccount(user);
     }
 
     public List<String> taken() {

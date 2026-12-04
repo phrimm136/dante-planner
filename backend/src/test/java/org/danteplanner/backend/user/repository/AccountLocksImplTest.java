@@ -13,6 +13,9 @@ import java.time.Instant;
 import java.util.List;
 
 import org.danteplanner.backend.shared.failure.Option;
+import org.danteplanner.backend.shared.lock.LockOrder.LockRequest;
+import org.danteplanner.backend.shared.lock.LockOrder.Mode;
+import org.danteplanner.backend.support.Proofs;
 import org.danteplanner.backend.user.api.HeldAccount;
 import org.danteplanner.backend.user.api.OwnedAccount;
 import org.danteplanner.backend.user.api.UserRole;
@@ -70,7 +73,8 @@ class AccountLocksImplTest {
 
         HeldAccount held = locks().hold(USER_ID);
 
-        assertThat(held).isEqualTo(HeldAccount.of(USER_ID, UserRole.MODERATOR, BANNED_AT, TIMEOUT_UNTIL));
+        assertThat(held).isEqualTo(Proofs.underLock(new LockRequest.Account(USER_ID, Mode.SHARED),
+                witness -> HeldAccount.of(witness, USER_ID, UserRole.MODERATOR, BANNED_AT, TIMEOUT_UNTIL)));
         assertThat(held.bannedAt()).isEqualTo(new Option.Some<>(BANNED_AT));
         verify(query).setParameter("id", USER_ID);
         verify(query).setLockMode(LockModeType.PESSIMISTIC_READ);
@@ -93,7 +97,8 @@ class AccountLocksImplTest {
 
         OwnedAccount owned = locks().own(USER_ID);
 
-        assertThat(owned).isEqualTo(OwnedAccount.of(USER_ID, UserRole.NORMAL, null, null));
+        assertThat(owned).isEqualTo(Proofs.underLock(new LockRequest.Account(USER_ID, Mode.EXCLUSIVE),
+                witness -> OwnedAccount.of(witness, USER_ID, UserRole.NORMAL, null, null)));
         verify(query).setLockMode(LockModeType.PESSIMISTIC_WRITE);
     }
 
@@ -117,7 +122,7 @@ class AccountLocksImplTest {
         HeldAccount held = locks.hold(USER_ID);
         OwnedAccount ownedAgain = locks.own(USER_ID);
 
-        assertThat(held).isEqualTo(owned.asHeld());
+        assertThat(held).usingRecursiveComparison().ignoringFields("witness").isEqualTo(owned.asHeld());
         assertThat(ownedAgain).isEqualTo(owned);
         InOrder statements = inOrder(query);
         statements.verify(query).setLockMode(LockModeType.PESSIMISTIC_WRITE);

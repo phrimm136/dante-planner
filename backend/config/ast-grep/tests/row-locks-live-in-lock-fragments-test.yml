@@ -101,3 +101,21 @@ invalid:
         return jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", Long.class, id);
       }
     }
+  - |
+    class AccountLocksImpl implements AccountLocks {
+      static final class Helper {
+        List<Long> lock(long id) {
+          return jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", Long.class, id);
+        }
+      }
+    }
+  - |
+    class PlannerLocksImpl implements PlannerLocks {
+      Runnable later(UUID id) {
+        return new Runnable() {
+          public void run() {
+            entityManager.find(Planner.class, id, LockModeType.PESSIMISTIC_WRITE);
+          }
+        };
+      }
+    }

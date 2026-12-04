@@ -46,7 +46,7 @@ public final class LockFragmentFixtures {
 
         @Override
         public LockedPlanner lock(UUID plannerId) {
-            return LockOrder.acquire(new LockRequest.Planner(plannerId), () -> statement(plannerId));
+            return LockOrder.acquire(new LockRequest.Planner(plannerId), witness -> statement(plannerId));
         }
 
         private LockedPlanner statement(UUID plannerId) {
@@ -65,17 +65,17 @@ public final class LockFragmentFixtures {
 
         @Override
         public HeldAccount hold(long userId) {
-            return LockOrder.acquire(new LockRequest.Account(userId, Mode.SHARED), () -> {
+            return LockOrder.acquire(new LockRequest.Account(userId, Mode.SHARED), witness -> {
                 jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR SHARE", userId);
-                return HeldAccount.of(userId, UserRole.NORMAL, null, null);
+                return HeldAccount.of(witness, userId, UserRole.NORMAL, null, null);
             });
         }
 
         @Override
         public OwnedAccount own(long userId) {
-            return LockOrder.acquire(new LockRequest.Account(userId, Mode.EXCLUSIVE), () -> {
+            return LockOrder.acquire(new LockRequest.Account(userId, Mode.EXCLUSIVE), witness -> {
                 jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", userId);
-                return OwnedAccount.of(userId, UserRole.NORMAL, null, null);
+                return OwnedAccount.of(witness, userId, UserRole.NORMAL, null, null);
             });
         }
     }

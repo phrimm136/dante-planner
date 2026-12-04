@@ -1,9 +1,7 @@
 package org.danteplanner.backend.architecture;
 
 import java.util.HashSet;
-import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Stream;
 
 import java.sql.Connection;
 import javax.sql.DataSource;
@@ -19,7 +17,6 @@ import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
@@ -47,8 +44,6 @@ class LockProofRuleTest {
 
     private static final String FRAGMENT_FIXTURE = "org.danteplanner.fixture.lockproof.repository.LockFragmentFixtures";
 
-    private static final String LOCK_FRAGMENT_SUFFIX = "LocksImpl";
-
     private static final Set<Class<?>> LOCK_ENTRY_POINTS = Set.of(AccountLocks.class, PlannerLocks.class);
 
     private static final Set<Class<?>> STATEMENT_EXECUTORS_OTHER_THAN_THE_ENTITY_MANAGER = Set.of(
@@ -58,29 +53,18 @@ class LockProofRuleTest {
     private static final Set<String> PROOFS = Set.of(
             "org.danteplanner.backend.user.api.HeldAccount",
             "org.danteplanner.backend.user.api.OwnedAccount",
-            "org.danteplanner.backend.planner.repository.LockedPlanner");
+            "org.danteplanner.backend.planner.repository.LockedPlanner",
+            "org.danteplanner.backend.shared.lock.LockOrder$Witness");
 
     private static final JavaClasses FIXTURE_CLASSES =
             new ClassFileImporter().importPackages("org.danteplanner.fixture.lockproof");
 
-    static final ArchRule PROOF_FACTORIES_ARE_CALLED_ONLY_BY_LOCK_FRAGMENTS =
-            classes()
-                    .should(callOrReferenceProofFactoriesOnlyFromLockFragments())
-                    .as("a static proof factory is called or referenced only by a lock fragment (a non-interface class"
-                            + " in a repository package implementing AccountLocks or PlannerLocks) or by a proof type");
-
-    static final ArchRule FRAGMENT_NAMES_AND_ENTRY_POINTS_BELONG_TO_LOCK_FRAGMENTS =
-            classes()
-                    .should(beALockFragmentWhenNamedOrImplementedLikeOne())
-                    .as("a class whose name ends in LocksImpl, and a non-interface class implementing AccountLocks or"
-                            + " PlannerLocks, is a lock fragment: a non-interface class in a repository package"
-                            + " implementing AccountLocks or PlannerLocks");
-
     static final ArchRule LOCK_FRAGMENTS_EXECUTE_ONLY_THROUGH_THE_ENTITY_MANAGER =
             classes()
                     .should(dependOnNoOtherStatementExecutorInALockFragment())
-                    .as("a lock fragment depends on nothing assignable to JdbcOperations, NamedParameterJdbcOperations,"
-                            + " JdbcClient, DataSource, Connection, EntityManagerFactory or a Spring Data repository");
+                    .as("a lock fragment (a class implementing AccountLocks or PlannerLocks) depends on nothing"
+                            + " assignable to JdbcOperations, NamedParameterJdbcOperations, JdbcClient, DataSource,"
+                            + " Connection, EntityManagerFactory or a Spring Data repository");
 
     static final ArchRule LOCK_STATEMENTS_RUN_ONLY_UNDER_THE_LOCK_ORDER =
             classes()
@@ -91,75 +75,18 @@ class LockProofRuleTest {
     static final ArchRule NO_FIELD_HOLDS_A_PROOF =
             classes()
                     .should(declareNoProofField())
-                    .as("no field's type involves a lock proof, as itself, a type argument or an array component");
+                    .as("no field outside a lock proof has a type involving a lock proof or a lock witness, as"
+                            + " itself, a type argument or an array component");
 
     static final ArchRule NO_CONTROLLER_HANDLES_A_PROOF =
             classes()
                     .should(handleNoProofInAController())
-                    .as("no controller method's parameter or return type involves a lock proof");
+                    .as("no controller method's parameter or return type involves a lock proof or a lock witness");
 
     static final ArchRule NO_TRANSACTIONAL_METHOD_RETURNS_A_PROOF =
             classes()
                     .should(returnNoProofAcrossATransactionBoundary())
-                    .as("no non-private @Transactional method's return type involves a lock proof");
-
-    @Test
-    void production_WhenScanned_MakesProofsOnlyInLockFragments() {
-        assertThatCode(() -> PROOF_FACTORIES_ARE_CALLED_ONLY_BY_LOCK_FRAGMENTS.check(ImportedClasses.production()))
-                .doesNotThrowAnyException();
-    }
-
-    @Test
-    void fixture_WhenAProofFactoryIsCalledOutsideALockFragment_FailsNamingTheCaller() {
-        assertThatThrownBy(() -> PROOF_FACTORIES_ARE_CALLED_ONLY_BY_LOCK_FRAGMENTS.check(FIXTURE_CLASSES))
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining(FIXTURE + "$ForgedProof.forged()");
-    }
-
-    @Test
-    void fixture_WhenAProofFactoryIsReferencedOutsideALockFragment_FailsNamingTheReference() {
-        assertThatThrownBy(() -> PROOF_FACTORIES_ARE_CALLED_ONLY_BY_LOCK_FRAGMENTS.check(FIXTURE_CLASSES))
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining(FIXTURE + "$ReferencedFactory.factory()");
-    }
-
-    @Test
-    void production_WhenScanned_NamesOrImplementsLikeAFragmentOnlyInLockFragments() {
-        assertThatCode(() -> FRAGMENT_NAMES_AND_ENTRY_POINTS_BELONG_TO_LOCK_FRAGMENTS.check(ImportedClasses.production()))
-                .doesNotThrowAnyException();
-    }
-
-    @Test
-    void fixture_WhenAClassTakesTheFragmentNameWithoutAnEntryPoint_FailsNamingTheClass() {
-        assertThatThrownBy(() -> FRAGMENT_NAMES_AND_ENTRY_POINTS_BELONG_TO_LOCK_FRAGMENTS.check(FIXTURE_CLASSES))
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining(FIXTURE + "$ForgedLocksImpl is named like a lock fragment or implements an"
-                        + " entry point but is not a lock fragment");
-    }
-
-    @Test
-    void fixture_WhenAnEntryPointIsImplementedOutsideARepositoryPackage_FailsNamingTheClass() {
-        assertThatThrownBy(() -> FRAGMENT_NAMES_AND_ENTRY_POINTS_BELONG_TO_LOCK_FRAGMENTS.check(FIXTURE_CLASSES))
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining(FIXTURE + "$TrustedLocks is named like a lock fragment or implements an"
-                        + " entry point but is not a lock fragment")
-                .hasMessageNotContaining("LockFragmentFixtures")
-                .hasMessageContaining("(2 times)");
-    }
-
-    @Test
-    void fixture_WhenAClassTakesTheFragmentNameWithoutAnEntryPoint_LosesTheFactoryExemption() {
-        assertThatThrownBy(() -> PROOF_FACTORIES_ARE_CALLED_ONLY_BY_LOCK_FRAGMENTS.check(FIXTURE_CLASSES))
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining(FIXTURE + "$ForgedLocksImpl.assume(long)");
-    }
-
-    @Test
-    void fixture_WhenAnEntryPointIsImplementedOutsideARepositoryPackage_FailsNamingItsFactoryCall() {
-        assertThatThrownBy(() -> PROOF_FACTORIES_ARE_CALLED_ONLY_BY_LOCK_FRAGMENTS.check(FIXTURE_CLASSES))
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining(FIXTURE + "$TrustedLocks.hold(long)");
-    }
+                    .as("no non-private @Transactional method's return type involves a lock proof or a lock witness");
 
     @Test
     void production_WhenScanned_RunsFragmentStatementsOnlyThroughTheEntityManager() {
@@ -208,6 +135,13 @@ class LockProofRuleTest {
         assertThatThrownBy(() -> NO_FIELD_HOLDS_A_PROOF.check(FIXTURE_CLASSES))
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining(FIXTURE + "$KeptProof.kept");
+    }
+
+    @Test
+    void fixture_WhenAFieldHoldsALockWitness_FailsNamingTheField() {
+        assertThatThrownBy(() -> NO_FIELD_HOLDS_A_PROOF.check(FIXTURE_CLASSES))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(FIXTURE + "$KeptWitness.kept");
     }
 
     @Test
@@ -271,31 +205,6 @@ class LockProofRuleTest {
                 .hasMessageContaining(FIXTURE + "$PackagePrivateTransactionalProofReturner.held(");
     }
 
-    private static ArchCondition<JavaClass> callOrReferenceProofFactoriesOnlyFromLockFragments() {
-        return new ArchCondition<>("call or reference proof factories only from lock fragments") {
-            @Override
-            public void check(JavaClass origin, ConditionEvents events) {
-                if (isLockFragment(origin) || isProof(origin)) {
-                    return;
-                }
-                Stream.<JavaAccess<?>>concat(
-                                origin.getMethodCallsFromSelf().stream(),
-                                origin.getMethodReferencesFromSelf().stream())
-                        .filter(access -> isProof(access.getTargetOwner()))
-                        .filter(access -> factoryTarget(access).isPresent())
-                        .forEach(access -> events.add(SimpleConditionEvent.violated(access, access.getDescription())));
-            }
-        };
-    }
-
-    private static Optional<JavaMethod> factoryTarget(JavaAccess<?> access) {
-        return access.getTarget().resolveMember()
-                .filter(JavaMethod.class::isInstance)
-                .map(JavaMethod.class::cast)
-                .filter(method -> method.getModifiers().contains(JavaModifier.STATIC)
-                        && isProof(method.getRawReturnType()));
-    }
-
     private static ArchCondition<JavaClass> reachTheEntityManagerOnlyThroughLockOrder() {
         return new ArchCondition<>("reach the entity manager only through LockOrder.acquire") {
             @Override
@@ -332,6 +241,9 @@ class LockProofRuleTest {
         return new ArchCondition<>("declare no field whose type involves a proof") {
             @Override
             public void check(JavaClass origin, ConditionEvents events) {
+                if (isProof(origin)) {
+                    return;
+                }
                 origin.getFields().stream()
                         .filter(field -> involvesProof(field.getType()))
                         .forEach(field -> events.add(SimpleConditionEvent.violated(field,
@@ -374,20 +286,6 @@ class LockProofRuleTest {
         return method.isAnnotatedWith(Transactional.class) || method.getOwner().isAnnotatedWith(Transactional.class);
     }
 
-    private static ArchCondition<JavaClass> beALockFragmentWhenNamedOrImplementedLikeOne() {
-        return new ArchCondition<>("be a lock fragment when named like one or implementing an entry point") {
-            @Override
-            public void check(JavaClass origin, ConditionEvents events) {
-                boolean looksLikeAFragment = origin.getSimpleName().endsWith(LOCK_FRAGMENT_SUFFIX)
-                        || !origin.isInterface() && implementsAnEntryPoint(origin);
-                if (looksLikeAFragment && !isLockFragment(origin)) {
-                    events.add(SimpleConditionEvent.violated(origin, origin.getName()
-                            + " is named like a lock fragment or implements an entry point but is not a lock fragment"));
-                }
-            }
-        };
-    }
-
     private static ArchCondition<JavaClass> dependOnNoOtherStatementExecutorInALockFragment() {
         return new ArchCondition<>("depend on no statement executor but the EntityManager in a lock fragment") {
             @Override
@@ -405,13 +303,7 @@ class LockProofRuleTest {
     }
 
     private static boolean isLockFragment(JavaClass type) {
-        return !type.isInterface()
-                && type.getPackageName().matches(".*\\.repository(\\..*)?")
-                && implementsAnEntryPoint(type);
-    }
-
-    private static boolean implementsAnEntryPoint(JavaClass type) {
-        return LOCK_ENTRY_POINTS.stream().anyMatch(entryPoint -> type.isAssignableTo(entryPoint));
+        return !type.isInterface() && LOCK_ENTRY_POINTS.stream().anyMatch(type::isAssignableTo);
     }
 
     private static boolean involvesProof(JavaType type) {

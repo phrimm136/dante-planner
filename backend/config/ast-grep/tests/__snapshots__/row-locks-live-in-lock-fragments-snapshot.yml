@@ -1,11 +1,23 @@
 id: row-locks-live-in-lock-fragments
 snapshots:
+  "class AccountLocksImpl implements AccountLocks {\n  static final class Helper {\n    List<Long> lock(long id) {\n      return jdbc.queryForList(\"SELECT id FROM users WHERE id = ? FOR UPDATE\", Long.class, id);\n    }\n  }\n}\n":
+    labels:
+    - source: "\"SELECT id FROM users WHERE id = ? FOR UPDATE\""
+      style: primary
+      start: 141
+      end: 187
   "class CommentLocksImpl {\n  List<Long> lock(long id) {\n    return jdbc.queryForList(\"SELECT id FROM users WHERE id = ? FOR UPDATE\", Long.class, id);\n  }\n}\n":
     labels:
     - source: "\"SELECT id FROM users WHERE id = ? FOR UPDATE\""
       style: primary
       start: 83
       end: 129
+  "class PlannerLocksImpl implements PlannerLocks {\n  Runnable later(UUID id) {\n    return new Runnable() {\n      public void run() {\n        entityManager.find(Planner.class, id, LockModeType.PESSIMISTIC_WRITE);\n      }\n    };\n  }\n}\n":
+    labels:
+    - source: PESSIMISTIC_WRITE
+      style: primary
+      start: 190
+      end: 207
   "class PlannerService {\n  void lock() {\n    jdbc.queryForList(\"SELECT * FROM planner_content WHERE planner_id = ? FOR UPDATE OF c\");\n  }\n}\n":
     labels:
     - source: "\"SELECT * FROM planner_content WHERE planner_id = ? FOR UPDATE OF c\""
