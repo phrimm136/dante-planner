@@ -1,5 +1,6 @@
 package org.danteplanner.backend.comment.service;
 
+import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.sse.AbstractSseService;
 import org.danteplanner.backend.shared.sse.SseCapacityExceededException;
 import org.danteplanner.backend.shared.sse.SseChannelHandler;
@@ -55,14 +56,14 @@ public class PlannerCommentSseService extends AbstractSseService<UUID> implement
     }
 
     private int sendToSubscribers(UUID plannerId, CopyOnWriteArrayList<EmitterEntry> subscribers,
-                                  String eventName, String jsonData, SseEnvelope.UserExclusion exclusion) {
+                                  SseEventType eventType, String jsonData, SseEnvelope.UserExclusion exclusion) {
         int sent = 0;
         for (EmitterEntry entry : subscribers) {
             if (exclusion.excludes(entry.subscriber())) {
                 continue;
             }
 
-            switch (deliver(plannerId, entry, SseEmitter.event().name(eventName).data(jsonData),
+            switch (deliver(plannerId, entry, SseEmitter.event().name(eventType.getValue()).data(jsonData),
                     StreamEnd.SEND_FAILED)) {
                 case SENT -> sent++;
                 case FAILED -> { }
@@ -72,10 +73,10 @@ public class PlannerCommentSseService extends AbstractSseService<UUID> implement
         return sent;
     }
 
-    public void broadcast(UUID plannerId, String eventType, Object payload, SseEnvelope.UserExclusion exclusion) {
+    public void broadcast(UUID plannerId, SseEventType eventType, Object payload, SseEnvelope.UserExclusion exclusion) {
         var subscribers = emitters.get(plannerId);
         if (subscribers == null || subscribers.isEmpty()) {
-            log.debug("No subscribers for planner {} comment event {}", plannerId, eventType);
+            log.debug("No subscribers for planner {} comment event {}", plannerId, eventType.getValue());
             return;
         }
 
@@ -83,7 +84,7 @@ public class PlannerCommentSseService extends AbstractSseService<UUID> implement
         try {
             jsonData = objectMapper.writeValueAsString(payload);
         } catch (JacksonException e) {
-            log.error("Failed to serialize comment event {} for planner {}", eventType, plannerId, e);
+            log.error("Failed to serialize comment event {} for planner {}", eventType.getValue(), plannerId, e);
             return;
         }
 
@@ -92,7 +93,7 @@ public class PlannerCommentSseService extends AbstractSseService<UUID> implement
 
     @Override
     public void deliver(SseEnvelope.CommentEvent event, Object clientPayload) {
-        broadcast(event.plannerId(), event.type().getValue(), clientPayload,
+        broadcast(event.plannerId(), event.type(), clientPayload,
                 event.exclusion());
     }
 

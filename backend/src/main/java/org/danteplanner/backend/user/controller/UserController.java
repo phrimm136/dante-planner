@@ -11,6 +11,7 @@ import org.danteplanner.backend.user.api.SessionEndHandler.SessionToken;
 
 import org.danteplanner.backend.shared.restriction.RestrictionExempt;
 import org.danteplanner.backend.shared.ratelimit.RateLimitPolicy;
+import org.danteplanner.backend.shared.config.DeviceId;
 import org.danteplanner.backend.shared.config.EpithetConfig;
 import org.danteplanner.backend.user.api.SessionEndHandler;
 import org.danteplanner.backend.user.api.dto.UserResponse;
@@ -38,6 +39,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/user")
@@ -92,10 +94,11 @@ public class UserController {
     public ResponseEntity<UserDeletionResponse> deleteMyAccount(
             Viewer.Member member,
             HttpServletRequest request,
-            HttpServletResponse response) {
+            HttpServletResponse response,
+            @DeviceId UUID deviceId) {
         Instant permanentDeleteAt = lifecycleService.deleteAccount(member.userId());
 
-        sessionEndHandler.endSession(sessionTokens(request));
+        sessionEndHandler.endSession(sessionTokens(request), deviceId);
         cookieUtils.clearAuthCookies(response);
 
         return ResponseEntity.ok(new UserDeletionResponse(

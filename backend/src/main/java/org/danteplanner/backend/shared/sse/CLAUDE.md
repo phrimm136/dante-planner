@@ -1,6 +1,8 @@
 # SSE
 
-- Emitters live in a per-key registry: extend `AbstractSseService<K>` (ConcurrentHashMap keyed by user/planner ID, one entry per connection; the device id on an entry is a log label and never a key). Never build a parallel emitter list or a flat broadcast collection.
+- Emitters live in a per-key registry: extend `AbstractSseService<K>` (ConcurrentHashMap keyed by user/planner ID, one entry per connection; the device id on an entry is client-supplied: a log label, and the one thing that narrows a session end inside the authenticated user's own entries, never a key and never a way to reach another user's stream). Never build a parallel emitter list or a flat broadcast collection.
 - An emitter's lifetime and the wait a drained client is told come from `StreamSpread`, drawn per connection — never a fixed timeout, and never a per-endpoint one: streams that open together must not end together.
 - Cross-node fan-out is Redis pub/sub via `SsePublisher`/`SseRedisSubscriber`. Never add an in-process-only broadcast path — it silently drops clients connected to other nodes.
+- `SsePublisher` carries observer events and is called only from the outbox's push queue. `SessionStreamEnder` is the one other sender: it ends the streams of a revoked session and is called only from the revocation service, as a guard beside the revocation (`EffectPlacementTest` states what qualifies). Both send through `SseEnvelopeSender`, which nothing else builds or calls, and nothing else calls `SseChannelSender`. The observer publisher retries a failed send; the guard sends once.
+- Client event types are `SseEventType`; server-only types are `ServerEventType`, which no envelope a caller types and no emitter send accepts. The client vocabulary file lists `SseEventType` only.
 - Emitter disconnect/timeout is expected churn: the exception goes to `log.debug`, never Sentry. The registry writes the one INFO line a stream gets when it ends (cause and age); do not add another.

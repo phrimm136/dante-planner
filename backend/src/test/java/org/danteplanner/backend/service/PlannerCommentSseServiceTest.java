@@ -10,6 +10,7 @@ import tools.jackson.databind.ObjectMapper;
 import org.danteplanner.backend.planner.api.PlannerAccess;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.service.PlannerAccessGuard;
+import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.sse.SseCapacityExceededException;
 import org.danteplanner.backend.shared.sse.SseEnvelope;
 import org.danteplanner.backend.shared.sse.StreamSpread;
@@ -178,7 +179,7 @@ class PlannerCommentSseServiceTest {
             emitter.complete();
             assertThat(service.getSubscriberCount(plannerId)).isEqualTo(1);
 
-            service.broadcast(plannerId, "comment:added", Map.of("id", UUID.randomUUID().toString()), new SseEnvelope.UserExclusion.None());
+            service.broadcast(plannerId, SseEventType.COMMENT_ADDED, Map.of("id", UUID.randomUUID().toString()), new SseEnvelope.UserExclusion.None());
 
             assertThat(service.getSubscriberCount(plannerId)).isZero();
         }
@@ -190,19 +191,19 @@ class PlannerCommentSseServiceTest {
             SseEmitter secondTab = service.subscribe(plannerId, deviceId, GUEST);
             firstTab.complete();
 
-            service.broadcast(plannerId, "comment:added", Map.of("id", "c1"), new SseEnvelope.UserExclusion.None());
+            service.broadcast(plannerId, SseEventType.COMMENT_ADDED, Map.of("id", "c1"), new SseEnvelope.UserExclusion.None());
 
             assertThat(service.getSubscriberCount(plannerId)).isEqualTo(1);
 
             secondTab.complete();
-            service.broadcast(plannerId, "comment:added", Map.of("id", "c2"), new SseEnvelope.UserExclusion.None());
+            service.broadcast(plannerId, SseEventType.COMMENT_ADDED, Map.of("id", "c2"), new SseEnvelope.UserExclusion.None());
 
             assertThat(service.getSubscriberCount(plannerId)).isZero();
         }
 
         @Test
         void broadcast_WhenNoSubscribers_DoesNothing() {
-            assertThatCode(() -> service.broadcast(plannerId, "comment:added", Map.of("id", UUID.randomUUID().toString()), new SseEnvelope.UserExclusion.None()))
+            assertThatCode(() -> service.broadcast(plannerId, SseEventType.COMMENT_ADDED, Map.of("id", UUID.randomUUID().toString()), new SseEnvelope.UserExclusion.None()))
                     .doesNotThrowAnyException();
             assertThat(service.getSubscriberCount(plannerId)).isZero();
         }
@@ -214,7 +215,7 @@ class PlannerCommentSseServiceTest {
                     new PlannerCommentSseService(failingMapper, plannerAccessGuard, SAME_THREAD, SPREAD, CLOCK);
             failingService.subscribe(plannerId, UUID.randomUUID(), GUEST);
 
-            assertThatCode(() -> failingService.broadcast(plannerId, "comment:added", Map.of("id", UUID.randomUUID().toString()), new SseEnvelope.UserExclusion.None()))
+            assertThatCode(() -> failingService.broadcast(plannerId, SseEventType.COMMENT_ADDED, Map.of("id", UUID.randomUUID().toString()), new SseEnvelope.UserExclusion.None()))
                     .doesNotThrowAnyException();
             assertThat(failingService.getSubscriberCount(plannerId)).isEqualTo(1);
         }
@@ -285,7 +286,7 @@ class PlannerCommentSseServiceTest {
             reader.complete();
             guest.complete();
 
-            service.broadcast(plannerId, "comment:added", Map.of("id", "c1"), new SseEnvelope.UserExclusion.User(author));
+            service.broadcast(plannerId, SseEventType.COMMENT_ADDED, Map.of("id", "c1"), new SseEnvelope.UserExclusion.User(author));
 
             assertThat(service.getSubscriberCount(plannerId)).isEqualTo(2);
         }

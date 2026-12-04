@@ -2,12 +2,12 @@ package org.danteplanner.backend.user.effect;
 
 import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.outbox.entity.DomainEvent;
 import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
 import org.danteplanner.backend.shared.outbox.service.DomainEventPayloadReader;
 import org.danteplanner.backend.shared.outbox.service.EffectPushQueue;
+import org.danteplanner.backend.shared.sse.ServerEventType;
 import org.danteplanner.backend.shared.sse.SseChannel;
 import org.danteplanner.backend.shared.sse.SseEnvelope;
 import org.danteplanner.backend.shared.sse.SsePublisher;
@@ -45,7 +45,7 @@ class SettingsChangedEffectTest {
         pushes.flush();
 
         assertThat(sseChannel.envelopes(SseChannel.USER)).containsExactly(
-                new SseEnvelope.Wire(SseEventType.SETTINGS_INVALIDATED, 7L, null, null, null, null));
+                new SseEnvelope.Wire(ServerEventType.SETTINGS_INVALIDATED.getValue(), 7L, null, null, null, null, null));
     }
 
     @Test

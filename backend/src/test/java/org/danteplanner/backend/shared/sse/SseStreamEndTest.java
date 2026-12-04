@@ -170,6 +170,36 @@ class SseStreamEndTest {
     }
 
     @Test
+    void endMatching_WhenTheSessionEnds_LogsSessionEndedWithItsAge() throws IOException {
+        service.register(KEY, DEVICE, new Viewer.Guest());
+        clock.advance(AGE);
+
+        List<String> lines = infoLines(service::endSession);
+
+        assertThat(lines).containsExactly(ENDED.formatted("SESSION_ENDED"));
+    }
+
+    @Test
+    void completion_WhenItFollowsTheSessionEndThatAlreadyEndedTheStream_LogsNothingMore() throws Exception {
+        Served served = serve();
+        clock.advance(AGE);
+
+        List<String> lines = infoLines(() -> {
+            service.endSession();
+            served.complete();
+        });
+
+        assertThat(lines).containsExactly(ENDED.formatted("SESSION_ENDED"));
+    }
+
+    @Test
+    void endMatching_WhenTheKeyHoldsNoStream_LogsNothing() {
+        List<String> lines = infoLines(service::endSession);
+
+        assertThat(lines).isEmpty();
+    }
+
+    @Test
     void remove_WhenTheEntryIsAlreadyGone_LogsOnce() throws IOException {
         service.register(KEY, DEVICE, new Viewer.Guest());
         AbstractSseService.EmitterEntry entry = service.onlyEntry();
@@ -283,6 +313,10 @@ class SseStreamEndTest {
         private void sendEvent() {
             new CopyOnWriteArrayList<>(emitters.get(KEY)).forEach(entry ->
                     deliver(KEY, entry, SseEmitter.event().name("comment:added").data("{}"), StreamEnd.SEND_FAILED));
+        }
+
+        private void endSession() {
+            endMatching(KEY, entry -> true, StreamEnd.SESSION_ENDED);
         }
 
         private void drain() {

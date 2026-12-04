@@ -38,7 +38,7 @@ describe('SseEventTypeSchema', () => {
 describe('SseEnvelopeSchema', () => {
   it('accepts an envelope carrying every optional field', () => {
     const result = SseEnvelopeSchema.safeParse({
-      type: 'settings:invalidated',
+      type: 'comment:added',
       userId: 1,
       plannerId: 'pl',
       entityId: 'e1',

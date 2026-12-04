@@ -109,6 +109,13 @@ public class RecordingTokenBlacklist extends TokenBlacklistService {
                 : RevocationOutcome.CLEAR;
     }
 
+    @Override
+    public RevocationOutcome familyRevocationCheck(String familyId) {
+        return revocations.contains(new LogoutRevocation.FamilyRevocation(familyId))
+                ? RevocationOutcome.REVOKED
+                : RevocationOutcome.CLEAR;
+    }
+
     public int size() {
         long now = clock.millis();
         return (int) expiries.values().stream().filter(expiresAt -> expiresAt > now).count();

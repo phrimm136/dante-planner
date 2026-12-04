@@ -23,6 +23,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.sse.SseChannel;
+import org.danteplanner.backend.shared.sse.ServerEventType;
 import org.danteplanner.backend.shared.sse.SseEnvelope;
 
 public final class SseTopicRecorder implements AutoCloseable {
@@ -78,7 +79,11 @@ public final class SseTopicRecorder implements AutoCloseable {
     }
 
     public List<SseEnvelope.Wire> userEvents(Long userId, SseEventType type) {
-        return envelopes.userEvents(userId, type);
+        return envelopes.userEvents(userId, type.getValue());
+    }
+
+    public List<SseEnvelope.Wire> userEvents(Long userId, ServerEventType type) {
+        return envelopes.userEvents(userId, type.getValue());
     }
 
     public List<SseEnvelope.Wire> commentEvents(UUID plannerId) {
@@ -86,7 +91,7 @@ public final class SseTopicRecorder implements AutoCloseable {
     }
 
     public List<SseEnvelope.Wire> commentEvents(UUID plannerId, SseEventType type) {
-        return envelopes.commentEvents(plannerId, type);
+        return envelopes.commentEvents(plannerId, type.getValue());
     }
 
     public List<SseEnvelope.Wire> broadcasts(Predicate<SseEnvelope.Wire> envelope) {
@@ -94,21 +99,29 @@ public final class SseTopicRecorder implements AutoCloseable {
     }
 
     public List<SseEnvelope.Wire> broadcasts(SseEventType type, Predicate<Object> payload) {
-        return envelopes.broadcasts(type, payload);
+        return envelopes.broadcasts(type.getValue(), payload);
     }
 
     public List<SseEnvelope.Wire> awaitUserEvents(Long userId, SseEventType type, Duration timeout) {
+        return awaitUserEvents(userId, type.getValue(), timeout);
+    }
+
+    public List<SseEnvelope.Wire> awaitUserEvents(Long userId, ServerEventType type, Duration timeout) {
+        return awaitUserEvents(userId, type.getValue(), timeout);
+    }
+
+    private List<SseEnvelope.Wire> awaitUserEvents(Long userId, String type, Duration timeout) {
         return envelopes.await(() -> envelopes.userEvents(userId, type), timeout,
                 "a " + type + " envelope for user " + userId);
     }
 
     public List<SseEnvelope.Wire> awaitCommentEvents(UUID plannerId, SseEventType type, Duration timeout) {
-        return envelopes.await(() -> envelopes.commentEvents(plannerId, type), timeout,
+        return envelopes.await(() -> envelopes.commentEvents(plannerId, type.getValue()), timeout,
                 "a " + type + " envelope for planner " + plannerId);
     }
 
     public List<SseEnvelope.Wire> awaitBroadcasts(SseEventType type, Predicate<Object> payload, Duration timeout) {
-        return envelopes.await(() -> envelopes.broadcasts(type, payload), timeout,
+        return envelopes.await(() -> envelopes.broadcasts(type.getValue(), payload), timeout,
                 "a matching " + type + " broadcast");
     }
 
@@ -162,8 +175,8 @@ public final class SseTopicRecorder implements AutoCloseable {
             return matching(SseChannel.USER, envelope -> Objects.equals(envelope.userId(), userId));
         }
 
-        List<SseEnvelope.Wire> userEvents(Long userId, SseEventType type) {
-            return matching(SseChannel.USER, envelope -> envelope.type() == type
+        List<SseEnvelope.Wire> userEvents(Long userId, String type) {
+            return matching(SseChannel.USER, envelope -> envelope.type().equals(type)
                     && Objects.equals(envelope.userId(), userId));
         }
 
@@ -171,8 +184,8 @@ public final class SseTopicRecorder implements AutoCloseable {
             return matching(SseChannel.COMMENT, envelope -> plannerId.toString().equals(envelope.plannerId()));
         }
 
-        List<SseEnvelope.Wire> commentEvents(UUID plannerId, SseEventType type) {
-            return matching(SseChannel.COMMENT, envelope -> envelope.type() == type
+        List<SseEnvelope.Wire> commentEvents(UUID plannerId, String type) {
+            return matching(SseChannel.COMMENT, envelope -> envelope.type().equals(type)
                     && plannerId.toString().equals(envelope.plannerId()));
         }
 
@@ -180,8 +193,8 @@ public final class SseTopicRecorder implements AutoCloseable {
             return matching(SseChannel.BROADCAST, envelope);
         }
 
-        List<SseEnvelope.Wire> broadcasts(SseEventType type, Predicate<Object> payload) {
-            return matching(SseChannel.BROADCAST, envelope -> envelope.type() == type
+        List<SseEnvelope.Wire> broadcasts(String type, Predicate<Object> payload) {
+            return matching(SseChannel.BROADCAST, envelope -> envelope.type().equals(type)
                     && payload.test(envelope.payload()));
         }
 

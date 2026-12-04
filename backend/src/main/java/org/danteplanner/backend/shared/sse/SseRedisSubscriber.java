@@ -13,6 +13,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 
+import org.danteplanner.backend.shared.entity.SseEventType;
+
 @Component
 @RequiredArgsConstructor
 @Slf4j
@@ -36,21 +38,21 @@ public class SseRedisSubscriber implements MessageListener {
 
         switch (envelope) {
             case SseEnvelope.CommentEvent event -> commentChannelHandler.deliver(event,
-                    clientPayload(event, event.payload(), ClientSseEvent.from(event)));
-            case SseEnvelope.Broadcast broadcast -> sseService.broadcastToAll(broadcast.exclusion(),
-                    broadcast.type().getValue(),
-                    clientPayload(broadcast, broadcast.payload(), ClientSseEvent.from(broadcast)));
+                    clientPayload(event.type(), event.payload(), ClientSseEvent.from(event)));
+            case SseEnvelope.Broadcast broadcast -> sseService.broadcastToAll(broadcast.exclusion(), broadcast.type(),
+                    clientPayload(broadcast.type(), broadcast.payload(), ClientSseEvent.from(broadcast)));
             case SseEnvelope.SettingsInvalidation invalidation ->
                     sseService.invalidateSettingsCache(invalidation.userId());
+            case SseEnvelope.SessionEnded ended -> sseService.endSessionStreams(ended.userId(), ended.scope());
             case SseEnvelope.AccountSuspended suspended -> sseService.notifyAccountSuspended(suspended.userId(),
-                    clientPayload(suspended, suspended.payload(), ClientSseEvent.from(suspended)));
-            case SseEnvelope.UserEvent event -> sseService.sendToUser(event.userId(),
-                    event.type().getValue(), clientPayload(event, event.payload(), ClientSseEvent.from(event)));
+                    clientPayload(suspended.type(), suspended.payload(), ClientSseEvent.from(suspended)));
+            case SseEnvelope.UserEvent event -> sseService.sendToUser(event.userId(), event.type(),
+                    clientPayload(event.type(), event.payload(), ClientSseEvent.from(event)));
         }
     }
 
-    private static Object clientPayload(SseEnvelope envelope, Object payload, ClientSseEvent event) {
-        return switch (envelope.type().payloadDelivery()) {
+    private static Object clientPayload(SseEventType type, Object payload, ClientSseEvent event) {
+        return switch (type.payloadDelivery()) {
             case RAW -> payload;
             case ENVELOPE -> event;
         };

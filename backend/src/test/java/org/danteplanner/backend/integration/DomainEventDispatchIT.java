@@ -12,6 +12,7 @@ import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.outbox.repository.DomainEventRepository;
 import org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher;
+import org.danteplanner.backend.shared.sse.ServerEventType;
 import org.danteplanner.backend.shared.sse.SseEnvelope;
 import org.danteplanner.backend.support.Hang;
 import org.danteplanner.backend.support.LockWaits;
@@ -228,7 +229,9 @@ class DomainEventDispatchIT extends SharedMySqlContainerSupport {
                 owner.getId(), comment.getId().toString(), NotificationType.COMMENT_RECEIVED))
                 .isEmpty();
         recorder.fence();
-        assertThat(recorder.userEvents(owner.getId())).isEmpty();
+        assertThat(recorder.userEvents(owner.getId())).extracting(SseEnvelope.Wire::type)
+                .as("the deactivation's own session end, and no notification")
+                .containsExactly(ServerEventType.SESSION_ENDED.getValue());
     }
 
     @Test
@@ -259,7 +262,9 @@ class DomainEventDispatchIT extends SharedMySqlContainerSupport {
                 parentAuthor.getId(), reply.getId().toString(), NotificationType.REPLY_RECEIVED))
                 .isEmpty();
         recorder.fence();
-        assertThat(recorder.userEvents(parentAuthor.getId())).isEmpty();
+        assertThat(recorder.userEvents(parentAuthor.getId())).extracting(SseEnvelope.Wire::type)
+                .as("the deactivation's own session end, and no notification")
+                .containsExactly(ServerEventType.SESSION_ENDED.getValue());
     }
 
     @Test

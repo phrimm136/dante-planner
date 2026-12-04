@@ -3,6 +3,5 @@
   "comment:added",
   "notify:comment",
   "notify:published",
-  "notify:recommended",
-  "settings:invalidated"
+  "notify:recommended"
 ]

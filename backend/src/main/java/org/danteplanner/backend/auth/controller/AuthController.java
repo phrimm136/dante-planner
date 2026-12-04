@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.danteplanner.backend.user.api.SessionEndHandler.SessionToken;
 import org.danteplanner.backend.shared.restriction.RestrictionExempt;
+import org.danteplanner.backend.shared.config.DeviceId;
 import org.danteplanner.backend.shared.config.FrontendProperties;
 import org.danteplanner.backend.shared.config.LoginRedirect;
 import org.danteplanner.backend.shared.config.JwtProperties;
@@ -39,6 +40,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -148,8 +150,9 @@ public class AuthController {
     @RateLimitExempt
     @RestrictionExempt(reason = "authentication")
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(HttpServletRequest request, HttpServletResponse response) {
-        sessionRevocationService.logout(sessionTokens(request));
+    public ResponseEntity<Void> logout(HttpServletRequest request, HttpServletResponse response,
+            @DeviceId UUID deviceId) {
+        sessionRevocationService.logout(sessionTokens(request), deviceId);
 
         cookieUtils.clearAuthCookies(response);
 

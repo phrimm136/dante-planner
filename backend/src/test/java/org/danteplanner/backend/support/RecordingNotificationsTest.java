@@ -79,7 +79,7 @@ class RecordingNotificationsTest {
 
         assertThat(notifications.calls()).containsExactly(new PlannerRecommended(PLANNER_ID, TITLE, OWNER_ID));
         assertThat(sender.envelopes(SseChannel.USER)).singleElement().satisfies(envelope -> {
-            assertThat(envelope.type()).isEqualTo(SseEventType.NOTIFY_RECOMMENDED);
+            assertThat(envelope.type()).isEqualTo(SseEventType.NOTIFY_RECOMMENDED.getValue());
             assertThat(envelope.userId()).isEqualTo(OWNER_ID);
         });
     }

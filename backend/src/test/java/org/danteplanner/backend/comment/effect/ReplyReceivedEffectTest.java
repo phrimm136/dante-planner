@@ -103,10 +103,10 @@ class ReplyReceivedEffectTest {
                 REPLY_ID, reply.publicId(), PLANNER_ID, "Test Planner", "A reply", PARENT_AUTHOR_ID));
         assertThat(sseChannel.envelopes(SseChannel.USER))
                 .extracting(SseEnvelope.Wire::type, SseEnvelope.Wire::userId)
-                .containsExactly(tuple(SseEventType.NOTIFY_COMMENT, PARENT_AUTHOR_ID));
+                .containsExactly(tuple(SseEventType.NOTIFY_COMMENT.getValue(), PARENT_AUTHOR_ID));
         assertThat(sseChannel.envelopes(SseChannel.COMMENT))
                 .extracting(SseEnvelope.Wire::type, SseEnvelope.Wire::plannerId, SseEnvelope.Wire::excludeUserId)
-                .containsExactly(tuple(SseEventType.COMMENT_ADDED, PLANNER_ID.toString(), REPLIER_ID));
+                .containsExactly(tuple(SseEventType.COMMENT_ADDED.getValue(), PLANNER_ID.toString(), REPLIER_ID));
     }
 
     @Test
@@ -119,7 +119,7 @@ class ReplyReceivedEffectTest {
         assertThat(sseChannel.envelopes(SseChannel.USER)).isEmpty();
         assertThat(sseChannel.envelopes(SseChannel.COMMENT))
                 .extracting(SseEnvelope.Wire::type, SseEnvelope.Wire::plannerId, SseEnvelope.Wire::excludeUserId)
-                .containsExactly(tuple(SseEventType.COMMENT_ADDED, PLANNER_ID.toString(), REPLIER_ID));
+                .containsExactly(tuple(SseEventType.COMMENT_ADDED.getValue(), PLANNER_ID.toString(), REPLIER_ID));
     }
 
     @Test
@@ -132,7 +132,7 @@ class ReplyReceivedEffectTest {
         assertThat(sseChannel.envelopes(SseChannel.USER)).isEmpty();
         assertThat(sseChannel.envelopes(SseChannel.COMMENT))
                 .extracting(SseEnvelope.Wire::type, SseEnvelope.Wire::plannerId, SseEnvelope.Wire::excludeUserId)
-                .containsExactly(tuple(SseEventType.COMMENT_ADDED, PLANNER_ID.toString(), REPLIER_ID));
+                .containsExactly(tuple(SseEventType.COMMENT_ADDED.getValue(), PLANNER_ID.toString(), REPLIER_ID));
     }
 
     @Test

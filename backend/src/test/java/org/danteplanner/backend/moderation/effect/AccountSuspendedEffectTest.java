@@ -149,8 +149,8 @@ class AccountSuspendedEffectTest {
             FreshnessDeclarations.clear();
         }
         assertThat(sseChannel.envelopes(SseChannel.USER)).containsExactly(new SseEnvelope.Wire(
-                SseEventType.ACCOUNT_SUSPENDED, timedOut.getId(), null, null, null, Map.of(
-                        "suspensionType", "TIMEOUT", "reason", REASON, "durationMinutes", TIMEOUT_MINUTES)));
+                SseEventType.ACCOUNT_SUSPENDED.getValue(), timedOut.getId(), null, null, null, Map.of(
+                        "suspensionType", "TIMEOUT", "reason", REASON, "durationMinutes", TIMEOUT_MINUTES), null));
     }
 
     @Test

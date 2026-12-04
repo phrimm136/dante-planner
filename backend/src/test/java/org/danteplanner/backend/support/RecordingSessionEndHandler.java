@@ -2,6 +2,7 @@ package org.danteplanner.backend.support;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import org.danteplanner.backend.user.api.SessionEndHandler;
 
@@ -18,7 +19,7 @@ public class RecordingSessionEndHandler implements SessionEndHandler {
     public record Failed(Operation operation, RuntimeException failure) implements Call {
     }
 
-    public record EndSession(List<SessionToken> tokens) implements Call {
+    public record EndSession(List<SessionToken> tokens, UUID deviceId) implements Call {
     }
 
     public record EndAllSessions(Long userId) implements Call {
@@ -48,10 +49,10 @@ public class RecordingSessionEndHandler implements SessionEndHandler {
     }
 
     @Override
-    public void endSession(List<SessionToken> tokens) {
+    public void endSession(List<SessionToken> tokens, UUID deviceId) {
         failures.throwIfScripted(Operation.END_SESSION,
                 failure -> journal.add(new Failed(Operation.END_SESSION, failure)));
-        journal.add(new EndSession(tokens));
+        journal.add(new EndSession(tokens, deviceId));
     }
 
     @Override

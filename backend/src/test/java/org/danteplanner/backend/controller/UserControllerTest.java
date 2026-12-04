@@ -86,6 +86,7 @@ class UserControllerTest {
     private static final Long TEST_USER_ID = 123L;
     private static final String TEST_ACCESS_TOKEN = "test-access-token";
     private static final String TEST_REFRESH_TOKEN = "test-refresh-token";
+    private static final UUID DEVICE_ID = UUID.fromString("00000000-0000-0000-0000-0000000000d1");
 
     @BeforeEach
     void setUp() {
@@ -125,7 +126,7 @@ class UserControllerTest {
             givenAnAccount(TEST_USER_ID);
 
             // Act
-            ResponseEntity<UserDeletionResponse> result = userController.deleteMyAccount(new Viewer.Member(TEST_USER_ID), request, response);
+            ResponseEntity<UserDeletionResponse> result = userController.deleteMyAccount(new Viewer.Member(TEST_USER_ID), request, response, DEVICE_ID);
 
             // Assert
             assertThat(result).isNotNull();
@@ -145,7 +146,7 @@ class UserControllerTest {
             givenAnAccount(TEST_USER_ID);
 
             // Act
-            userController.deleteMyAccount(new Viewer.Member(TEST_USER_ID), request, response);
+            userController.deleteMyAccount(new Viewer.Member(TEST_USER_ID), request, response, DEVICE_ID);
 
             // Assert - both auth cookies come back expired, so the browser drops them
             Cookie clearedAccess = response.getCookie(CookieConstants.ACCESS_TOKEN);
@@ -160,7 +161,8 @@ class UserControllerTest {
             assertThat(sessionEndHandler.calls()).containsExactly(
                     new EndAllSessions(TEST_USER_ID),
                     new EndSession(List.of(
-                            new SessionToken.Access(TEST_ACCESS_TOKEN), new SessionToken.Refresh(TEST_REFRESH_TOKEN))));
+                            new SessionToken.Access(TEST_ACCESS_TOKEN), new SessionToken.Refresh(TEST_REFRESH_TOKEN)),
+                            DEVICE_ID));
         }
 
         @Test
@@ -170,7 +172,7 @@ class UserControllerTest {
             TestDataFactory.softDelete(givenAnAccount(TEST_USER_ID), Instant.now(), originalScheduledAt);
 
             // Act
-            ResponseEntity<UserDeletionResponse> result = userController.deleteMyAccount(new Viewer.Member(TEST_USER_ID), request, response);
+            ResponseEntity<UserDeletionResponse> result = userController.deleteMyAccount(new Viewer.Member(TEST_USER_ID), request, response, DEVICE_ID);
 
             // Assert
             assertThat(result).isNotNull();
@@ -186,7 +188,7 @@ class UserControllerTest {
 
             // Act
             ResponseEntity<UserDeletionResponse> result =
-                    userController.deleteMyAccount(new Viewer.Member(userId), request, response);
+                    userController.deleteMyAccount(new Viewer.Member(userId), request, response, DEVICE_ID);
 
             // Assert
             verify(userRepository).softDelete(AccountMatchers.owned(userId), any(), eq(result.getBody().permanentDeleteAt()));
@@ -200,7 +202,7 @@ class UserControllerTest {
             givenAnAccount(TEST_USER_ID);
 
             // Act
-            ResponseEntity<UserDeletionResponse> result = userController.deleteMyAccount(new Viewer.Member(TEST_USER_ID), request, response);
+            ResponseEntity<UserDeletionResponse> result = userController.deleteMyAccount(new Viewer.Member(TEST_USER_ID), request, response, DEVICE_ID);
 
             // Assert
             assertThat(result.getBody().gracePeriodDays()).isEqualTo(customGracePeriod);

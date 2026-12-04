@@ -26,6 +26,7 @@ import org.danteplanner.backend.comment.service.CommentCommandService;
 import org.danteplanner.backend.config.TestConfig;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.shared.entity.SseEventType;
+import org.danteplanner.backend.shared.sse.ServerEventType;
 import org.danteplanner.backend.shared.sse.SseChannel;
 import org.danteplanner.backend.shared.sse.SseChannelSender;
 import org.danteplanner.backend.shared.sse.SsePublisher;
@@ -268,7 +269,7 @@ class SseFanoutIT extends CausalHarnessSupport {
         try (SseTopicRecorder recorder = SseTopicRecorder.open(sseConnectionFactory, objectMapper);
              SseStream stream = SseStream.user(port, session(user))) {
             assertThat(saveSettings(user, "{\"notifyComments\":false}")).isEqualTo(200);
-            recorder.awaitUserEvents(user.getId(), SseEventType.SETTINGS_INVALIDATED, Duration.ofSeconds(10));
+            recorder.awaitUserEvents(user.getId(), ServerEventType.SETTINGS_INVALIDATED, Duration.ofSeconds(10));
 
             ssePublisher.publishUserEvent(user.getId(), SseEventType.COMMENT_ADDED, entityId,
                     Map.of("plannerId", entityId));
@@ -280,20 +281,62 @@ class SseFanoutIT extends CausalHarnessSupport {
         }
     }
 
-    private int saveSettings(User user, String body) throws Exception {
-        MockHttpServletRequest csrf = CsrfMockMvcSupport.withCsrf().postProcessRequest(new MockHttpServletRequest());
-        String cookies = Stream.concat(Arrays.stream(session(user)), Arrays.stream(csrf.getCookies()))
-                .map(cookie -> cookie.getName() + "=" + cookie.getValue())
-                .collect(Collectors.joining("; "));
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/user/settings"))
-                .header("Cookie", cookies)
-                .header("Content-Type", "application/json")
-                .header(CsrfDoubleSubmitFilter.CSRF_HEADER, csrf.getHeader(CsrfDoubleSubmitFilter.CSRF_HEADER))
-                .PUT(HttpRequest.BodyPublishers.ofString(body))
+    @Test
+    void logout_WhenTheBrowserHoldsAnOpenStream_EndsItAndRefusesTheReconnect() throws Exception {
+        Cookie[] session = session(user("sse-logout"));
+
+        try (SseStream stream = SseStream.user(port, session)) {
+            assertThat(send(session, "POST", "/api/auth/logout", HttpRequest.BodyPublishers.noBody())).isEqualTo(204);
+
+            stream.awaitEnd();
+        }
+        assertThat(subscribeStatus(session)).isEqualTo(401);
+    }
+
+    @Test
+    void logoutAll_WhenAStreamIsOpen_EndsItAndRefusesTheReconnect() throws Exception {
+        Cookie[] session = session(user("sse-logout-all"));
+
+        try (SseStream stream = SseStream.user(port, session)) {
+            assertThat(send(session, "POST", "/api/auth/logout-all", HttpRequest.BodyPublishers.noBody()))
+                    .isEqualTo(204);
+
+            stream.awaitEnd();
+        }
+        assertThat(subscribeStatus(session)).isEqualTo(401);
+    }
+
+    private int subscribeStatus(Cookie[] session) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/sse/subscribe"))
+                .header("Cookie", cookieHeader(Arrays.stream(session)))
+                .header("Accept", "text/event-stream")
+                .GET()
                 .build();
         try (HttpClient client = HttpClient.newHttpClient()) {
             return client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
         }
+    }
+
+    private int saveSettings(User user, String body) throws Exception {
+        return send(session(user), "PUT", "/api/user/settings", HttpRequest.BodyPublishers.ofString(body));
+    }
+
+    private int send(Cookie[] session, String method, String path, HttpRequest.BodyPublisher body)
+            throws Exception {
+        MockHttpServletRequest csrf = CsrfMockMvcSupport.withCsrf().postProcessRequest(new MockHttpServletRequest());
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Cookie", cookieHeader(Stream.concat(Arrays.stream(session), Arrays.stream(csrf.getCookies()))))
+                .header("Content-Type", "application/json")
+                .header(CsrfDoubleSubmitFilter.CSRF_HEADER, csrf.getHeader(CsrfDoubleSubmitFilter.CSRF_HEADER))
+                .method(method, body)
+                .build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+        }
+    }
+
+    private static String cookieHeader(Stream<Cookie> cookies) {
+        return cookies.map(cookie -> cookie.getName() + "=" + cookie.getValue()).collect(Collectors.joining("; "));
     }
 
     private User user(String prefix) {

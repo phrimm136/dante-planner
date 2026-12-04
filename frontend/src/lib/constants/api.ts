@@ -48,7 +48,6 @@ export const SSE_EVENTS = {
   NOTIFY_COMMENT: 'notify:comment',
   NOTIFY_RECOMMENDED: 'notify:recommended',
   NOTIFY_PUBLISHED: 'notify:published',
-  SETTINGS_INVALIDATED: 'settings:invalidated',
   ACCOUNT_SUSPENDED: 'account_suspended',
 } as const
 

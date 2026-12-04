@@ -11,6 +11,7 @@ import org.danteplanner.backend.moderation.repository.ModerationActionRepository
 import org.danteplanner.backend.moderation.service.UserModerationService;
 import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.outbox.scheduler.DomainEventRelay;
+import org.danteplanner.backend.shared.sse.ServerEventType;
 import org.danteplanner.backend.shared.sse.SseEnvelope;
 import org.danteplanner.backend.support.SseTopicRecorder;
 import org.danteplanner.backend.support.TestDataFactory;
@@ -163,10 +164,10 @@ class AccountEffectPlacementIT extends ExclusiveDatabaseSupport {
 
         domainEventRelay.dispatchPendingEvents();
 
-        recorder.awaitUserEvents(target.getId(), SseEventType.SETTINGS_INVALIDATED, DELIVERY_TIMEOUT);
+        recorder.awaitUserEvents(target.getId(), ServerEventType.SETTINGS_INVALIDATED, DELIVERY_TIMEOUT);
         recorder.fence();
         assertThat(recorder.userEvents(target.getId())).containsExactly(
-                new SseEnvelope.Wire(SseEventType.SETTINGS_INVALIDATED, target.getId(), null, null, null, null));
+                new SseEnvelope.Wire(ServerEventType.SETTINGS_INVALIDATED.getValue(), target.getId(), null, null, null, null, null));
     }
 
     @Test
@@ -195,9 +196,9 @@ class AccountEffectPlacementIT extends ExclusiveDatabaseSupport {
     void settingsSave_WhenItCommits_EveryPodDropsItsPreferencesCache() {
         userSettingsService.updateSettings(target.getId(), new UpdateUserSettingsRequest(null, false, null, null));
 
-        recorder.awaitUserEvents(target.getId(), SseEventType.SETTINGS_INVALIDATED, DELIVERY_TIMEOUT);
+        recorder.awaitUserEvents(target.getId(), ServerEventType.SETTINGS_INVALIDATED, DELIVERY_TIMEOUT);
         recorder.fence();
-        assertThat(recorder.userEvents(target.getId(), SseEventType.SETTINGS_INVALIDATED)).hasSize(1);
+        assertThat(recorder.userEvents(target.getId(), ServerEventType.SETTINGS_INVALIDATED)).hasSize(1);
     }
 
     private long recordAction(ModerationAction.ModerationActionBuilder action) {
