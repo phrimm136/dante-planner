@@ -104,9 +104,11 @@ resource "aws_db_parameter_group" "this" {
     name  = "binlog_format"
     value = "ROW"
   }
+  # MySQL documents time_zone as dynamic, but RDS read it back as pending-reboot right after an immediate apply.
   parameter {
-    name  = "time_zone"
-    value = "UTC"
+    name         = "time_zone"
+    value        = "UTC"
+    apply_method = "pending-reboot"
   }
   parameter {
     name  = "character_set_server"
