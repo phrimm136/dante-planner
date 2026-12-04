@@ -37,7 +37,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class UserLocksImplTest {
+class AccountLocksImplTest {
 
     private static final long USER_ID = 5L;
 
@@ -111,7 +111,7 @@ class UserLocksImplTest {
     void hold_WhenTheAccountIsAlreadyOwned_RunsItsStatementAgainAndLeavesTheOrderUnchanged() {
         beginTransaction();
         rowReads(USER_ID, UserRole.NORMAL, BANNED_AT, null);
-        UserLocksImpl locks = locks();
+        AccountLocksImpl locks = locks();
         OwnedAccount owned = locks.own(USER_ID);
 
         HeldAccount held = locks.hold(USER_ID);
@@ -130,7 +130,7 @@ class UserLocksImplTest {
     void own_WhenTheAccountIsAlreadyHeldShared_ThrowsForTheUpgrade() {
         beginTransaction();
         rowReads(USER_ID, UserRole.NORMAL, null, null);
-        UserLocksImpl locks = locks();
+        AccountLocksImpl locks = locks();
         locks.hold(USER_ID);
         locks.hold(USER_ID);
 
@@ -145,7 +145,7 @@ class UserLocksImplTest {
     void hold_WhenALowerIdFollowsAHigherOne_ThrowsWithoutAStatement() {
         beginTransaction();
         rowReads(USER_ID + 1, UserRole.NORMAL, null, null);
-        UserLocksImpl locks = locks();
+        AccountLocksImpl locks = locks();
         locks.hold(USER_ID + 1);
 
         assertThatThrownBy(() -> locks.hold(USER_ID))
@@ -164,8 +164,8 @@ class UserLocksImplTest {
         verifyNoInteractions(entityManager);
     }
 
-    private UserLocksImpl locks() {
-        return new UserLocksImpl(entityManager);
+    private AccountLocksImpl locks() {
+        return new AccountLocksImpl(entityManager);
     }
 
     private void rowReads(long id, UserRole role, @Nullable Instant bannedAt, @Nullable Instant timeoutUntil) {

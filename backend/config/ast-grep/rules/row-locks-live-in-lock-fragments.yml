@@ -1,7 +1,7 @@
 id: row-locks-live-in-lock-fragments
 language: Java
 severity: error
-message: 'A row lock is taken only by a lock fragment (a class implementing UserLocks or PlannerLocks) through LockOrder: obtain the proof from AccountLocks or PlannerLocks instead of writing FOR UPDATE, FOR SHARE, LOCK IN SHARE MODE, @Lock or LockModeType.PESSIMISTIC_* here.'
+message: 'A row lock is taken only by a lock fragment (a class implementing AccountLocks or PlannerLocks) through LockOrder: obtain the proof from AccountLocks or PlannerLocks instead of writing FOR UPDATE, FOR SHARE, LOCK IN SHARE MODE, @Lock or LockModeType.PESSIMISTIC_* here.'
 files:
   - src/main/java/**/*.java
 ignores:
@@ -27,4 +27,4 @@ rule:
       stopBy: end
       has:
         field: interfaces
-        regex: \b(UserLocks|PlannerLocks)\b
+        regex: \b(AccountLocks|PlannerLocks)\b
