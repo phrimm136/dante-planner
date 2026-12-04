@@ -19,6 +19,7 @@ EXTERNAL_ACCESS_DOC = "docs/external-access.md"
 REPLICA_DOC_SECTION = "Restart the replica's replication"
 ACCESS_DENIED_MARK = "ERROR 1045 "
 CHANGING_MODES = ("stop", "start")
+STEADY_TRIES = 3
 INTERRUPT_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
 
 
@@ -266,10 +267,19 @@ def write_terminal(system_effects, stream_name, terminal_text):
         target_stream = getattr(sys, stream_name)
         target_stream.write(terminal_text)
         target_stream.flush()
-    except OSError as terminal_error:
+    except Exception as terminal_error:
         system_effects.silence_stream(stream_name)
         return terminal_error
     return None
+
+
+def steadily(write_call, *call_args):
+    for attempt_number in range(STEADY_TRIES):
+        try:
+            write_call(*call_args)
+            return
+        except KeyboardInterrupt:
+            continue
 
 
 class ReplicaSteps:
@@ -290,7 +300,7 @@ class ReplicaSteps:
             for text_chunk in text_chunks:
                 self.log_file.write(text_chunk)
             self.log_file.flush()
-        except OSError as log_error:
+        except Exception as log_error:
             self.log_failure = log_error
             self.tell(f"ops: the log stopped being written ({cause_line(log_error)}); the run goes on", "stderr")
 
@@ -305,18 +315,23 @@ class ReplicaSteps:
             self.dead_streams.add(stream_name)
             self.write_log(f"# ops: the terminal's {stream_name} stopped taking output ({cause_line(terminal_error)})\n")
 
-    def run_script(self, script_path, *script_args):
+    def run_script(self, script_path, *script_args, changes_replication=False, steady_log=False):
         command_argv = (str(self.repo_paths.repo_root / script_path), *script_args)
-        self.write_log(f"$ {shlex.join(command_argv)}\n")
+        self.log_step(steady_log, f"$ {shlex.join(command_argv)}\n")
+        self.changed_replication = self.changed_replication or changes_replication
         script_run = self.system_effects.run_split(command_argv, child_environment(self.profile_name),
                                                    self.repo_paths.repo_root)
-        self.write_log(script_run.stdout, script_run.stderr, f"# exit {script_run.returncode}\n")
+        self.log_step(steady_log, script_run.stdout, script_run.stderr, f"# exit {script_run.returncode}\n")
         return script_run
 
+    def log_step(self, steady_log, *text_chunks):
+        if steady_log:
+            steadily(self.write_log, *text_chunks)
+        else:
+            self.write_log(*text_chunks)
+
     def run_mode(self, mode_name):
-        if mode_name in CHANGING_MODES:
-            self.changed_replication = True
-        return self.run_script(REPLICA_SCRIPT, mode_name)
+        return self.run_script(REPLICA_SCRIPT, mode_name, changes_replication=mode_name in CHANGING_MODES)
 
     def show_run(self, script_run):
         self.write_terminal("stdout", script_run.stdout)
@@ -356,10 +371,10 @@ def owned_outcome(replica_steps, tunnel_before):
 def guarded_restart(replica_steps, tunnel_before, env_words):
     report_lines, exit_code = outcome_report(owned_outcome(replica_steps, tunnel_before), env_words)
     try:
-        replica_steps.write_log(*[f"# ops: {report_line}\n" for report_line in report_lines],
-                                f"\n# ops: exit {exit_code}\n")
+        for log_line in [*[f"# ops: {report_line}\n" for report_line in report_lines], f"\n# ops: exit {exit_code}\n"]:
+            steadily(replica_steps.write_log, log_line)
         for report_line in report_lines:
-            replica_steps.tell(report_line)
+            steadily(replica_steps.tell, report_line)
     finally:
         if replica_steps.tunnel_to_close:
             close_tunnel(replica_steps)
@@ -368,10 +383,14 @@ def guarded_restart(replica_steps, tunnel_before, env_words):
 
 def close_tunnel(replica_steps):
     try:
-        replica_steps.show_run(replica_steps.run_script(TUNNEL_SCRIPT, "stop", REPLICA_SITE))
-    except BaseException as close_cause:
-        replica_steps.say(f"closing the {REPLICA_SITE} tunnel did not finish ({cause_line(close_cause)}); it may "
-                          f"still be open: {CLI_PATH} tunnel stop")
+        stop_run = replica_steps.run_script(TUNNEL_SCRIPT, "stop", REPLICA_SITE, steady_log=True)
+        replica_steps.show_run(stop_run)
+        close_cause = script_failure(stop_run) if stop_run.returncode != 0 else ""
+    except BaseException as close_error:
+        close_cause = cause_line(close_error)
+    if close_cause:
+        steadily(replica_steps.say, f"closing the {REPLICA_SITE} tunnel did not finish ({close_cause}); it may still be "
+                          f"open: {CLI_PATH} tunnel stop")
 
 
 @contextlib.contextmanager
@@ -393,23 +412,27 @@ def run_replica_restart(repo_paths, env_name, system_effects, run_moment):
     require_docker(system_effects)
     tunnel_before = require_tunnel_site(repo_paths.repo_root, system_effects, REPLICA_SITE)
     env_words = ("--env", env_name) if env_name and env_name != DEFAULT_ENV else ()
-    repo_paths.log_dir.mkdir(parents=True, exist_ok=True)
-    log_path = log_stem(repo_paths.log_dir, ("replica", "restart"), run_moment).with_suffix(".log")
     exit_code = None
     replica_steps = None
+    log_path = "none"
     try:
+        with signals_as_interrupt():
+            repo_paths.log_dir.mkdir(parents=True, exist_ok=True)
+            log_path = log_stem(repo_paths.log_dir, ("replica", "restart"), run_moment).with_suffix(".log")
         with signals_as_interrupt(), redacted_log(log_path, "w") as log_file:
             write_header(log_file, (CLI_PATH, *env_words, "replica", "restart"), profile_name, repo_paths.repo_root)
             replica_steps = ReplicaSteps(repo_paths, profile_name, system_effects, log_file)
             exit_code = guarded_restart(replica_steps, tunnel_before, env_words)
     except BaseException as log_cause:
         if exit_code is not None and isinstance(log_cause, OSError):
-            write_terminal(system_effects, "stderr", f"ops: the log could not be closed ({cause_line(log_cause)})\n")
+            steadily(write_terminal, system_effects, "stderr",
+                     f"ops: the log could not be closed ({cause_line(log_cause)})\n")
         elif replica_steps is None:
             report_lines, exit_code = outcome_report(
                 Unfinished(False, cause_line(log_cause), isinstance(log_cause, KeyboardInterrupt)), env_words)
-            write_terminal(system_effects, "stdout", "".join(f"{report_line}\n" for report_line in report_lines))
+            steadily(write_terminal, system_effects, "stdout",
+                     "".join(f"{report_line}\n" for report_line in report_lines))
         else:
             raise
-    write_terminal(system_effects, "stderr", f"ops: exit {exit_code}, log {log_path}\n")
+    steadily(write_terminal, system_effects, "stderr", f"ops: exit {exit_code}, log {log_path}\n")
     return exit_code
