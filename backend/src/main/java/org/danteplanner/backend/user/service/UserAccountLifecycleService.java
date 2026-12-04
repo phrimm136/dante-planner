@@ -1,6 +1,8 @@
 package org.danteplanner.backend.user.service;
 
 import lombok.extern.slf4j.Slf4j;
+import org.danteplanner.backend.shared.failure.CommandOutcome;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
@@ -24,7 +26,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * Service responsible for user account lifecycle operations.
@@ -101,25 +102,30 @@ public class UserAccountLifecycleService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public boolean performHardDelete(Long userId, Instant cutoff) {
-        Optional<User> purgeable = userRepository.findWithLockPurgeable(userId, cutoff);
-        if (purgeable.isEmpty()) {
-            return false;
-        }
-        User user = purgeable.get();
+    public PurgeOutcome performHardDelete(Long userId, Instant cutoff) {
+        return switch (Option.from(userRepository.findWithLockPurgeable(userId, cutoff))) {
+            case Option.None<User>() -> PurgeOutcome.NO_LONGER_ELIGIBLE;
+            case Option.Some<User>(User user) -> {
+                try {
+                    sessionEndHandler.endAllSessions(userId);
+                } catch (DataAccessException e) {
+                    log.warn("Token invalidation unavailable for purged user {}; tokens lapse at expiry",
+                            userId, e);
+                }
 
-        try {
-            sessionEndHandler.endAllSessions(userId);
-        } catch (DataAccessException e) {
-            log.warn("Token invalidation unavailable for purged user {}; tokens lapse at expiry",
-                    userId, e);
-        }
+                participants.forEach(participant -> participant.reassignToSentinel(userId, SENTINEL_USER_ID));
+                participants.forEach(participant -> participant.deleteOwnedData(userId));
 
-        participants.forEach(participant -> participant.reassignToSentinel(userId, SENTINEL_USER_ID));
-        participants.forEach(participant -> participant.deleteOwnedData(userId));
+                // The user row's CASCADE removes the planner cores and their FK-bearing children.
+                userRepository.delete(user);
+                yield PurgeOutcome.PURGED;
+            }
+        };
+    }
 
-        // The user row's CASCADE removes the planner cores and their FK-bearing children.
-        userRepository.delete(user);
-        return true;
+    /** What a hard-delete attempt did to the account it was given. */
+    public enum PurgeOutcome implements CommandOutcome {
+        PURGED,
+        NO_LONGER_ELIGIBLE
     }
 }

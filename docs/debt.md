@@ -1783,10 +1783,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   can run so (`controller.type: daemonset`, `alloy.mounts.varlog`). Worth deciding when a fault
   during a shutdown has to be explained and its log lines are missing.
   re-check: `rg -q 'loki.source.kubernetes' deploy/chart/templates/alloy-logs.yaml`
-- `moderation.api.Listing.Hidden` carries `@Nullable Long by` past the row that reads it, so a
-  hidden planner whose moderator is unknown is a null inside the code, not a case. Worth a case of
-  its own (a moderator, or none recorded) when the hide history is next read or written.
-  re-check: `rg -q 'record Hidden\(@Nullable Long by' backend/src/main/java/org/danteplanner/backend/moderation/api/Listing.java`
 - The checks CLI names a log by lane, check and the second it started, in one directory for every
   worktree, so two runs started in the same second from two worktrees write one file and each
   prints the other's summary line as its own (seen with six worktrees running at once: a run

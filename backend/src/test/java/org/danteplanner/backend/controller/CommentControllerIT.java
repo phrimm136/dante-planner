@@ -449,6 +449,35 @@ class CommentControllerIT extends SharedMySqlContainerSupport {
                     .andExpect(status().isForbidden());
         }
 
+        @Test
+        void deleteComment_WhenAlreadyDeletedAndByANonAuthor_Returns403AsNotTheAuthor() throws Exception {
+            PlannerComment comment = createComment(null, 0);
+            mockMvc.perform(delete("/api/comments/{id}", comment.getPublicId()).with(withCsrf())
+                            .cookie(accessTokenCookie()))
+                    .andExpect(status().isNoContent());
+
+            mockMvc.perform(delete("/api/comments/{id}", comment.getPublicId()).with(withCsrf())
+                            .cookie(otherUserAccessTokenCookie()))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("COMMENT_FORBIDDEN"))
+                    .andExpect(jsonPath("$.detail").value("Only the author can delete this comment"));
+        }
+
+        @Test
+        void deleteComment_WhenTheAuthorDeletesAgain_Returns204AndKeepsTheFirstDeletion() throws Exception {
+            PlannerComment comment = createComment(null, 0);
+            mockMvc.perform(delete("/api/comments/{id}", comment.getPublicId()).with(withCsrf())
+                            .cookie(accessTokenCookie()))
+                    .andExpect(status().isNoContent());
+            CommentRow deleted = commentRepository.findRowById(comment.getId()).orElseThrow();
+
+            mockMvc.perform(delete("/api/comments/{id}", comment.getPublicId()).with(withCsrf())
+                            .cookie(accessTokenCookie()))
+                    .andExpect(status().isNoContent());
+
+            assertThat(commentRepository.findRowById(comment.getId()).orElseThrow()).isEqualTo(deleted);
+        }
+
     }
 
     @Nested

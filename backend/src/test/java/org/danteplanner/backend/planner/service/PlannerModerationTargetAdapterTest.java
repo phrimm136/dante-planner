@@ -18,6 +18,7 @@ import org.danteplanner.backend.planner.repository.PlannerEntityFilterRepository
 import org.danteplanner.backend.planner.repository.PlannerKeywordFilterRepository;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -148,7 +149,7 @@ class PlannerModerationTargetAdapterTest {
 
         ModeratedPlanner result = adapter.hideFromRecommended(planner.id(), 7L, "spam");
 
-        assertThat(result.listing()).isEqualTo(new Listing.Hidden(7L, "spam", NOW));
+        assertThat(result.listing()).isEqualTo(new Listing.Hidden(new Option.Some<>(7L), "spam", NOW));
     }
 
     @Test

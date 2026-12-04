@@ -4,6 +4,7 @@ import java.time.Instant;
 
 import org.danteplanner.backend.moderation.api.Listing;
 import org.danteplanner.backend.planner.repository.RecommendedSql;
+import org.danteplanner.backend.shared.failure.Option;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,7 +25,7 @@ class RecommendedSqlTest {
     @Test
     void isRecommended_WhenHidden_IsNotRecommendable() {
         assertThat(RecommendedSql.isRecommended(
-                THRESHOLD, new Listing.Hidden(1L, "spam", Instant.EPOCH), THRESHOLD)).isFalse();
+                THRESHOLD, new Listing.Hidden(new Option.Some<>(1L), "spam", Instant.EPOCH), THRESHOLD)).isFalse();
     }
 
     @Test

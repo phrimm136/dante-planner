@@ -148,9 +148,9 @@ class LogoutRevocationIT {
     @Test
     void logout_WhenLuaRevocation_RevokesAllThreeAtomically() {
         long userId = 4242L;
-        String familyId = "logout-family-42";
         String accessToken = jwtTokenService.generateAccessToken(userId, UserRole.NORMAL);
-        String refreshToken = jwtTokenService.generateRefreshToken(userId, familyId, null);
+        String refreshToken = jwtTokenService.generateRefreshToken(userId);
+        String familyId = jwtTokenService.validateRefreshToken(refreshToken).lineage().familyId();
         String familyKey = "rt:fam:{" + familyId + "}";
 
         // Instrument sanity: one wire command must register exactly one recorder callback.

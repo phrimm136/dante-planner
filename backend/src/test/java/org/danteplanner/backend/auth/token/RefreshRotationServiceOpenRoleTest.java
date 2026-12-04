@@ -1,7 +1,5 @@
 package org.danteplanner.backend.auth.token;
 
-import java.util.UUID;
-
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
@@ -36,8 +34,7 @@ class RefreshRotationServiceOpenRoleTest {
         RefreshRotationService refused = new RefreshRotationService(
                 AuthReads.writesTo(authStore, RoleOutages.withOpen(RedisRole.AUTH)), jwt.service(), jwt.service(),
                 jwt.properties(), new SimpleMeterRegistry(), jwt.clock(), RETRY_REUSE_WINDOW_MS);
-        String refreshToken = jwt.service().generateRefreshToken(
-                TestDataFactory.nextUserId(), UUID.randomUUID().toString(), null);
+        String refreshToken = jwt.service().generateRefreshToken(TestDataFactory.nextUserId());
 
         assertThatThrownBy(() -> refused.rotate(refreshToken))
                 .isExactlyInstanceOf(RedisConnectionFailureException.class)

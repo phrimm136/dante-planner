@@ -8,6 +8,7 @@ import org.danteplanner.backend.planner.entity.Publication.Unpublished;
 import org.danteplanner.backend.planner.entity.PublishOutcome;
 import org.danteplanner.backend.planner.entity.Takedown;
 import org.danteplanner.backend.planner.entity.WithdrawalOutcome;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.junit.jupiter.api.Test;
 
@@ -89,10 +90,10 @@ class PlannerTransitionTest {
 
     @Test
     void listing_WhenHidden_HoldsTheModeratorReasonAndTime() {
-        assertThat(Listing.hidden(PLANNER_ID, 42L, "spam", NOW)).isEqualTo(new Listing.Hidden(42L, "spam", NOW));
+        assertThat(Listing.hidden(PLANNER_ID, 42L, "spam", NOW)).isEqualTo(new Listing.Hidden(new Option.Some<>(42L), "spam", NOW));
         assertThat(Listing.hidden(PLANNER_ID, null, "spam", NOW))
                 .as("the moderator's account was deleted")
-                .isEqualTo(new Listing.Hidden(null, "spam", NOW));
+                .isEqualTo(new Listing.Hidden(new Option.None<>(), "spam", NOW));
     }
 
     @Test

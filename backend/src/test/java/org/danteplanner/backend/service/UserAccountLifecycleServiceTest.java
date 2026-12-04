@@ -1,5 +1,6 @@
 package org.danteplanner.backend.service;
 import org.danteplanner.backend.user.service.UserAccountLifecycleService;
+import org.danteplanner.backend.user.service.UserAccountLifecycleService.PurgeOutcome;
 import org.danteplanner.backend.user.validation.RoleChangeValidator;
 
 import org.danteplanner.backend.support.RecordingAccountLifecycleParticipant;
@@ -274,7 +275,7 @@ class UserAccountLifecycleServiceTest {
             sessionEndHandler.failNext(RecordingSessionEndHandler.Operation.END_ALL_SESSIONS, unreachable);
             journalUserRowDeletion();
 
-            assertThat(lifecycleService.performHardDelete(testUser.getId(), Instant.now())).isTrue();
+            assertThat(lifecycleService.performHardDelete(testUser.getId(), Instant.now())).isEqualTo(PurgeOutcome.PURGED);
 
             Long sentinel = UserAccountLifecycleService.SENTINEL_USER_ID;
             assertThat(sessionEndHandler.calls()).containsExactly(new RecordingSessionEndHandler.Failed(
@@ -290,9 +291,9 @@ class UserAccountLifecycleServiceTest {
             when(userRepository.findWithLockPurgeable(eq(testUser.getId()), any(Instant.class)))
                     .thenReturn(Optional.empty());
 
-            boolean deleted = lifecycleService.performHardDelete(testUser.getId(), Instant.now());
+            PurgeOutcome outcome = lifecycleService.performHardDelete(testUser.getId(), Instant.now());
 
-            assertThat(deleted).isFalse();
+            assertThat(outcome).isEqualTo(PurgeOutcome.NO_LONGER_ELIGIBLE);
             verify(userRepository, never()).delete(any(User.class));
             assertThat(journal).isEmpty();
         }

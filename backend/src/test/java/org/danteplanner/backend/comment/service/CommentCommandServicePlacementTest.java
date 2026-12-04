@@ -263,13 +263,11 @@ class CommentCommandServicePlacementTest {
     }
 
     @Test
-    void deleteComment_WhenAlreadyDeletedAndByANonAuthor_ChangesNothing() {
+    void deleteComment_WhenAlreadyDeletedAndByANonAuthor_RefusesAsNotTheAuthorAndChangesNothing() {
         givenDeletedParent(PLANNER_ID, null, 0);
 
-        List<ILoggingEvent> logged = LogCapture.during(() -> service.deleteComment(PARENT_PUBLIC_ID, USER_ID),
-                Level.INFO, CommentCommandService.class);
-
-        assertThat(logged).isEmpty();
+        assertForbidden(assertRejected(() -> service.deleteComment(PARENT_PUBLIC_ID, USER_ID)),
+                "Only the author can delete this comment");
         verifyNoInteractions(contentRepository, plannerStatsRepository);
     }
 

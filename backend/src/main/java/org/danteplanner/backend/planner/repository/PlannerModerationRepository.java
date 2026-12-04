@@ -6,7 +6,6 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
-import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
 import java.util.Collection;
@@ -27,7 +26,7 @@ public interface PlannerModerationRepository extends JpaRepository<PlannerModera
     @Modifying(flushAutomatically = true)
     @Query("UPDATE PlannerModeration m SET m.hiddenFromRecommended = TRUE, m.hiddenByModeratorId = :moderatorId, "
             + "m.hiddenReason = :reason, m.hiddenAt = :at WHERE m.plannerId = :plannerId")
-    int hide(@Param("plannerId") UUID plannerId, @Param("moderatorId") @Nullable Long moderatorId,
+    int hide(@Param("plannerId") UUID plannerId, @Param("moderatorId") Long moderatorId,
             @Param("reason") String reason, @Param("at") Instant at);
 
     @Modifying(flushAutomatically = true)
