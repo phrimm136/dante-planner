@@ -100,12 +100,6 @@ public class PlannerCommentSseService extends AbstractSseService<UUID> implement
         return connectionCount(plannerId);
     }
 
-    public int getTotalConnectionCount() {
-        return emitters.values().stream()
-                .mapToInt(CopyOnWriteArrayList::size)
-                .sum();
-    }
-
     @Scheduled(fixedRate = HEARTBEAT_INTERVAL_MS, initialDelay = HEARTBEAT_INITIAL_DELAY_MS)
     public void sweepSseHeartbeats() {
         sweepHeartbeatConnections();

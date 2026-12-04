@@ -13,6 +13,9 @@ import yaml
 
 RULES_PY = Path(__file__).resolve().parents[1] / "rules.py"
 CLUSTER_RULES = Path(__file__).resolve().parents[1] / "rules" / "cluster-rules.yaml"
+RETIRE_SCRIPT = Path(__file__).resolve().parents[1] / "retire-undeclared-alert-rules.sh"
+STALENESS_SCRIPT = Path(__file__).resolve().parents[1] / "create-staleness-rules.sh"
+PROVISION_WORKFLOW = Path(__file__).resolve().parents[3] / ".github" / "workflows" / "grafana-provision.yml"
 INTERVAL_LIB = Path(__file__).resolve().parents[3] / "scripts" / "ops" / "lib" / "etcd-interval.sh"
 RULES_LOADER = importlib.machinery.SourceFileLoader("grafana_rules", str(RULES_PY))
 rules_module = importlib.util.module_from_spec(importlib.util.spec_from_loader("grafana_rules", RULES_LOADER))
@@ -352,6 +355,195 @@ class RulesCliTest(unittest.TestCase):
                                     capture_output=True, text=True)
         self.assertEqual(run_result.returncode, 1)
         self.assertIn("not a list of Grafana rules", run_result.stderr)
+
+    def probe_declared(self):
+        rule_file = self.rules_file("probe-rules.yaml", [prometheus_rule()])
+        return rules_module.declared_titles([rule_file], rules_module.load_rules([rule_file]))
+
+    def test_undeclared_rules_keeps_a_declared_rule(self):
+        self.assertEqual(rules_module.undeclared_rules(self.probe_declared(), [self.live_rule("probe-rule", "a")], "managed"), [])
+
+    def test_undeclared_rules_selects_an_undeclared_rule_of_the_managed_folder(self):
+        renamed_away = self.live_rule("renamed-away", "a")
+        self.assertEqual(rules_module.undeclared_rules(self.probe_declared(), [renamed_away], "managed"), [renamed_away])
+
+    def test_undeclared_rules_keeps_the_staleness_rules(self):
+        live_rules = [self.live_rule(staleness_title, staleness_title) for staleness_title in rules_module.STALENESS_TITLES]
+        self.assertEqual(rules_module.undeclared_rules(self.probe_declared(), live_rules, "managed"), [])
+
+    def test_undeclared_rules_leaves_out_a_rule_of_another_folder(self):
+        self.assertEqual(
+            rules_module.undeclared_rules(self.probe_declared(), [self.live_rule("someone-elses", "b", "other")], "managed"), [])
+
+    def test_declared_titles_refuses_when_no_file_declares_a_rule(self):
+        empty_file = self.rules_file("empty.yaml", [])
+        with self.assertRaisesRegex(rules_module.RuleError, "empty.yaml declares no rule"):
+            rules_module.declared_titles([empty_file], rules_module.load_rules([empty_file]))
+
+    def test_declared_titles_refuses_when_one_of_two_files_declares_nothing(self):
+        cluster_file = self.rules_file("cluster-rules.yaml", [prometheus_rule("cluster-probe")])
+        app_file = self.rules_file("app-rules.yaml", [])
+        with self.assertRaisesRegex(rules_module.RuleError, "app-rules.yaml declares no rule"):
+            rules_module.declared_titles([cluster_file, app_file], rules_module.load_rules([cluster_file, app_file]))
+
+    def test_retirements_refuse_and_name_no_rule_when_the_app_rules_file_declares_nothing(self):
+        cluster_file = self.rules_file("cluster-rules.yaml", [prometheus_rule("cluster-probe")])
+        app_file = self.rules_file("app-rules.yaml", [])
+        run_result = subprocess.run(
+            [sys.executable, str(RULES_PY), "--rules", str(cluster_file), "--rules", str(app_file), "retirements", "managed"],
+            input=json.dumps([self.live_rule("cluster-probe", "a"), self.live_rule("app-probe", "b")]),
+            capture_output=True, text=True)
+        self.assertEqual(run_result.returncode, 1)
+        self.assertEqual(run_result.stdout, "")
+        self.assertIn("app-rules.yaml declares no rule", run_result.stderr)
+
+    def test_retirements_refuses_an_empty_rules_file_and_names_no_rule(self):
+        empty_file = self.rules_file("empty.yaml", [])
+        run_result = subprocess.run([sys.executable, str(RULES_PY), "--rules", str(empty_file), "retirements", "managed"],
+                                    input=json.dumps([self.live_rule("probe-rule", "a")]), capture_output=True, text=True)
+        self.assertEqual(run_result.returncode, 1)
+        self.assertEqual(run_result.stdout, "")
+        self.assertIn("empty.yaml declares no rule", run_result.stderr)
+
+    def test_audit_and_retirements_name_the_same_undeclared_rules(self):
+        rule_file = self.rules_file("probe-rules.yaml", [prometheus_rule()])
+        live_rules = [self.live_rule("probe-rule", "a"), self.live_rule("probe-rule", "b"),
+                      self.live_rule("staleness-meta-seoul", "c"), self.live_rule("renamed-away", "d"),
+                      self.live_rule("hand-made", "e"), self.live_rule("someone-elses", "f", "other")]
+        audit_run, retire_run = (
+            subprocess.run([sys.executable, str(RULES_PY), "--rules", str(rule_file), command_name, "managed"],
+                           input=json.dumps(live_rules), capture_output=True, text=True)
+            for command_name in ("audit", "retirements"))
+        audited_uids = re.findall(r"undeclared: \S+ \(uid (\S+)\)", audit_run.stderr)
+        retired_uids = [retire_line.split("\t")[0] for retire_line in retire_run.stdout.splitlines()]
+        self.assertEqual(retire_run.returncode, 0, retire_run.stderr)
+        self.assertEqual(sorted(audited_uids), ["d", "e"])
+        self.assertEqual(retired_uids, audited_uids)
+
+
+class ProvisionWorkflowTest(unittest.TestCase):
+    MAIN_GUARD = "github.ref == 'refs/heads/main'"
+
+    def provision_steps(self):
+        workflow_doc = yaml.safe_load(PROVISION_WORKFLOW.read_text())
+        return workflow_doc["jobs"]["provision"]
+
+    def step_running(self, script_name):
+        return next(step_index for step_index, step_entry in enumerate(self.provision_steps()["steps"])
+                    if script_name in step_entry.get("run", ""))
+
+    def test_provision_imports_before_it_retires_and_retires_before_it_audits(self):
+        import_step = self.step_running("import-app-alert-rules.sh")
+        self.assertEqual(self.step_running("import-alert-rules.sh"), import_step)
+        self.assertLess(import_step, self.step_running("retire-undeclared-alert-rules.sh"))
+        self.assertLess(self.step_running("retire-undeclared-alert-rules.sh"), self.step_running("check-alert-rules.sh"))
+
+    def test_provision_job_and_steps_carry_no_condition_or_continue_on_error_but_the_retire_guard(self):
+        provision_job = self.provision_steps()
+        self.assertNotIn("if", provision_job)
+        self.assertNotIn("continue-on-error", provision_job)
+        retire_step = self.step_running("retire-undeclared-alert-rules.sh")
+        for step_index, step_entry in enumerate(provision_job["steps"]):
+            with self.subTest(step=step_entry.get("name", step_entry.get("uses"))):
+                self.assertNotIn("continue-on-error", step_entry)
+                if step_index != retire_step:
+                    self.assertNotIn("if", step_entry)
+
+    def test_retire_step_runs_only_for_main(self):
+        retire_step = self.provision_steps()["steps"][self.step_running("retire-undeclared-alert-rules.sh")]
+        self.assertEqual(retire_step.get("if"), self.MAIN_GUARD)
+
+
+class StalenessTitlesTest(unittest.TestCase):
+    def test_staleness_rules_command_lists_each_region_with_its_title(self):
+        run_result = subprocess.run([sys.executable, str(RULES_PY), "staleness-rules"], capture_output=True, text=True)
+        self.assertEqual(run_result.returncode, 0, run_result.stderr)
+        self.assertEqual([tuple(rule_line.split("\t")) for rule_line in run_result.stdout.splitlines()],
+                         list(zip(rules_module.STALENESS_REGIONS, rules_module.STALENESS_TITLES)))
+
+    def test_staleness_script_takes_its_regions_and_titles_from_rules_py(self):
+        script_text = STALENESS_SCRIPT.read_text()
+        self.assertIn('rules.py" staleness-rules', script_text)
+        self.assertNotIn("staleness-meta", script_text)
+        for region in rules_module.STALENESS_REGIONS:
+            with self.subTest(region=region):
+                self.assertNotIn(region, script_text)
+
+
+FAKE_CURL = """#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+fake_dir = Path(os.environ["FAKE_GRAFANA_DIR"])
+args = sys.argv[1:]
+method = args[args.index("-X") + 1] if "-X" in args else "GET"
+url = next(arg for arg in args if arg.startswith("http"))
+with (fake_dir / "calls.log").open("a") as calls:
+    calls.write(f"{method} {url}\\n")
+if method == "DELETE":
+    body, code = "", (fake_dir / "delete-code").read_text().strip()
+elif url.endswith("/api/folders"):
+    body, code = (fake_dir / "folders.json").read_text(), "200"
+else:
+    body, code = (fake_dir / "rules.json").read_text(), "200"
+sys.stdout.write(body + ("\\n" + code if "-w" in args else ""))
+sys.exit(22 if "--fail-with-body" in args and int(code) >= 400 else 0)
+"""
+
+
+class RetireScriptTest(unittest.TestCase):
+    def setUp(self):
+        self.scratch_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch_dir.cleanup)
+        self.fake_dir = Path(self.scratch_dir.name)
+        fake_bin = self.fake_dir / "bin"
+        fake_bin.mkdir()
+        (fake_bin / "curl").write_text(FAKE_CURL)
+        (fake_bin / "curl").chmod(0o755)
+        (self.fake_dir / "folders.json").write_text(json.dumps([{"title": "danteplanner-alerts", "uid": "managed"},
+                                                                {"title": "elsewhere", "uid": "other"}]))
+        (self.fake_dir / "delete-code").write_text("204")
+        self.run_env = {**os.environ, "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+                        "FAKE_GRAFANA_DIR": str(self.fake_dir), "GRAFANA_URL": "http://grafana.test",
+                        "GRAFANA_TOKEN": "probe-token"}
+
+    def retire(self, live_listing):
+        (self.fake_dir / "rules.json").write_text(json.dumps(live_listing))
+        return subprocess.run(["bash", str(RETIRE_SCRIPT)], capture_output=True, text=True, env=self.run_env)
+
+    def deletes(self):
+        calls_log = self.fake_dir / "calls.log"
+        calls = calls_log.read_text().splitlines() if calls_log.exists() else []
+        return [call_line.rsplit("/", 1)[1] for call_line in calls if call_line.startswith("DELETE ")]
+
+    @staticmethod
+    def live_rule(rule_title, rule_uid, folder_uid="managed"):
+        return {"title": rule_title, "uid": rule_uid, "folderUID": folder_uid}
+
+    def test_retire_deletes_only_the_undeclared_rule_of_the_managed_folder_and_names_it(self):
+        run_result = self.retire([self.live_rule("http-5xx-burst", "declared"), self.live_rule("http-429-burst", "retired"),
+                                  self.live_rule("staleness-meta-oregon", "staleness"),
+                                  self.live_rule("someone-elses", "foreign", "other")])
+        self.assertEqual(run_result.returncode, 0, run_result.stdout + run_result.stderr)
+        self.assertEqual(self.deletes(), ["retired"])
+        self.assertIn("retired: http-429-burst  (uid retired)", run_result.stdout)
+
+    def test_retire_stops_at_the_first_failed_delete(self):
+        (self.fake_dir / "delete-code").write_text("500")
+        run_result = self.retire([self.live_rule("a-retired-rule", "first"), self.live_rule("b-retired-rule", "second")])
+        self.assertEqual(run_result.returncode, 1)
+        self.assertEqual(self.deletes(), ["first"])
+        self.assertIn("FAILED retiring a-retired-rule (uid first, HTTP 500)", run_result.stdout)
+
+    def test_retire_deletes_nothing_when_the_listing_is_unreadable(self):
+        run_result = self.retire({"message": "denied"})
+        self.assertNotEqual(run_result.returncode, 0)
+        self.assertEqual(self.deletes(), [])
+
+    def test_retire_deletes_nothing_when_every_rule_is_declared(self):
+        run_result = self.retire([self.live_rule("http-5xx-burst", "declared")])
+        self.assertEqual(run_result.returncode, 0, run_result.stdout + run_result.stderr)
+        self.assertEqual(self.deletes(), [])
+        self.assertIn("0 undeclared rule(s) retired", run_result.stdout)
 
 
 if __name__ == "__main__":

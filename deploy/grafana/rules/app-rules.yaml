@@ -84,22 +84,43 @@
             values: '0+50x20'
         at: 15m
 
-# HTTP429: > 20 per 5m
-- name: http-429-burst
+- name: rate-limit-refused-subjects
   kind: prometheus
-  for: 0s
-  expr: 'sum by (cluster) (increase(http_server_requests_seconds_count{status="429"}[5m])) > 20'
+  for: 5m
+  expr: 'sum by (cluster) (rate_limit_refused_subjects) >= 3'
   cases:
     fires:
       - series:
-          - series: 'http_server_requests_seconds_count{cluster="oregon",method="GET",status="429",uri="/api/planner"}'
-            values: '0+10x20'
+          - series: 'rate_limit_refused_subjects{cluster="oregon",pod="backend-a"}'
+            values: '0x4 3x20'
         at: 15m
+      - series:
+          - series: 'rate_limit_refused_subjects{cluster="oregon",pod="backend-a"}'
+            values: '0x4 2x20'
+          - series: 'rate_limit_refused_subjects{cluster="oregon",pod="backend-b"}'
+            values: '0x4 1x20'
+        at: 15m
+      - series:
+          - series: 'rate_limit_refused_subjects{cluster="oregon",pod="backend-a"}'
+            values: '0x4 3x20'
+        at: 10m
     quiet:
       - series:
-          - series: 'http_server_requests_seconds_count{cluster="oregon",method="GET",status="429",uri="/api/planner"}'
-            values: '0+2x20'
+          - series: 'rate_limit_refused_subjects{cluster="oregon",pod="backend-a"}'
+            values: '1x30'
         at: 15m
+      - series:
+          - series: 'rate_limit_refused_subjects{cluster="oregon",pod="backend-a"}'
+            values: '0x4 2x20'
+        at: 15m
+      - series:
+          - series: 'rate_limit_refused_subjects{cluster="oregon",pod="backend-a"}'
+            values: '0x4 5x3 0x20'
+        at: 15m
+      - series:
+          - series: 'rate_limit_refused_subjects{cluster="oregon",pod="backend-a"}'
+            values: '0x4 3x20'
+        at: 9m
 
 # HighCPU: user-mode CPU avg > 70% over 5m
 - name: node-high-cpu

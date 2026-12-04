@@ -1,5 +1,8 @@
 package org.danteplanner.backend.shared.sse;
 
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.binder.MeterBinder;
 import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.failure.CommandOutcome;
@@ -22,9 +25,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.RejectedExecutionException;
 
 @Slf4j
-public abstract class AbstractSseService<K> implements ApplicationListener<ContextClosedEvent> {
+public abstract class AbstractSseService<K> implements ApplicationListener<ContextClosedEvent>, MeterBinder {
 
     protected static final long CLEANUP_INTERVAL_MS = 60_000L;
+
+    static final String CONNECTIONS_GAUGE = "sse.connections";
+
+    static final String STREAM_TAG = "stream";
 
     @MutableState
     protected final ConcurrentHashMap<K, CopyOnWriteArrayList<EmitterEntry>> emitters = new ConcurrentHashMap<>();
@@ -171,6 +178,22 @@ public abstract class AbstractSseService<K> implements ApplicationListener<Conte
     protected int connectionCount(K key) {
         var connections = emitters.get(key);
         return connections != null ? connections.size() : 0;
+    }
+
+    protected int totalConnectionCount() {
+        int total = 0;
+        for (var connections : emitters.values()) {
+            total += connections.size();
+        }
+        return total;
+    }
+
+    @Override
+    public void bindTo(MeterRegistry registry) {
+        Gauge.builder(CONNECTIONS_GAUGE, this, service -> service.totalConnectionCount())
+                .tag(STREAM_TAG, kind.label)
+                .strongReference(true)
+                .register(registry);
     }
 
     protected DeliveryOutcome deliver(

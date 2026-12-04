@@ -10,13 +10,20 @@
   and `STATIC_TOKEN` is a Pages environment variable that holds a fine-grained PAT with read-only
   Contents on phrimm136/danteplanner-static only.
 - `grafana-provision.yml` runs the three import scripts (`import-alert-rules.sh`,
-  `import-app-alert-rules.sh`, `import-fleet-dashboard.sh`) on every push to `main` that touches
+  `import-app-alert-rules.sh`, `import-fleet-dashboard.sh`), then `retire-undeclared-alert-rules.sh`,
+  on every push to `main` that touches
   `deploy/grafana/` or the etcd snapshot interval (`terraform/modules/fleet/variables.tf`,
   `scripts/ops/lib/etcd-interval.sh`), which sets an alert threshold; a change to those scripts or to `fleet-dashboard.json` lands by merging it,
-  never by a hand-run. Every script it runs must be idempotent (upsert or overwrite).
+  never by a hand-run. Every script it runs must be idempotent: the imports upsert or overwrite, and
+  the retirement deletes every rule in the managed folder that no rule file or staleness title
+  declares, after the imports succeed and only on a run from `main` (a manual run from another
+  branch imports but retires nothing). A rule made by hand in that folder is deleted on the next run;
+  a rule that should live is declared in a rule file.
   `create-staleness-rules.sh` upserts but stays out, because it refuses to run before both clusters
-  send metrics; a change to it needs a hand-run. The last step, `check-alert-rules.sh`, fails the
-  run when a declared rule exists twice or a managed folder holds a rule no file declares.
+  send metrics; a change to it needs a hand-run. It takes its regions and titles from `rules.py
+  staleness-rules`, the list the audit and the retirement read. The last step, `check-alert-rules.sh`, fails the
+  run when a declared rule exists twice or a rule no file declares survived the retirement; both
+  read "undeclared" from one function in `rules.py`.
 - `dependabot-auto-merge.yml` enables rebase auto-merge on a Dependabot PR unless an update in it
   is a major, and withdraws it when anyone else pushes; `dependency-submission.yml` submits the
   backend's resolved Gradle graph on every push to `main`.

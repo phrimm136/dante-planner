@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Delete any leftover 'delivery-drill' scratch rules (drill-alert-delivery.sh
-# interrupted before its own cleanup). Idempotent.
+# interrupted before its own cleanup). Idempotent. It deletes them at once; otherwise the next
+# provisioning run deletes them as undeclared, and the drill rule keeps firing until then.
 set -euo pipefail
 : "${GRAFANA_URL:?set GRAFANA_URL}"
 : "${GRAFANA_TOKEN:?set GRAFANA_TOKEN}"

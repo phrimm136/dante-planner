@@ -41,6 +41,13 @@ jobs:
           bash deploy/grafana/import-app-alert-rules.sh
           bash deploy/grafana/import-fleet-dashboard.sh
 
+      - name: Retire alert rules no file declares
+        if: github.ref == 'refs/heads/main'
+        env:
+          GRAFANA_URL: ${{ vars.GRAFANA_URL }}
+          GRAFANA_TOKEN: ${{ secrets.GRAFANA_TOKEN }}
+        run: bash deploy/grafana/retire-undeclared-alert-rules.sh
+
       - name: Refuse duplicate and undeclared live alert rules
         env:
           GRAFANA_URL: ${{ vars.GRAFANA_URL }}
