@@ -51,6 +51,13 @@ class LayerBoundaryTest {
                     .orShould().dependOnClassesThat().resideInAPackage("..service..")
                     .as("repositories must not depend on controllers or services");
 
+    @ArchTest
+    static final ArchRule entity_manager_lives_in_repositories =
+            noClasses()
+                    .that().resideOutsideOfPackage("..repository..")
+                    .should().dependOnClassesThat().areAssignableTo("jakarta.persistence.EntityManager")
+                    .as("only a repository class depends on the EntityManager (Controller -> Service -> Repository)");
+
     /**
      * Constructor injection is mandated project-wide; no field may carry {@code @Autowired}.
      */

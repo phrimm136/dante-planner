@@ -1,11 +1,11 @@
 id: row-locks-live-in-lock-fragments
 valid:
   - |
-    class PlannerLocksImpl {
+    class PlannerLocksImpl implements PlannerLocks {
       private static final String LOCK = "SELECT COUNT(*) FROM planner_content WHERE planner_id = :id FOR UPDATE";
     }
   - |
-    class AccountLocksImpl {
+    class UserLocksImpl implements UserLocks {
       private static final String HOLD = "SELECT id FROM users WHERE id = :id FOR SHARE";
     }
   - |
@@ -24,7 +24,7 @@ valid:
       }
     }
   - |
-    class AccountLocksImpl {
+    class UserLocksImpl implements UserLocks {
       Tuple row(long id) {
         return entityManager.createQuery(ROW, Tuple.class).setLockMode(LockModeType.PESSIMISTIC_READ).getSingleResult();
       }
@@ -93,5 +93,11 @@ invalid:
     class UserService {
       void lock(User user) {
         entityManager.lock(user, PESSIMISTIC_FORCE_INCREMENT);
+      }
+    }
+  - |
+    class CommentLocksImpl {
+      List<Long> lock(long id) {
+        return jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", Long.class, id);
       }
     }

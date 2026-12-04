@@ -1,4 +1,4 @@
-package org.danteplanner.backend.user.service;
+package org.danteplanner.backend.user.repository;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -37,7 +37,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-class AccountLocksImplTest {
+class UserLocksImplTest {
 
     private static final long USER_ID = 5L;
 
@@ -111,7 +111,7 @@ class AccountLocksImplTest {
     void hold_WhenTheAccountIsAlreadyOwned_RunsItsStatementAgainAndLeavesTheOrderUnchanged() {
         beginTransaction();
         rowReads(USER_ID, UserRole.NORMAL, BANNED_AT, null);
-        AccountLocksImpl locks = locks();
+        UserLocksImpl locks = locks();
         OwnedAccount owned = locks.own(USER_ID);
 
         HeldAccount held = locks.hold(USER_ID);
@@ -130,7 +130,7 @@ class AccountLocksImplTest {
     void own_WhenTheAccountIsAlreadyHeldShared_ThrowsForTheUpgrade() {
         beginTransaction();
         rowReads(USER_ID, UserRole.NORMAL, null, null);
-        AccountLocksImpl locks = locks();
+        UserLocksImpl locks = locks();
         locks.hold(USER_ID);
         locks.hold(USER_ID);
 
@@ -145,7 +145,7 @@ class AccountLocksImplTest {
     void hold_WhenALowerIdFollowsAHigherOne_ThrowsWithoutAStatement() {
         beginTransaction();
         rowReads(USER_ID + 1, UserRole.NORMAL, null, null);
-        AccountLocksImpl locks = locks();
+        UserLocksImpl locks = locks();
         locks.hold(USER_ID + 1);
 
         assertThatThrownBy(() -> locks.hold(USER_ID))
@@ -164,8 +164,8 @@ class AccountLocksImplTest {
         verifyNoInteractions(entityManager);
     }
 
-    private AccountLocksImpl locks() {
-        return new AccountLocksImpl(entityManager);
+    private UserLocksImpl locks() {
+        return new UserLocksImpl(entityManager);
     }
 
     private void rowReads(long id, UserRole role, @Nullable Instant bannedAt, @Nullable Instant timeoutUntil) {

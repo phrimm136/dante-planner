@@ -5,8 +5,15 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import java.sql.Connection;
+import javax.sql.DataSource;
+
 import jakarta.persistence.EntityManager;
 
+import org.springframework.data.repository.Repository;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RestController;
@@ -25,7 +32,9 @@ import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import org.junit.jupiter.api.Test;
 
+import org.danteplanner.backend.planner.repository.PlannerLocks;
 import org.danteplanner.backend.shared.lock.LockOrder;
+import org.danteplanner.backend.user.repository.UserLocks;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -36,6 +45,12 @@ class LockProofRuleTest {
     private static final String FIXTURE = "org.danteplanner.fixture.lockproof.LockProofFixtures";
 
     private static final String LOCK_FRAGMENT_SUFFIX = "LocksImpl";
+
+    private static final Set<Class<?>> LOCK_ENTRY_POINTS = Set.of(UserLocks.class, PlannerLocks.class);
+
+    private static final Set<Class<?>> STATEMENT_EXECUTORS_OTHER_THAN_THE_ENTITY_MANAGER = Set.of(
+            JdbcTemplate.class, NamedParameterJdbcTemplate.class, JdbcClient.class, DataSource.class,
+            Connection.class, Repository.class);
 
     private static final Set<String> PROOFS = Set.of(
             "org.danteplanner.backend.user.api.HeldAccount",
@@ -48,27 +63,40 @@ class LockProofRuleTest {
     static final ArchRule PROOF_FACTORIES_ARE_CALLED_ONLY_BY_LOCK_FRAGMENTS =
             classes()
                     .should(callOrReferenceProofFactoriesOnlyFromLockFragments())
-                    .as("a lock proof is made only by the lock fragment that ran its lock statement");
+                    .as("a static proof factory is called or referenced only by a lock fragment (a class implementing"
+                            + " UserLocks or PlannerLocks) or by a proof type");
+
+    static final ArchRule LOCKS_IMPL_NAMES_ONLY_LOCK_FRAGMENTS =
+            classes()
+                    .should(beALockFragmentWhenNamedLikeOne())
+                    .as("a class whose name ends in LocksImpl implements UserLocks or PlannerLocks");
+
+    static final ArchRule LOCK_FRAGMENTS_EXECUTE_ONLY_THROUGH_THE_ENTITY_MANAGER =
+            classes()
+                    .should(dependOnNoOtherStatementExecutorInALockFragment())
+                    .as("a lock fragment depends on no JdbcTemplate, NamedParameterJdbcTemplate, JdbcClient,"
+                            + " DataSource, Connection or Spring Data repository");
 
     static final ArchRule LOCK_STATEMENTS_RUN_ONLY_UNDER_THE_LOCK_ORDER =
             classes()
                     .should(reachTheEntityManagerOnlyThroughLockOrder())
-                    .as("a lock fragment reaches its statement only from inside LockOrder.acquire");
+                    .as("a lock fragment method that calls the EntityManager also calls LockOrder, itself or through"
+                            + " every caller of a private method");
 
     static final ArchRule NO_FIELD_HOLDS_A_PROOF =
             classes()
                     .should(declareNoProofField())
-                    .as("a lock proof lives in a local, never in a field that outlives its transaction");
+                    .as("no field's type involves a lock proof, as itself, a type argument or an array component");
 
     static final ArchRule NO_CONTROLLER_HANDLES_A_PROOF =
             classes()
                     .should(handleNoProofInAController())
-                    .as("a controller neither takes nor returns a lock proof");
+                    .as("no controller method's parameter or return type involves a lock proof");
 
     static final ArchRule NO_TRANSACTIONAL_METHOD_RETURNS_A_PROOF =
             classes()
                     .should(returnNoProofAcrossATransactionBoundary())
-                    .as("a proxied @Transactional method returns no lock proof, whose lock ends with that transaction");
+                    .as("no non-private @Transactional method's return type involves a lock proof");
 
     @Test
     void production_WhenScanned_MakesProofsOnlyInLockFragments() {
@@ -88,6 +116,49 @@ class LockProofRuleTest {
         assertThatThrownBy(() -> PROOF_FACTORIES_ARE_CALLED_ONLY_BY_LOCK_FRAGMENTS.check(FIXTURE_CLASSES))
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining(FIXTURE + "$ReferencedFactory.factory()");
+    }
+
+    @Test
+    void production_WhenScanned_NamesOnlyLockFragmentsLikeOne() {
+        assertThatCode(() -> LOCKS_IMPL_NAMES_ONLY_LOCK_FRAGMENTS.check(ImportedClasses.production()))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void fixture_WhenAClassTakesTheFragmentNameWithoutAnEntryPoint_FailsNamingTheClass() {
+        assertThatThrownBy(() -> LOCKS_IMPL_NAMES_ONLY_LOCK_FRAGMENTS.check(FIXTURE_CLASSES))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(FIXTURE + "$ForgedLocksImpl is named like a lock fragment")
+                .hasMessageContaining("(1 times)");
+    }
+
+    @Test
+    void fixture_WhenAClassTakesTheFragmentNameWithoutAnEntryPoint_LosesTheFactoryExemption() {
+        assertThatThrownBy(() -> PROOF_FACTORIES_ARE_CALLED_ONLY_BY_LOCK_FRAGMENTS.check(FIXTURE_CLASSES))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(FIXTURE + "$ForgedLocksImpl.assume(long)");
+    }
+
+    @Test
+    void production_WhenScanned_RunsFragmentStatementsOnlyThroughTheEntityManager() {
+        assertThatCode(() -> LOCK_FRAGMENTS_EXECUTE_ONLY_THROUGH_THE_ENTITY_MANAGER.check(ImportedClasses.production()))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void fixture_WhenALockFragmentHoldsAnotherStatementExecutor_FailsNamingTheDependency() {
+        assertThatThrownBy(() -> LOCK_FRAGMENTS_EXECUTE_ONLY_THROUGH_THE_ENTITY_MANAGER.check(FIXTURE_CLASSES))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(FIXTURE + "$JdbcLocksImpl")
+                .hasMessageContaining(JdbcTemplate.class.getName())
+                .hasMessageNotContaining("$UnguardedLocksImpl");
+    }
+
+    @Test
+    void fixture_WhenAClassOutsideARepositoryHoldsTheEntityManager_FailsNamingTheClass() {
+        assertThatThrownBy(() -> LayerBoundaryTest.entity_manager_lives_in_repositories.check(FIXTURE_CLASSES))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(FIXTURE + "$ServiceHoldingTheEntityManager");
     }
 
     @Test
@@ -281,8 +352,37 @@ class LockProofRuleTest {
         return method.isAnnotatedWith(Transactional.class) || method.getOwner().isAnnotatedWith(Transactional.class);
     }
 
+    private static ArchCondition<JavaClass> beALockFragmentWhenNamedLikeOne() {
+        return new ArchCondition<>("be a lock fragment when named like one") {
+            @Override
+            public void check(JavaClass origin, ConditionEvents events) {
+                if (origin.getSimpleName().endsWith(LOCK_FRAGMENT_SUFFIX) && !isLockFragment(origin)) {
+                    events.add(SimpleConditionEvent.violated(origin,
+                            origin.getName() + " is named like a lock fragment but implements no lock entry point"));
+                }
+            }
+        };
+    }
+
+    private static ArchCondition<JavaClass> dependOnNoOtherStatementExecutorInALockFragment() {
+        return new ArchCondition<>("depend on no statement executor but the EntityManager in a lock fragment") {
+            @Override
+            public void check(JavaClass origin, ConditionEvents events) {
+                if (!isLockFragment(origin)) {
+                    return;
+                }
+                origin.getDirectDependenciesFromSelf().stream()
+                        .filter(dependency -> STATEMENT_EXECUTORS_OTHER_THAN_THE_ENTITY_MANAGER.stream()
+                                .anyMatch(executor -> dependency.getTargetClass().isAssignableTo(executor)))
+                        .forEach(dependency -> events.add(SimpleConditionEvent.violated(dependency,
+                                dependency.getDescription())));
+            }
+        };
+    }
+
     private static boolean isLockFragment(JavaClass type) {
-        return type.getSimpleName().endsWith(LOCK_FRAGMENT_SUFFIX);
+        return !type.isInterface()
+                && LOCK_ENTRY_POINTS.stream().anyMatch(entryPoint -> type.isAssignableTo(entryPoint));
     }
 
     private static boolean involvesProof(JavaType type) {
