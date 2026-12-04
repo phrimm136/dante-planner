@@ -69,10 +69,11 @@ class LockProofRuleTest {
                     .as("a static proof factory is called or referenced only by a lock fragment (a non-interface class"
                             + " in a repository package implementing AccountLocks or PlannerLocks) or by a proof type");
 
-    static final ArchRule LOCKS_IMPL_NAMES_ONLY_LOCK_FRAGMENTS =
+    static final ArchRule FRAGMENT_NAMES_AND_ENTRY_POINTS_BELONG_TO_LOCK_FRAGMENTS =
             classes()
-                    .should(beALockFragmentWhenNamedLikeOne())
-                    .as("a class whose name ends in LocksImpl is a non-interface class in a repository package"
+                    .should(beALockFragmentWhenNamedOrImplementedLikeOne())
+                    .as("a class whose name ends in LocksImpl, and a non-interface class implementing AccountLocks or"
+                            + " PlannerLocks, is a lock fragment: a non-interface class in a repository package"
                             + " implementing AccountLocks or PlannerLocks");
 
     static final ArchRule LOCK_FRAGMENTS_EXECUTE_ONLY_THROUGH_THE_ENTITY_MANAGER =
@@ -123,17 +124,27 @@ class LockProofRuleTest {
     }
 
     @Test
-    void production_WhenScanned_NamesOnlyLockFragmentsLikeOne() {
-        assertThatCode(() -> LOCKS_IMPL_NAMES_ONLY_LOCK_FRAGMENTS.check(ImportedClasses.production()))
+    void production_WhenScanned_NamesOrImplementsLikeAFragmentOnlyInLockFragments() {
+        assertThatCode(() -> FRAGMENT_NAMES_AND_ENTRY_POINTS_BELONG_TO_LOCK_FRAGMENTS.check(ImportedClasses.production()))
                 .doesNotThrowAnyException();
     }
 
     @Test
     void fixture_WhenAClassTakesTheFragmentNameWithoutAnEntryPoint_FailsNamingTheClass() {
-        assertThatThrownBy(() -> LOCKS_IMPL_NAMES_ONLY_LOCK_FRAGMENTS.check(FIXTURE_CLASSES))
+        assertThatThrownBy(() -> FRAGMENT_NAMES_AND_ENTRY_POINTS_BELONG_TO_LOCK_FRAGMENTS.check(FIXTURE_CLASSES))
                 .isInstanceOf(AssertionError.class)
-                .hasMessageContaining(FIXTURE + "$ForgedLocksImpl is named like a lock fragment")
-                .hasMessageContaining("(1 times)");
+                .hasMessageContaining(FIXTURE + "$ForgedLocksImpl is named like a lock fragment or implements an"
+                        + " entry point but is not a lock fragment");
+    }
+
+    @Test
+    void fixture_WhenAnEntryPointIsImplementedOutsideARepositoryPackage_FailsNamingTheClass() {
+        assertThatThrownBy(() -> FRAGMENT_NAMES_AND_ENTRY_POINTS_BELONG_TO_LOCK_FRAGMENTS.check(FIXTURE_CLASSES))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(FIXTURE + "$TrustedLocks is named like a lock fragment or implements an"
+                        + " entry point but is not a lock fragment")
+                .hasMessageNotContaining("LockFragmentFixtures")
+                .hasMessageContaining("(2 times)");
     }
 
     @Test
@@ -363,13 +374,15 @@ class LockProofRuleTest {
         return method.isAnnotatedWith(Transactional.class) || method.getOwner().isAnnotatedWith(Transactional.class);
     }
 
-    private static ArchCondition<JavaClass> beALockFragmentWhenNamedLikeOne() {
-        return new ArchCondition<>("be a lock fragment when named like one") {
+    private static ArchCondition<JavaClass> beALockFragmentWhenNamedOrImplementedLikeOne() {
+        return new ArchCondition<>("be a lock fragment when named like one or implementing an entry point") {
             @Override
             public void check(JavaClass origin, ConditionEvents events) {
-                if (origin.getSimpleName().endsWith(LOCK_FRAGMENT_SUFFIX) && !isLockFragment(origin)) {
-                    events.add(SimpleConditionEvent.violated(origin,
-                            origin.getName() + " is named like a lock fragment but is not one"));
+                boolean looksLikeAFragment = origin.getSimpleName().endsWith(LOCK_FRAGMENT_SUFFIX)
+                        || !origin.isInterface() && implementsAnEntryPoint(origin);
+                if (looksLikeAFragment && !isLockFragment(origin)) {
+                    events.add(SimpleConditionEvent.violated(origin, origin.getName()
+                            + " is named like a lock fragment or implements an entry point but is not a lock fragment"));
                 }
             }
         };
@@ -394,7 +407,11 @@ class LockProofRuleTest {
     private static boolean isLockFragment(JavaClass type) {
         return !type.isInterface()
                 && type.getPackageName().matches(".*\\.repository(\\..*)?")
-                && LOCK_ENTRY_POINTS.stream().anyMatch(entryPoint -> type.isAssignableTo(entryPoint));
+                && implementsAnEntryPoint(type);
+    }
+
+    private static boolean implementsAnEntryPoint(JavaClass type) {
+        return LOCK_ENTRY_POINTS.stream().anyMatch(entryPoint -> type.isAssignableTo(entryPoint));
     }
 
     private static boolean involvesProof(JavaType type) {

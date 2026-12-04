@@ -24,8 +24,58 @@ class LockOrderTest {
     private static final LockRequest EXCLUSIVE_5 = new LockRequest.Account(5, Mode.EXCLUSIVE);
     private static final LockRequest SHARED_7 = new LockRequest.Account(7, Mode.SHARED);
     private static final LockRequest PLANNER = new LockRequest.Planner(UUID.randomUUID());
+    private static final LockRequest PLANNER_LOW = new LockRequest.Planner(new UUID(0x1000L, 0L));
+    private static final LockRequest PLANNER_HIGH = new LockRequest.Planner(new UUID(0x2000L, 0L));
+    private static final UUID HIGH_BIT_CLEAR = UUID.fromString("7fffffff-ffff-4fff-bfff-ffffffffffff");
+    private static final UUID HIGH_BIT_SET = UUID.fromString("80000000-0000-4000-8000-000000000000");
 
     private final List<String> statements = new ArrayList<>();
+
+    @Test
+    void admit_WhenALowerPlannerFollowsAHigherOne_Refuses() {
+        assertThat(after(PLANNER_HIGH).admit(PLANNER_LOW)).isInstanceOf(Admission.Refused.class);
+    }
+
+    @Test
+    void admit_WhenTheSamePlannerIsAskedAgain_Admits() {
+        assertThat(after(PLANNER_LOW).admit(PLANNER_LOW))
+                .isEqualTo(new Admission.Admitted(new LockOrder.After(PLANNER_LOW)));
+    }
+
+    @Test
+    void admit_WhenAHigherPlannerFollowsALowerOne_Admits() {
+        assertThat(after(PLANNER_LOW).admit(PLANNER_HIGH))
+                .isEqualTo(new Admission.Admitted(new LockOrder.After(PLANNER_HIGH)));
+    }
+
+    @Test
+    void admit_WhenAPlannerWithTheHighBitSetFollowsOneWithItClear_AdmitsAsMysqlSortsTheKey() {
+        LockRequest clear = new LockRequest.Planner(HIGH_BIT_CLEAR);
+        LockRequest set = new LockRequest.Planner(HIGH_BIT_SET);
+
+        assertThat(after(clear).admit(set)).isEqualTo(new Admission.Admitted(new LockOrder.After(set)));
+        assertThat(after(set).admit(clear)).isInstanceOf(Admission.Refused.class);
+    }
+
+    @Test
+    void compareStoredKeys_WhenTheHighBitDiffers_OrdersUnsignedWhereUuidCompareToOrdersSigned() {
+        assertThat(LockOrder.compareStoredKeys(HIGH_BIT_CLEAR, HIGH_BIT_SET)).isNegative();
+        assertThat(HIGH_BIT_CLEAR.compareTo(HIGH_BIT_SET)).isPositive();
+    }
+
+    @Test
+    void compareStoredKeys_WhenOnlyTheLowHalfDiffersInItsHighBit_OrdersItUnsigned() {
+        UUID lowClear = new UUID(0x1000L, 0x7fffffffffffffffL);
+        UUID lowSet = new UUID(0x1000L, 0x8000000000000000L);
+
+        assertThat(LockOrder.compareStoredKeys(lowClear, lowSet)).isNegative();
+        assertThat(lowClear.compareTo(lowSet)).isPositive();
+    }
+
+    @Test
+    void compareStoredKeys_WhenTheIdsAreEqual_AnswersZero() {
+        assertThat(LockOrder.compareStoredKeys(HIGH_BIT_SET, UUID.fromString(HIGH_BIT_SET.toString()))).isZero();
+    }
 
     @Test
     void admit_WhenAPlannerFollowsAnAccount_Admits() {

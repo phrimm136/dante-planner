@@ -15,6 +15,8 @@ epic: none · pr: none
   REJECTED: one lock mode for accounts — exclusive everywhere serializes a user's own requests
   and every insert that references the user; shared everywhere cannot arbitrate a decision made
   by counting rows.
+  A lock fragment is a non-interface class in a repository package that implements `AccountLocks`
+  or `PlannerLocks`.
   INVARIANT: a locking query (`FOR UPDATE`, `FOR SHARE`, `LOCK IN SHARE MODE`, `@Lock`, a
   pessimistic `LockModeType`) lives in a lock fragment or in a file the rule's shrink-only ignore
   list names — ast-grep `row-locks-live-in-lock-fragments`.
@@ -24,15 +26,18 @@ epic: none · pr: none
   NON-GOAL: the last-administrator guard — it reads a count over the administrators at
   SERIALIZABLE (001), which no single row lock expresses.
 - @locks @order — Locks are taken in one order: accounts first, ascending by user id, then
-  planners. A transaction never raises a shared account lock to an exclusive one. `LockOrder` holds what a transaction has locked and
-  refuses a request out of order with an `IllegalStateException`, so a mis-ordered path fails in
+  planners, ascending by id in the byte order MySQL sorts the `BINARY(16)` key by (a planner
+  already locked may be asked for again). A transaction never raises a shared account lock to an exclusive one. `LockOrder` holds what a transaction has locked and
+  refuses a request out of order by throwing (the repository proxy hands the refusal on as an
+  `InvalidDataAccessApiUsageException`), so a mis-ordered path fails in
   its first test instead of deadlocking under load.
   REJECTED: relying on InnoDB's deadlock detection — it turns an ordering mistake into a rare
   rolled-back request in production.
   REJECTED: a guard that reorders or waits — the order is a property of the code, and a path that
   needs another order is a path to change.
   INVARIANT: an account requested after a planner, an account id not above the last one locked,
-  and an exclusive request for an account held shared are refused; a nested transaction keeps its
+  an exclusive request for an account held shared, and a planner id below the last one locked are
+  refused; a nested transaction keeps its
   own order — `LockOrderTest`.
 - @locks @facts — The account proofs carry the role and the restriction instants read by the
   locking statement itself, as a scalar projection and not as the `User` entity: an entity loaded

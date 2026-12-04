@@ -55,12 +55,28 @@ public sealed interface LockOrder {
 
     private static Admission after(LockRequest last, LockRequest request) {
         return switch (request) {
-            case LockRequest.Planner planner -> new Admission.Admitted(new After(planner));
+            case LockRequest.Planner planner -> switch (last) {
+                case LockRequest.Account account -> new Admission.Admitted(new After(planner));
+                case LockRequest.Planner held -> nextPlanner(held, planner);
+            };
             case LockRequest.Account account -> switch (last) {
                 case LockRequest.Planner planner -> refused(request, "an account after " + planner);
                 case LockRequest.Account held -> nextAccount(held, account);
             };
         };
+    }
+
+    private static Admission nextPlanner(LockRequest.Planner held, LockRequest.Planner requested) {
+        return compareStoredKeys(requested.id(), held.id()) < 0
+                ? refused(requested, "a lower planner id after " + held)
+                : new Admission.Admitted(new After(requested));
+    }
+
+    static int compareStoredKeys(UUID left, UUID right) {
+        int high = Long.compareUnsigned(left.getMostSignificantBits(), right.getMostSignificantBits());
+        return high != 0
+                ? high
+                : Long.compareUnsigned(left.getLeastSignificantBits(), right.getLeastSignificantBits());
     }
 
     private static Admission nextAccount(LockRequest.Account held, LockRequest.Account requested) {
