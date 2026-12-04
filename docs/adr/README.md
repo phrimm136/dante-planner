@@ -16,7 +16,9 @@ forced, as the reason that bullet reads the way it does.
 
 ## File
 
-`NNN-kebab-title.md`. Three digits, next free number, never reused, gaps allowed. The title names
+`NNN-kebab-title.md`. Three digits, next free number, never reused, gaps allowed. The pre-commit
+hook refuses a number that another local branch or another last-fetched origin branch holds under
+a different file name. The title names
 the **subject**, never the change that produced it.
 
 ## Grouping

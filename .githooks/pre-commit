@@ -51,7 +51,7 @@ for diff_line in sys.stdin.read().splitlines():
   fi
 fi
 
-staged=$(git diff --cached --name-only --diff-filter=ACM || true)
+staged=$(git diff --cached --name-only --diff-filter=ACMR || true)
 
 # The game data is a sibling checkout reached through an untracked symlink (ADR 200); a
 # staged `static` path means the symlink or its target was added by mistake.
@@ -159,6 +159,41 @@ BANNED
   fi
 fi
 
+claims=$(git diff --cached --name-status -M --diff-filter=AR | awk -F'\t' '{print $NF}' \
+       | grep -E '^docs/adr/[0-9]+-[^/]*\.md$' || true)
+if [[ -n "$claims" ]]; then
+  current_ref=$(git symbolic-ref -q HEAD || true)
+  upstream_ref=$(git rev-parse -q --verify --symbolic-full-name '@{u}' 2>/dev/null || true)
+  [[ "$upstream_ref" == refs/remotes/origin/* ]] || upstream_ref=
+  own_refs=$'\n'refs/remotes/origin/HEAD$'\n'$current_ref$'\n'$upstream_ref$'\n'
+  [[ -n "$current_ref" ]] && own_refs+=refs/remotes/origin/${current_ref#refs/heads/}$'\n'
+  held=$(git for-each-ref --format='%(refname)' refs/heads refs/remotes/origin \
+       | while IFS= read -r ref; do
+           [[ "$ref" != refs/remotes/origin/main && "$own_refs" == *$'\n'"$ref"$'\n'* ]] && continue
+           git ls-tree -r --name-only "$ref" -- docs/adr | awk -v ref="${ref#refs/*/}" '{ print ref "\t" $0 }'
+         done)
+  own=$(git ls-tree -r --name-only HEAD -- docs/adr 2>/dev/null || true)
+  highest=$({ git ls-files -- docs/adr; echo "$held" | cut -f2; } \
+    | awk '/^docs\/adr\/[0-9]+-[^\/]*\.md$/ { n = substr($0, 10) + 0; if (n > max) max = n } END { print max + 0 }')
+  collisions=$(awk -F'\t' -v highest="$highest" '
+    function adr_number(path) { return path ~ /^docs\/adr\/[0-9]+-[^\/]*\.md$/ ? substr(path, 10) + 0 : -1 }
+    FILENAME == ARGV[1] { own[$0]; next }
+    FILENAME == ARGV[2] { claimed[$0] = adr_number($0); next }
+    adr_number($2) >= 0 && !($2 in own) {
+      for (path in claimed)
+        if (claimed[path] == adr_number($2) && $2 != path) {
+          if (!(path in next_free)) next_free[path] = highest + (++assigned)
+          printf "  %s — number %03d is %s on %s; next free number %03d\n", path, claimed[path], $2, $1, next_free[path]
+        }
+    }' <(echo "$own") <(echo "$claims") <(echo "$held"))
+  if [[ -n "$collisions" ]]; then
+    echo "pre-commit: ADR numbers already held by another branch:" >&2
+    echo "$collisions" >&2
+    echo "Rename each to its next free number (origin branches are read as last fetched; run git fetch origin if they may be stale)." >&2
+    fail=1
+  fi
+fi
+
 if echo "$staged" | grep -qx 'docs/debt.md'; then
   debt_cli=.claude/skills/debt-ledger/bin/debt
   ledger_dir=$(mktemp -d)
@@ -171,14 +206,6 @@ if echo "$staged" | grep -qx 'docs/debt.md'; then
   elif (( index_missing > 0 )); then
     noun=entries; (( index_missing == 1 )) && noun=entry
     echo "pre-commit: docs/debt.md has $index_missing $noun without a re-check line; add the line or delete the entry" >&2
-    fail=1
-  fi
-  malformed_count=$({ "$debt_cli" doctor --file "$ledger_dir/index.md" || true; } | sed -n '1s/.*, malformed \([0-9]*\)$/\1/p')
-  if [[ -z "$malformed_count" ]]; then
-    echo "pre-commit: debt doctor printed no malformed count; run $debt_cli doctor --file <ledger> to see why" >&2
-    fail=1
-  elif (( malformed_count > 0 )); then
-    echo "pre-commit: docs/debt.md has $malformed_count re-check lines that break the re-check clause rules; run $debt_cli doctor to see them" >&2
     fail=1
   fi
   malformed_count=$({ "$debt_cli" doctor --file "$ledger_dir/index.md" || true; } | sed -n '1s/.*, malformed \([0-9]*\)$/\1/p')

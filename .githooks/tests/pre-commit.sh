@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Scenarios for the account-id check in .githooks/pre-commit, run in a throwaway repo under $TMPDIR.
+# Scenarios for the account-id and ADR number checks in .githooks/pre-commit, run in a throwaway repo under $TMPDIR.
 set -uo pipefail
 
 HOOK=$(realpath "$(dirname "$0")/../pre-commit")
@@ -67,5 +67,155 @@ run_hook "$TMP/absent-config"
 check 'ADR 12-digit check still refuses' eq "$((rc != 0))" 1
 check 'ADR 12-digit check names the rule' has 'account id'
 
-[ "$fail" = 0 ] && echo "PASS pre-commit account-id scenarios" || echo "FAIL pre-commit account-id scenarios"
+write_adr() {  # write_adr <file name>
+  mkdir -p "$R/docs/adr"
+  printf '# %s x\n\n## Decisions\n- @x — A decision.\n\n## Takeaway\n- takeaway: x\n' "${1%%-*}" > "$R/docs/adr/$1"
+}
+branch_holding() {  # branch_holding <branch> <adr file name>
+  g checkout -q -b "$1" main
+  write_adr "$2"
+  g add "docs/adr/$2"
+  g commit -q -m "docs: $2" --no-verify
+  g checkout -q main
+}
+clean_main() { g checkout -q main; g reset -q --hard; g clean -qfd docs; }
+
+clean_main
+branch_holding feature/sibling 580-y.md
+write_adr 590-z.md
+g add docs/adr/590-z.md
+run_hook "$TMP/absent-config"
+check 'unheld ADR number: passes' eq "$rc" 0
+
+clean_main
+write_adr 580-x.md
+g add docs/adr/580-x.md
+run_hook "$TMP/absent-config"
+check 'number held by a sibling branch: refused' [ "$rc" -ne 0 ]
+check 'number held by a sibling branch: names number, file and branch' has 'docs/adr/580-x.md — number 580 is docs/adr/580-y.md on feature/sibling'
+check 'number held by a sibling branch: names the next free number' has 'on feature/sibling; next free number 581'
+check 'number held by a sibling branch: names the fetch' has 'run git fetch origin if'
+
+g checkout -q --detach main
+run_hook "$TMP/absent-config"
+check 'detached HEAD: a branch holding the number refuses' has 'docs/adr/580-x.md — number 580 is docs/adr/580-y.md on feature/sibling'
+
+clean_main
+g update-ref refs/remotes/origin/main feature/sibling
+g branch -q -D feature/sibling
+g checkout -q -b feature/claim main
+write_adr 580-x.md
+g add docs/adr/580-x.md
+run_hook "$TMP/absent-config"
+check 'number held by origin/main: refused' [ "$rc" -ne 0 ]
+check 'number held by origin/main: names origin/main' has 'docs/adr/580-x.md — number 580 is docs/adr/580-y.md on origin/main'
+
+g config remote.origin.url "$TMP/no-remote"
+g config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+g config branch.feature/claim.remote origin
+g config branch.feature/claim.merge refs/heads/main
+run_hook "$TMP/absent-config"
+check 'number held by origin/main as the upstream: refused' has 'docs/adr/580-x.md — number 580 is docs/adr/580-y.md on origin/main'
+
+clean_main
+write_adr 580-x.md
+g add docs/adr/580-x.md
+run_hook "$TMP/absent-config"
+check 'number held by origin/main, staged on main: refused' has 'docs/adr/580-x.md — number 580 is docs/adr/580-y.md on origin/main'
+
+clean_main
+g update-ref -d refs/remotes/origin/main
+branch_holding feature/same 580-x.md
+write_adr 580-x.md
+g add docs/adr/580-x.md
+run_hook "$TMP/absent-config"
+check 'same file name on another branch: passes' eq "$rc" 0
+
+clean_main
+write_adr 576-a.md
+g add docs/adr/576-a.md
+g commit -q -m 'docs: 576' --no-verify
+branch_holding feature/other 577-b.md
+g mv docs/adr/576-a.md docs/adr/577-a.md
+run_hook "$TMP/absent-config"
+check 'rename onto a held number: refused' [ "$rc" -ne 0 ]
+check 'rename onto a held number: names the new path' has 'docs/adr/577-a.md — number 577 is docs/adr/577-b.md on feature/other'
+
+clean_main
+write_adr 578-c.md
+g add docs/adr/578-c.md
+g commit -q -m 'docs: 578' --no-verify
+g mv docs/adr/578-c.md docs/adr/579-c.md
+run_hook "$TMP/absent-config"
+check 'rename keeping a stale title: refused' [ "$rc" -ne 0 ]
+check 'rename keeping a stale title: names the title rule' has "docs/adr/579-c.md — first line must be '# 579 <kebab-title>'"
+
+clean_main
+write_adr 610-a.md
+g add docs/adr/610-a.md
+g commit -q -m 'docs: 610' --no-verify
+g branch feature/fork
+g mv docs/adr/610-a.md docs/adr/610-b.md
+run_hook "$TMP/absent-config"
+check 'retitle keeping the number HEAD holds: passes' eq "$rc" 0
+
+clean_main
+g checkout -q -b feature/pair main
+write_adr 620-a.md
+write_adr 621-b.md
+g add docs/adr
+g commit -q -m 'docs: 620 621' --no-verify
+g checkout -q main
+write_adr 620-x.md
+write_adr 621-y.md
+g add docs/adr
+run_hook "$TMP/absent-config"
+check 'two colliding claims: refused' [ "$rc" -ne 0 ]
+check 'two colliding claims: the first gets one free number' has 'next free number 622'
+check 'two colliding claims: the second gets the next' has 'next free number 623'
+
+clean_main
+branch_holding scratch/remote 650-a.md
+g update-ref refs/remotes/origin/feat/other scratch/remote
+g branch -q -D scratch/remote
+write_adr 650-x.md
+g add docs/adr/650-x.md
+run_hook "$TMP/absent-config"
+check 'number held by another origin branch: refused' [ "$rc" -ne 0 ]
+check 'number held by another origin branch: names it' has 'docs/adr/650-x.md — number 650 is docs/adr/650-a.md on origin/feat/other'
+
+clean_main
+branch_holding scratch/pushed 660-a.md
+g update-ref refs/remotes/origin/feature/mine scratch/pushed
+branch_holding scratch/upstream 670-a.md
+g update-ref refs/remotes/origin/published scratch/upstream
+g branch -q -D scratch/pushed scratch/upstream
+g checkout -q -b feature/mine main
+write_adr 660-b.md
+g add docs/adr/660-b.md
+run_hook "$TMP/absent-config"
+check 'number held by the current branch'"'"'s origin namesake: passes' eq "$rc" 0
+
+g reset -q --hard
+g config remote.origin.url "$TMP/no-remote"
+g config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+g config branch.feature/mine.remote origin
+g config branch.feature/mine.merge refs/heads/published
+write_adr 670-b.md
+g add docs/adr/670-b.md
+run_hook "$TMP/absent-config"
+check 'number held by the current branch'"'"'s upstream: passes' eq "$rc" 0
+
+clean_main
+mkdir -p "$TMP/bin"
+printf '#!/bin/sh\necho "$*" >> "%s"\nexec "%s" "$@"\n' "$TMP/git-calls" "$(command -v git)" > "$TMP/bin/git"
+chmod +x "$TMP/bin/git"
+printf 'third\n' >> "$R/notes.txt"
+g add notes.txt
+(cd "$R" && PATH=$TMP/bin:$PATH HOME=$TMP/home AWS_CONFIG_FILE=$TMP/absent-config bash "$HOOK") 2>"$ERR"; rc=$?
+check 'commit with no ADR: passes' eq "$rc" 0
+check 'commit with no ADR: the wrapper saw the hook' [ -s "$TMP/git-calls" ]
+check 'commit with no ADR: lists no refs' eq "$(awk '/for-each-ref|ls-tree/' "$TMP/git-calls" | wc -l | tr -d ' ')" 0
+
+[ "$fail" = 0 ] && echo "PASS pre-commit account-id and ADR number scenarios" || echo "FAIL pre-commit account-id and ADR number scenarios"
 exit $fail
