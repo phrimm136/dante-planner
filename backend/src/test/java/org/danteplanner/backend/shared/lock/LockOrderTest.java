@@ -192,7 +192,7 @@ class LockOrderTest {
     }
 
     private String acquire(LockRequest request) {
-        return LockOrder.acquire(request, () -> {
+        return LockOrder.acquire(request, witness -> {
             statements.add(request.toString());
             return "proof " + request;
         });

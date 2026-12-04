@@ -32,18 +32,18 @@ class AccountLocksImpl implements AccountLocks {
 
     @Override
     public HeldAccount hold(long userId) {
-        return LockOrder.acquire(new LockRequest.Account(userId, Mode.SHARED), () -> {
+        return LockOrder.acquire(new LockRequest.Account(userId, Mode.SHARED), witness -> {
             Tuple row = activeRow(userId, LockModeType.PESSIMISTIC_READ);
-            return HeldAccount.of(row.get("id", Long.class), row.get("role", UserRole.class),
+            return HeldAccount.of(witness, row.get("id", Long.class), row.get("role", UserRole.class),
                     row.get("bannedAt", Instant.class), row.get("timeoutUntil", Instant.class));
         });
     }
 
     @Override
     public OwnedAccount own(long userId) {
-        return LockOrder.acquire(new LockRequest.Account(userId, Mode.EXCLUSIVE), () -> {
+        return LockOrder.acquire(new LockRequest.Account(userId, Mode.EXCLUSIVE), witness -> {
             Tuple row = activeRow(userId, LockModeType.PESSIMISTIC_WRITE);
-            return OwnedAccount.of(row.get("id", Long.class), row.get("role", UserRole.class),
+            return OwnedAccount.of(witness, row.get("id", Long.class), row.get("role", UserRole.class),
                     row.get("bannedAt", Instant.class), row.get("timeoutUntil", Instant.class));
         });
     }

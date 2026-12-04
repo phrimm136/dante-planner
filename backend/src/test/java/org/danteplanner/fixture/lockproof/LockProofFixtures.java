@@ -5,34 +5,25 @@ import jakarta.persistence.EntityManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.time.Instant;
-
 import org.danteplanner.backend.shared.failure.Option;
-import org.danteplanner.backend.user.api.AccountLocks;
+import org.danteplanner.backend.shared.lock.LockOrder.Witness;
 import org.danteplanner.backend.user.api.HeldAccount;
-import org.danteplanner.backend.user.api.OwnedAccount;
-import org.danteplanner.backend.user.api.UserRole;
 
 public final class LockProofFixtures {
 
     private LockProofFixtures() {
     }
 
-    public static final class ForgedProof {
+    public static final class KeptWitness {
 
-        HeldAccount forged() {
-            return HeldAccount.of(1L, UserRole.NORMAL, null, null);
-        }
-    }
+        private final Witness kept;
 
-    public static final class ReferencedFactory {
-
-        interface Factory {
-            HeldAccount make(long userId, UserRole role, Instant bannedAt, Instant timeoutUntil);
+        KeptWitness(Witness kept) {
+            this.kept = kept;
         }
 
-        Factory factory() {
-            return HeldAccount::of;
+        Witness kept() {
+            return kept;
         }
     }
 
@@ -112,26 +103,6 @@ public final class LockProofFixtures {
         @Transactional
         HeldAccount held(HeldAccount account) {
             return account;
-        }
-    }
-
-    public static final class ForgedLocksImpl {
-
-        static HeldAccount assume(long userId) {
-            return HeldAccount.of(userId, UserRole.ADMIN, null, null);
-        }
-    }
-
-    public static final class TrustedLocks implements AccountLocks {
-
-        @Override
-        public HeldAccount hold(long userId) {
-            return HeldAccount.of(userId, UserRole.ADMIN, null, null);
-        }
-
-        @Override
-        public OwnedAccount own(long userId) {
-            return OwnedAccount.of(userId, UserRole.ADMIN, null, null);
         }
     }
 

@@ -4,7 +4,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.UUID;
-import java.util.function.Supplier;
+import java.util.function.Function;
 
 import org.danteplanner.backend.shared.MutableState;
 
@@ -95,13 +95,52 @@ public sealed interface LockOrder {
         return new Admission.Refused(request + " refused: " + reason);
     }
 
-    static <P> P acquire(LockRequest request, Supplier<P> statement) {
+    static <P> P acquire(LockRequest request, Function<Witness, P> statement) {
         Binding binding = Binding.current();
         return switch (binding.state.admit(request)) {
-            case Admission.Admitted(LockOrder next) -> binding.advance(next, statement.get());
-            case Admission.AlreadyHeld held -> statement.get();
+            case Admission.Admitted(LockOrder next) -> binding.advance(next, statement.apply(new Witness(request)));
+            case Admission.AlreadyHeld held -> statement.apply(new Witness(request));
             case Admission.Refused(String reason) -> throw new IllegalStateException(reason);
         };
+    }
+
+    final class Witness {
+
+        private final LockRequest request;
+
+        private Witness(LockRequest request) {
+            this.request = request;
+        }
+
+        public LockRequest.Account account(long userId, Mode atLeast) {
+            if (!(request instanceof LockRequest.Account account) || account.userId() != userId
+                    || (account.mode() == Mode.SHARED && atLeast == Mode.EXCLUSIVE)) {
+                throw new IllegalStateException(this + " does not witness " + new LockRequest.Account(userId, atLeast));
+            }
+            return account;
+        }
+
+        public LockRequest.Planner planner(UUID id) {
+            if (!(request instanceof LockRequest.Planner planner) || !planner.id().equals(id)) {
+                throw new IllegalStateException(this + " does not witness " + new LockRequest.Planner(id));
+            }
+            return planner;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Witness witness && witness.request.equals(request);
+        }
+
+        @Override
+        public int hashCode() {
+            return request.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return "Witness[" + request + "]";
+        }
     }
 
     final class Binding implements TransactionSynchronization {

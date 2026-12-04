@@ -24,7 +24,15 @@ rule:
   not:
     inside:
       kind: class_declaration
-      stopBy: end
+      stopBy:
+        any:
+          - kind: class_declaration
+          - kind: record_declaration
+          - kind: enum_declaration
+          - kind: interface_declaration
+          - kind: class_body
+            inside:
+              kind: object_creation_expression
       has:
         field: interfaces
         regex: \b(AccountLocks|PlannerLocks)\b

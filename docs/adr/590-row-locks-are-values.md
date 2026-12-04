@@ -15,14 +15,21 @@ epic: none · pr: none
   REJECTED: one lock mode for accounts — exclusive everywhere serializes a user's own requests
   and every insert that references the user; shared everywhere cannot arbitrate a decision made
   by counting rows.
-  A lock fragment is a non-interface class in a repository package that implements `AccountLocks`
-  or `PlannerLocks`.
+  A lock fragment is a class that implements `AccountLocks` or `PlannerLocks`.
   INVARIANT: a locking query (`FOR UPDATE`, `FOR SHARE`, `LOCK IN SHARE MODE`, `@Lock`, a
-  pessimistic `LockModeType`) lives in a lock fragment or in a file the rule's shrink-only ignore
-  list names — ast-grep `row-locks-live-in-lock-fragments`.
-  INVARIANT: a lock fragment runs its statement only under `LockOrder`, and only the fragments
-  make a proof; a proof is never a field, never crosses a controller, and is never returned by a
-  transactional method, bare or inside another type — `LockProofRuleTest`, `ParsedTypeRuleTest`.
+  pessimistic `LockModeType`) lives in a lock fragment's own body, not in a class nested in one,
+  or in a file the rule's shrink-only ignore list names — ast-grep
+  `row-locks-live-in-lock-fragments`.
+  INVARIANT: a proof exists only for a lock `LockOrder` admitted: `LockOrder.acquire` hands its
+  statement a `LockOrder.Witness` for the one request it admitted, nothing else can create one,
+  and every proof's constructor checks it, so a proof for another account, another planner or a
+  stronger mode is refused at once — `LockWitnessTest`.
+  INVARIANT: a lock fragment calls the `EntityManager` only from a method that calls `LockOrder`
+  and holds no other statement executor; a proof or a witness is never a field, never crosses a
+  controller, and is never returned by a non-private transactional method, bare or inside another
+  type — `LockProofRuleTest`.
+  REJECTED: confining the proof factories by ArchUnit rules over call forms — four review rounds
+  each found a form the rules did not name.
   NON-GOAL: the last-administrator guard — it reads a count over the administrators at
   SERIALIZABLE (001), which no single row lock expresses.
 - @locks @order — Locks are taken in one order: accounts first, ascending by user id, then
@@ -35,10 +42,9 @@ epic: none · pr: none
   rolled-back request in production.
   REJECTED: a guard that reorders or waits — the order is a property of the code, and a path that
   needs another order is a path to change.
-  INVARIANT: an account requested after a planner, an account id not above the last one locked,
-  an exclusive request for an account held shared, and a planner id below the last one locked are
-  refused; a nested transaction keeps its
-  own order — `LockOrderTest`.
+  INVARIANT: a lower account id, an exclusive request for an account held shared, an account after
+  a planner, and a lower planner id are refused; the same account or planner asked again is
+  admitted; a nested transaction keeps its own order — `LockOrderTest`.
 - @locks @facts — The account proofs carry the role and the restriction instants read by the
   locking statement itself, as a scalar projection and not as the `User` entity: an entity loaded
   earlier in the persistence context would hand back what it read before the lock was granted.
