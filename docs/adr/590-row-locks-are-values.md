@@ -20,21 +20,26 @@ epic: none · pr: none
   pessimistic `LockModeType`) lives in a lock fragment's own body, not in a class nested in one,
   or in a file the rule's shrink-only ignore list names — ast-grep
   `row-locks-live-in-lock-fragments`.
-  INVARIANT: a proof exists only for a lock `LockOrder` admitted: `LockOrder.acquire` hands its
-  statement a `LockOrder.Witness` for the one request it admitted, nothing else can create one,
-  and every proof's constructor checks it, so a proof for another account, another planner or a
-  stronger mode is refused at once — `LockWitnessTest`.
+  INVARIANT: a proof is made only inside a statement that `LockOrder` admitted: `LockOrder.acquire`
+  hands its statement a `LockOrder.Witness` for the one request it admitted, nothing else can
+  create one, the proof factories check it and keep only the facts, and a proof for another
+  account, another planner or a stronger mode is refused at once — `LockWitnessTest`. The
+  construction proves the order admitted the lock, not that a statement took it; one rule adds
+  that: only a lock fragment enters `LockOrder.acquire`, and every fragment method that enters it
+  reaches the `EntityManager` — `LockProofRuleTest`.
   INVARIANT: a lock fragment calls the `EntityManager` only from a method that calls `LockOrder`
   and holds no other statement executor; a proof or a witness is never a field, never crosses a
   controller, and is never returned by a non-private transactional method, bare or inside another
   type — `LockProofRuleTest`.
-  REJECTED: confining the proof factories by ArchUnit rules over call forms — four review rounds
-  each found a form the rules did not name.
+  REJECTED: confining the proof factories by ArchUnit rules over call forms — a proof can be built
+  by an open set of forms (calls, method references, constructors, wrappers, look-alike classes)
+  that a rule has to enumerate, while `LockOrder.acquire` is one static method with two forms of
+  entry, a call and a method reference.
   NON-GOAL: the last-administrator guard — it reads a count over the administrators at
   SERIALIZABLE (001), which no single row lock expresses.
 - @locks @order — Locks are taken in one order: accounts first, ascending by user id, then
-  planners, ascending by id in the byte order MySQL sorts the `BINARY(16)` key by (a planner
-  already locked may be asked for again). A transaction never raises a shared account lock to an exclusive one. `LockOrder` holds what a transaction has locked and
+  planners, ascending by id in the byte order MySQL sorts the `BINARY(16)` key by (an account or a
+  planner already locked may be asked for again, and is admitted). A transaction never raises a shared account lock to an exclusive one. `LockOrder` holds what a transaction has locked and
   refuses a request out of order by throwing (the repository proxy hands the refusal on as an
   `InvalidDataAccessApiUsageException`), so a mis-ordered path fails in
   its first test instead of deadlocking under load.

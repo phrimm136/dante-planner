@@ -79,4 +79,19 @@ public final class LockFragmentFixtures {
             });
         }
     }
+
+    public static final class NoStatementLocksImpl implements AccountLocks {
+
+        @Override
+        public HeldAccount hold(long userId) {
+            return LockOrder.acquire(new LockRequest.Account(userId, Mode.SHARED),
+                    witness -> HeldAccount.of(witness, userId, UserRole.ADMIN, null, null));
+        }
+
+        @Override
+        public OwnedAccount own(long userId) {
+            return LockOrder.acquire(new LockRequest.Account(userId, Mode.EXCLUSIVE),
+                    witness -> OwnedAccount.of(witness, userId, UserRole.ADMIN, null, null));
+        }
+    }
 }

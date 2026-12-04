@@ -3,7 +3,6 @@ package org.danteplanner.backend.shared.lock;
 import java.util.UUID;
 
 import org.danteplanner.backend.planner.repository.LockedPlanner;
-import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.lock.LockOrder.LockRequest;
 import org.danteplanner.backend.shared.lock.LockOrder.Mode;
 import org.danteplanner.backend.support.Proofs;
@@ -45,12 +44,12 @@ class LockWitnessTest {
     }
 
     @Test
-    void ownedAccount_WhenNarrowed_IsHeldUnderTheSameWitness() {
+    void ownedAccount_WhenNarrowed_KeepsItsFacts() {
         OwnedAccount owned = Proofs.underLock(new LockRequest.Account(USER_ID, Mode.EXCLUSIVE),
-                witness -> OwnedAccount.of(witness, USER_ID, UserRole.NORMAL, null, null));
+                witness -> OwnedAccount.of(witness, USER_ID, UserRole.MODERATOR, null, null));
 
-        assertThat(owned.asHeld().userId()).isEqualTo(USER_ID);
-        assertThat(owned.asHeld().witness()).isEqualTo(owned.witness());
+        assertThat(owned.asHeld()).isEqualTo(Proofs.underLock(new LockRequest.Account(USER_ID, Mode.SHARED),
+                witness -> HeldAccount.of(witness, USER_ID, UserRole.MODERATOR, null, null)));
     }
 
     @Test
@@ -70,10 +69,10 @@ class LockWitnessTest {
     }
 
     @Test
-    void proofs_WhenConstructedWithoutAWitness_FailAtOnce() {
-        assertThatThrownBy(() -> new HeldAccount(USER_ID, UserRole.NORMAL, new Option.None<>(), new Option.None<>(),
-                null)).isInstanceOf(NullPointerException.class).hasMessageContaining("\"witness\" is null");
-        assertThatThrownBy(() -> new LockedPlanner(PLANNER_ID, null))
+    void proofFactories_WhenGivenNoWitness_FailAtOnce() {
+        assertThatThrownBy(() -> HeldAccount.of(null, USER_ID, UserRole.NORMAL, null, null))
+                .isInstanceOf(NullPointerException.class).hasMessageContaining("\"witness\" is null");
+        assertThatThrownBy(() -> LockedPlanner.of(null, PLANNER_ID))
                 .isInstanceOf(NullPointerException.class).hasMessageContaining("\"witness\" is null");
     }
 }

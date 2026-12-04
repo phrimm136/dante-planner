@@ -122,7 +122,7 @@ class AccountLocksImplTest {
         HeldAccount held = locks.hold(USER_ID);
         OwnedAccount ownedAgain = locks.own(USER_ID);
 
-        assertThat(held).usingRecursiveComparison().ignoringFields("witness").isEqualTo(owned.asHeld());
+        assertThat(held).isEqualTo(owned.asHeld());
         assertThat(ownedAgain).isEqualTo(owned);
         InOrder statements = inOrder(query);
         statements.verify(query).setLockMode(LockModeType.PESSIMISTIC_WRITE);
