@@ -112,7 +112,8 @@ public class MarkerStore implements AutoCloseable {
         this.settings = settings;
         this.raiseBatcher = new RaiseBatcher(() -> raiseEndpoint(writeStore, clientResources),
                 settings.waitReplicas(), settings.waitBound(), RAISE_MARGIN, meterRegistry.counter(RAISE_FAILURES),
-                meterRegistry.counter(WAIT_TIMEOUTS), meterRegistry.counter(RAISE_ABANDONED), System::nanoTime);
+                meterRegistry.counter(WAIT_TIMEOUTS), meterRegistry.counter(RAISE_ABANDONED), System::nanoTime,
+                RaiseBatcher.CallerBound.PRODUCTION);
     }
 
     public void raise(Collection<FreshnessScope> scopes, String gtidSet) {
