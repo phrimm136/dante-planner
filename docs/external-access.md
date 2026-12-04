@@ -67,8 +67,9 @@ command. `ops list` prints every command, `ops --help` the details.
   next status is Running.
 
 It opens the seoul tunnel when it is down and closes it after, reuses an open seoul tunnel and
-leaves it open, and refuses while the tunnel is open to oregon (`ops tunnel stop` first). From
-its first step every ending is one outcome: before any stop or start, a refusal, a failed script
+leaves it open, and refuses while the tunnel is open to oregon (`ops tunnel stop` first). After
+the SSO session, Docker and open-tunnel checks (which change nothing; see the note under the
+table), every ending is one outcome: before any stop or start, a refusal, a failed script
 (its own exit code is named in the cause, not passed through), an error of any kind or an
 interrupt prints a line that ends "nothing was changed"; after one, any ending other than a
 decided outcome (an error of any kind, Ctrl-C, SIGTERM, SIGHUP) prints `Unfinished` with its
@@ -88,11 +89,25 @@ as the outcome's.
 | 4 | `Unfinished after a stop or start was issued (<error>)` | may be stopped: read the status, then `! ops replica restart` | closed, unless the close line says it may still be open |
 | 130 | `Unfinished` by Ctrl-C, SIGTERM or SIGHUP: before any stop or start, "nothing was changed"; after one, "replication may be stopped" | before a stop or start: unchanged; after one: may be stopped | closed, unless the close line says it may still be open |
 
-An interrupt during the outcome's writes, the close or its message is absorbed (each write is
-retried up to three times), and a test injects every fault kind at every step and a second fault
-during the handling of each (`FaultSweepTest` in `.claude/skills/ops/tests/test_ops.py`). What can
-still go silent is its list of accepted exceptions: the log and the terminal both failing, which
-leaves no channel for the outcome while the exit code stays the outcome's. A missing secret or an expired session stops it before
+The SSO session, Docker and open-tunnel checks run before the log opens and before any change; an
+interrupt there exits 130 for Ctrl-C, or 143 for SIGTERM (the default handler, not yet replaced),
+with nothing printed and nothing changed. An interrupt during the outcome's writes, the close or
+its message is absorbed (each write is retried up to three times).
+
+`FaultSweepTest` in `.claude/skills/ops/tests/test_ops.py` checks these rules by injecting faults
+through the effects the command makes after the log opens: every script call (the secret check,
+the tunnel start and stop, each status read, stop and start), every sleep, and every log and
+terminal write. The faults are an OSError, an ops error, an unexpected error, Ctrl-C, SIGTERM, the
+terminal or the log failing from that step on, and, at a script call, a script exiting 1. In first
+order every fault kind goes at every step of four scenarios. In second order the first fault goes
+at three steps per scenario (the first stop or start, the first sleep, the first outcome log
+write) with every kind, and a second fault of every kind at every step from the outcome's first
+write on. Each run is judged on the outcome text and the exit code this table gives for it.
+`test_the_sweep_catches_each_mutation_of_the_restart` checks the sweep itself against nine plausible
+regressions. Not swept: the session, Docker and process checks, the signal-handler installation
+and the log close. What can still go silent is the sweep's list of accepted exceptions: the log
+and the terminal both failing, which leaves no channel for the outcome while the exit code stays
+the outcome's. A missing secret or an expired session stops it before
 any tunnel or SQL. Read the status without the master user with
 `ops sql "SHOW REPLICA STATUS\G" --site seoul`, once `scripts/ops/rds-bootstrap-readonly-user.sh`
 has applied the `REPLICATION CLIENT` grant in `rds-readonly-user.sql`.

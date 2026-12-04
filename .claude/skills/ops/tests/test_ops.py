@@ -4,6 +4,7 @@ import errno
 import importlib
 import importlib.machinery
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -13,6 +14,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import textwrap
 import types
 import unittest
 import unittest.mock
@@ -2121,6 +2123,9 @@ class SweepEffects(ReplicaEffects):
         self.dead_channels = set()
         self.issued = False
         self.refused_stop = False
+        self.awaits_read_after_refusal = False
+        self.refusal_left_running = False
+        self.decided_exit = None
         self.last_running = False
         self.must_close = False
         self.close_attempted = False
@@ -2155,11 +2160,15 @@ class SweepEffects(ReplicaEffects):
             self.issued = True
         elif changing_call:
             self.refused_stop = True
+            self.awaits_read_after_refusal = True
         if script_call[:2] == (TUNNEL_NAME, "start") and script_run.returncode != 0:
             self.must_close = False
         if script_call[:2] == (REPLICA_NAME, "status"):
             self.last_running = (script_run.returncode == 0
                                  and isinstance(ops_cli.replica_state(script_run.stdout), ops_cli.Running))
+            if self.awaits_read_after_refusal:
+                self.refusal_left_running = self.last_running
+                self.awaits_read_after_refusal = False
         return script_run
 
     def sleep_for(self, wait_seconds):
@@ -2189,46 +2198,86 @@ class SweepChannel:
         self.pass_effect("")
 
 
+def outcome_text_in(text_chunks, line_prefix):
+    return next((text_line[len(line_prefix):] for text_line in "".join(text_chunks).splitlines()
+                 if text_line.startswith(line_prefix)), "")
+
+
+def table_reading(outcome_text):
+    interrupted = "was issued (interrupted" in outcome_text
+    for text_start, says_change, table_exit in (
+            ("Restarted:", True, 0),
+            ("NotRestarted", True, ops_cli.REPLICA_NOT_RESTARTED_EXIT),
+            ("Unfinished after a stop or start was issued (", True,
+             ops_cli.REPLICA_INTERRUPTED_EXIT if interrupted else ops_cli.REPLICA_UNFINISHED_EXIT),
+            ("Refused, nothing was changed", False, ops_cli.REPLICA_REFUSED_EXIT),
+            ("Unfinished before any stop or start was issued (", False,
+             ops_cli.REPLICA_INTERRUPTED_EXIT if interrupted else ops_cli.REPLICA_REFUSED_EXIT)):
+        if outcome_text.startswith(text_start):
+            return says_change, table_exit
+    return None, None
+
+
+def first_position(sweep_effects, effect_kind, text_start):
+    return next((effect_position for effect_position, row_kind, effect_detail in sweep_effects.effect_rows
+                 if row_kind == effect_kind and effect_detail.startswith(text_start)), None)
+
+
 def invariant_breaks(sweep_effects, exit_code, escaped_text):
     found_breaks = [escaped_text] if escaped_text else []
     if sweep_effects.must_close and not sweep_effects.close_attempted:
         found_breaks.append("the tunnel this run opened was not closed")
+    if sweep_effects.decided_exit is not None and exit_code != sweep_effects.decided_exit:
+        found_breaks.append(f"exit {exit_code} differs from the decided outcome's {sweep_effects.decided_exit}")
+    changed = sweep_effects.issued or (sweep_effects.refused_stop and not sweep_effects.refusal_left_running)
     log_live = "log" not in sweep_effects.dead_channels
     terminal_live = "stdout" not in sweep_effects.dead_channels
     if not log_live and not terminal_live:
         return found_breaks, "log and terminal both failed"
-    log_text, shown_text = "".join(sweep_effects.log_chunks), "".join(sweep_effects.out_chunks)
-    changed_breaks = []
-    if exit_code in (1, 2) or (exit_code == 0 and not sweep_effects.last_running):
-        changed_breaks.append(f"exit {exit_code} after a stop or start")
-    if log_live and (f"# ops: {OUTCOME_MARK}" not in log_text or f"# ops: exit {exit_code}\n" not in log_text):
-        changed_breaks.append("the live log lacks the outcome or its exit line")
-    if terminal_live and OUTCOME_MARK not in shown_text:
-        changed_breaks.append("the live terminal lacks the outcome")
-    unchanged_breaks = []
-    if exit_code not in (1, ops_cli.REPLICA_INTERRUPTED_EXIT):
-        unchanged_breaks.append(f"exit {exit_code} before any stop or start")
-    if "nothing was changed" not in (shown_text if terminal_live else log_text):
-        unchanged_breaks.append("no 'nothing was changed' line before any stop or start")
-    if sweep_effects.issued:
-        found_breaks += changed_breaks
-    elif sweep_effects.refused_stop:
-        found_breaks += min(changed_breaks, unchanged_breaks, key=len)
-    else:
-        found_breaks += unchanged_breaks
+    log_outcome = outcome_text_in(sweep_effects.log_chunks, f"# ops: {OUTCOME_MARK}")
+    shown_outcome = outcome_text_in(sweep_effects.out_chunks, OUTCOME_MARK)
+    if terminal_live and not shown_outcome:
+        found_breaks.append("the live terminal lacks the outcome")
+    if changed and log_live:
+        if not log_outcome or f"# ops: exit {exit_code}\n" not in "".join(sweep_effects.log_chunks):
+            found_breaks.append("the live log lacks the outcome or its exit line")
+        log_written = first_position(sweep_effects, "log", f"# ops: {OUTCOME_MARK}")
+        shown_written = first_position(sweep_effects, "terminal", OUTCOME_MARK)
+        if terminal_live and log_written and shown_written and shown_written < log_written:
+            found_breaks.append("the outcome reached the terminal before the log")
+    judged_outcome = log_outcome or shown_outcome
+    says_change, table_exit = table_reading(judged_outcome)
+    if says_change is None:
+        found_breaks.append(f"no outcome the table names: {judged_outcome!r}")
+        return found_breaks, ""
+    if says_change != changed:
+        found_breaks.append(f"the outcome says {'a' if says_change else 'no'} change was issued, but "
+                            f"{'one was' if changed else 'none was'}: {judged_outcome[:60]!r}")
+    if exit_code != table_exit:
+        found_breaks.append(f"exit {exit_code} where the table gives {table_exit} for {judged_outcome[:60]!r}")
+    if says_change and table_exit == 0 and not sweep_effects.last_running:
+        found_breaks.append("Restarted without a last status read of Running")
     return found_breaks, ""
 
 
 class FaultSweepTest(RepoCase):
     def sweep_run(self, scenario_name, injected_faults):
         sweep_effects = SweepEffects(scenario_name, injected_faults)
+        replica_module = sys.modules["opscli.replica"]
+        decided_report = replica_module.outcome_report
+
+        def spied_report(replica_outcome, env_words):
+            report_lines, decided_exit = decided_report(replica_outcome, env_words)
+            sweep_effects.decided_exit = decided_exit
+            return report_lines, decided_exit
 
         @contextlib.contextmanager
         def sweep_log(log_path, open_mode):
             yield SweepChannel(sweep_effects, "log", sweep_effects.log_chunks)
 
         escaped_text = ""
-        with unittest.mock.patch.object(sys.modules["opscli.replica"], "redacted_log", sweep_log), \
+        with unittest.mock.patch.object(replica_module, "redacted_log", sweep_log), \
+                unittest.mock.patch.object(replica_module, "outcome_report", spied_report), \
                 contextlib.redirect_stdout(SweepChannel(sweep_effects, "stdout", sweep_effects.out_chunks)), \
                 contextlib.redirect_stderr(SweepChannel(sweep_effects, "stderr", sweep_effects.err_chunks)):
             try:
@@ -2297,6 +2346,84 @@ class FaultSweepTest(RepoCase):
                             self.judged_run(scenario_name, (first_fault, (second_position, second_kind)), sweep_tally)
         self.assert_tally(sweep_tally)
         self.assertEqual(sweep_tally["accepted"], set(ACCEPTED_SILENCES))
+
+
+    def first_break(self):
+        for scenario_name in SWEEP_SCENARIOS:
+            sweep_tally = {"runs": 0, "breaks": [], "accepted": set()}
+            clean_effects = self.judged_run(scenario_name, (), sweep_tally)
+            for effect_position, effect_kind, _ in clean_effects.effect_rows:
+                for fault_kind in self.fault_kinds_at(effect_kind):
+                    if sweep_tally["breaks"]:
+                        return sweep_tally["breaks"][0]
+                    self.judged_run(scenario_name, ((effect_position, fault_kind),), sweep_tally)
+            if sweep_tally["breaks"]:
+                return sweep_tally["breaks"][0]
+        return ""
+
+    def test_the_sweep_catches_each_mutation_of_the_restart(self):
+        self.assertEqual(self.first_break(), "")
+        missed_mutations = []
+        for mutation_name, owner_name, function_name, mutation_edits in REPLICA_MUTATIONS:
+            with self.subTest(mutation_name=mutation_name), \
+                    mutant_patch(mutation_name, owner_name, function_name, mutation_edits):
+                if not self.first_break():
+                    missed_mutations.append(mutation_name)
+        self.assertEqual(missed_mutations, [])
+
+
+def mutant_patch(mutation_name, owner_name, function_name, mutation_edits):
+    replica_module = sys.modules["opscli.replica"]
+    if owner_name == "constant":
+        return unittest.mock.patch.object(replica_module, function_name, mutation_edits)
+    patched_owner = getattr(replica_module, owner_name) if owner_name else replica_module
+    original_function = getattr(patched_owner, function_name)
+    source_text = textwrap.dedent(inspect.getsource(original_function))
+    for old_text, new_text in mutation_edits:
+        if source_text.count(old_text) != 1:
+            raise AssertionError(f"mutation '{mutation_name}' no longer applies to {function_name}: {old_text!r}")
+        source_text = source_text.replace(old_text, new_text)
+    module_code = compile(source_text, f"<mutant: {mutation_name}>", "exec")
+    function_code = next(code_const for code_const in module_code.co_consts if isinstance(code_const, types.CodeType))
+    mutant_function = types.FunctionType(function_code, replica_module.__dict__, function_name,
+                                         original_function.__defaults__)
+    mutant_function.__kwdefaults__ = original_function.__kwdefaults__
+    return unittest.mock.patch.object(patched_owner, function_name, mutant_function)
+
+
+REPLICA_MUTATIONS = (
+    ("the Running check after a refused stop removed", "", "restart_outcome",
+     (('"after the refused stop"), Running)', '"after the refused stop"), object)'),)),
+    ("changed_replication never set", "ReplicaSteps", "run_script",
+     (("self.changed_replication = self.changed_replication or changes_replication", "pass"),)),
+    ("changed_replication set only after the call returns", "ReplicaSteps", "run_script",
+     (("    self.changed_replication = self.changed_replication or changes_replication\n", ""),
+      ("    self.log_step(steady_log, script_run.stdout",
+       "    self.changed_replication = self.changed_replication or changes_replication\n"
+       "    self.log_step(steady_log, script_run.stdout"))),
+    ("the outcome written to the terminal before the log", "", "guarded_restart",
+     ((r'''        for log_line in [*[f"# ops: {report_line}\n" for report_line in report_lines], f"\n# ops: exit {exit_code}\n"]:
+            steadily(replica_steps.write_log, log_line)
+        for report_line in report_lines:
+            steadily(replica_steps.tell, report_line)
+''', r'''        for report_line in report_lines:
+            steadily(replica_steps.tell, report_line)
+        for log_line in [*[f"# ops: {report_line}\n" for report_line in report_lines], f"\n# ops: exit {exit_code}\n"]:
+            steadily(replica_steps.write_log, log_line)
+'''),)),
+    ("the tunnel close skipped on an interrupt", "", "owned_outcome",
+     (("    except BaseException as stop_cause:\n",
+       "    except BaseException as stop_cause:\n"
+       "        replica_steps.tunnel_to_close = (replica_steps.tunnel_to_close\n"
+       "                                         and not isinstance(stop_cause, KeyboardInterrupt))\n"),)),
+    ("write_log catching only OSError", "ReplicaSteps", "write_log",
+     (("except Exception as log_error:", "except OSError as log_error:"),)),
+    ("steadily absorbing zero interrupts", "", "steadily",
+     (("        except KeyboardInterrupt:\n            continue", "        except KeyboardInterrupt:\n            raise"),)),
+    ("the after-change outcome text replaced by the before-change text", "", "unfinished_lines",
+     (("    if not after_change:", "    if True:"),)),
+    ("exit 4 replaced by 1", "constant", "REPLICA_UNFINISHED_EXIT", 1),
+)
 
 
 FIRST_FAULT_SAMPLES = (
