@@ -7,27 +7,33 @@ from opscli.paths import (
     ACCOUNT_VARIABLE, ACCOUNT_VARS_EXAMPLE, APP_SCRIPT, BLOCKED_EXIT, BOOTLOG_SCRIPT, DAY_PATTERN, DB_VERIFY_SCRIPT,
     DEFAULT_BOOTLOG_LINES, DEFAULT_ENV, DEFAULT_SERIES_WINDOW, DEFAULT_SITE, INSTANCE_PATTERN, NODES_SCRIPT,
     ENV_PROFILES, FLEET_VERIFY_SCRIPT, GUARDED_UPDATE_TYPES, LOGS_SCRIPT, METRICS_SCRIPT, NET_NAMES,
-    OpsError, RULES_LOADER, SETTINGS_DIR, SINCE_PATTERN, SITE_NAMES, SQL_SCRIPT, STEP_PATTERN, STS_ARGV, TERRAFORM_RUNNER,
-    TUNNEL_MODES, TUNNEL_SCRIPT, VERDICT_SUFFIX, WARN_CHECK_STATUSES, log_stem)
+    OpsError, REPLICA_LEFT_STOPPED_EXIT, REPLICA_REFUSED_EXIT, REPLICA_RETRY_SECONDS, REPLICA_SCRIPT,
+    REPLICA_SETTLE_SECONDS, REPLICA_SITE, REPLICA_START_ATTEMPTS, RULES_LOADER, SETTINGS_DIR, SINCE_PATTERN,
+    SITE_NAMES, SQL_SCRIPT, STEP_PATTERN, STS_ARGV, TERRAFORM_RUNNER, TUNNEL_MODES, TUNNEL_SCRIPT, VERDICT_SUFFIX,
+    WARN_CHECK_STATUSES, log_stem)
 from opscli.redaction import KEY_BLOCK_MAX_LINES, SecretRedactor, redact_text, redacted_log
-from opscli.session import child_environment, require_docker, require_session, write_header
+from opscli.session import child_environment, require_docker, require_session, require_tunnel_site, write_header
 from opscli.series import run_series_check
+from opscli.replica import run_replica_restart
 
 FIRST_LINE_DROPPED = "<first line dropped: the console buffer may start inside a secret>\n"
 USAGE_TEXT = f"""usage: ops [--env prod|staging|mgmt] <command> [args]
        ops list | doctor | help
        ops hook < tool-json
 
-Runs the repeated workstation reads of production, terraform plans and the apply of a plan it
-cleared. Only tf apply changes cloud state, and you run it as the printed `!` line; the hook
-refuses it from the Bash tool in the forms it can see (hook below). Each command runs one script
-under scripts/ops/ with AWS_PROFILE set from --env (prod, staging or mgmt, the profile names
-in ~/.aws/config; default prod), after checking that profile's SSO session.
+Runs the repeated workstation reads of production, terraform plans, the apply of a plan it
+cleared and the restart of the Seoul replica's replication. Only tf apply and replica restart
+change production, and you run them as `!` lines; the hook refuses them from the Bash tool in
+the forms it can see (hook below). Each command runs one script under scripts/ops/ with
+AWS_PROFILE set from --env (prod, staging or mgmt, the profile names in ~/.aws/config; default
+prod), after checking that profile's SSO session.
 
 output:     the script's output goes to stdout and to a dated log; the exit code is the
             script's. Errors of ops itself exit 2 and name the next action.
 logs:       <root>/.claude/reports/logs/ops-<command>-<YYYYMMDD-HHMMSS>.log when
             <root>/.claude/reports exists, otherwise the main checkout's .claude/reports/logs.
+tunnel:     sql, tunnel start and replica restart refuse while the tunnel on the local port
+            (RDS_TUNNEL_PORT, default 3306) is open to another site, and name the stop command.
 redaction:  every line printed or logged hides account ids, join and IMDS tokens, TOKEN= values,
             passwords, private keys and SSH key blocks. A key block that never closes is hidden for at most
             {KEY_BLOCK_MAX_LINES} lines after its BEGIN line and announced; bootlog drops its first line and says so.
@@ -74,15 +80,26 @@ guard:     every replace, destroy or forget, and every update of an
             <plan file>{VERDICT_SUFFIX} beside it with the stack, the profile, the verdict, both
             address lists and the plan file's sha256; addresses compare as the summary prints them,
             account ids redacted.
+replica:    replica restart reads SHOW REPLICA STATUS on the {REPLICA_SITE} replica as the master
+            user and restarts replication only from Running (stop, then start) or Stopped without
+            an error (start only); Errored, a primary (read_only 0 or an empty status) or an
+            unreadable status is refused with nothing changed, exit {REPLICA_REFUSED_EXIT}. Each start attempt
+            (at most {REPLICA_START_ATTEMPTS}) is followed by a status read, {REPLICA_SETTLE_SECONDS}s after an accepted start
+            and {REPLICA_RETRY_SECONDS}s after a refused one; exit 0 once the status is Running, else exit {REPLICA_LEFT_STOPPED_EXIT}
+            with the last status and the next step for it (Stopped: run it again, which only starts;
+            unreadable: the ops sql status read; Errored: no ops command). It opens the {REPLICA_SITE} tunnel when
+            it is down and closes it after, and leaves an open {REPLICA_SITE} tunnel open. You run it with !.
 tf apply:   takes one plan file and nothing else; the stack and the profile come from its
             verdict file. It refuses a file without a verdict file, a blocked verdict and a plan
             file changed since it was judged, then runs terraform-run.sh apply on it with the
             same session check, output, redaction and log as every other command.
-hook:       exit 2 refuses a direct call to a script ops wraps, every ops tf apply and every
-            terraform-run.sh apply or destroy the shell parser can read, and any command whose raw
-            text names {' or '.join(NET_NAMES)} together with the
-            standalone word apply or destroy, parsed or not. It guards ordinary commands; it
-            is not a sandbox: a process that shares your cloud session can still call AWS itself.
+hook:       exit 2 refuses a direct call to a script ops wraps, every ops tf apply and replica
+            restart, every terraform-run.sh apply or destroy and every call of
+            {Path(REPLICA_SCRIPT).name} the shell parser can read, and any command whose raw text
+            names one of {', '.join(NET_NAMES)} together with its standalone
+            word (apply, destroy or restart; apply or destroy; start or stop), parsed or not. It
+            guards ordinary commands; it is not a sandbox: a process that shares your cloud
+            session can still call AWS itself.
             Known cost: a search or a message naming the CLI path and the word is refused too;
             put the pattern in a file (rg -f <file>) or the message in one (git commit -F <file>).
 
@@ -130,6 +147,10 @@ DISPATCH_TABLE = (
     CommandSpec("app", "[--site oregon|seoul]",
                 "a site's root Argo CD Application: source, sync, health, conditions and what is not Synced "
                 "(argocd-app.sh)", APP_SCRIPT),
+    CommandSpec("replica restart", "",
+                f"restarts replication on the {REPLICA_SITE} read replica (rds-replica-restart.sh): stop and start "
+                "from Running, start from Stopped, refused otherwise; retries a refused start; you run it with !, "
+                "and the hook refuses every form of it that it can see in a Bash-tool command", REPLICA_SCRIPT),
     CommandSpec("tf plan", "<stack> [--expect <address>]... [-- terraform plan args]",
                 "terraform plan through terraform-run.sh; prints the summary, guards replace, destroy, forget "
                 "and instance updates, and prints the apply command for you when the guard passes; a stack with "
@@ -146,8 +167,8 @@ DISPATCH_TABLE = (
 )
 
 HOOK_ROW = ("hook", "the PreToolUse entry: reads the Bash tool JSON on stdin, exit 2 refuses a direct "
-            "call to a script ops wraps and any command naming the CLI or runner with apply or destroy; "
-            "not a sandbox")
+            "call to a script ops wraps, tf apply, replica restart and any command naming the CLI or runner "
+            "with apply or destroy; not a sandbox")
 
 
 def spec_named(command_name):
@@ -218,6 +239,7 @@ class ScriptInvocation:
     needs_session: bool
     needs_docker: bool = False
     site_stack: str = ""
+    tunnel_site: str = ""
     tail_lines: int = 0
     series_window: str = ""
 
@@ -327,7 +349,8 @@ def sql_invocation(arg_words, caller_dir):
         head_words = ("-f", str(sql_file))
     else:
         head_words = (arg_reader.one_free(free_words, "\"<SELECT ...>\" statement"),)
-    return ScriptInvocation(spec_named("sql"), positional_tail(head_words, (site_name,)), ("sql",), True, True)
+    return ScriptInvocation(spec_named("sql"), positional_tail(head_words, (site_name,)), ("sql",), True, True,
+                            tunnel_site=site_name or DEFAULT_SITE)
 
 
 def tunnel_invocation(arg_words):
@@ -338,7 +361,15 @@ def tunnel_invocation(arg_words):
         arg_reader.raise_failure(f"mode is one of {', '.join(TUNNEL_MODES)}, not '{mode_name}'")
     site_name = arg_reader.site_of(option_values)
     return ScriptInvocation(spec_named("tunnel"), positional_tail((mode_name,), (site_name,)),
-                            ("tunnel", mode_name), mode_name == "start")
+                            ("tunnel", mode_name), mode_name == "start",
+                            tunnel_site=(site_name or DEFAULT_SITE) if mode_name == "start" else "")
+
+
+def replica_invocation(arg_words):
+    if arg_words != ["restart"]:
+        raise OpsError(f"ops replica takes only restart (and --env), not '{shlex.join(arg_words)}'; see ops list")
+    return ScriptInvocation(spec_named("replica restart"), (), ("replica", "restart"), True, True,
+                            tunnel_site=REPLICA_SITE)
 
 
 def site_only_args(arg_reader):
@@ -403,6 +434,8 @@ def build_invocation(command_words, caller_dir):
         return site_invocation(command_name, (command_name,), arg_words)
     if command_name == "bootlog":
         return bootlog_invocation(arg_words)
+    if command_name == "replica":
+        return replica_invocation(arg_words)
     if command_name == "whoami":
         if arg_words:
             raise OpsError("ops whoami takes no arguments besides --env; see ops list")
@@ -466,8 +499,12 @@ def run_invocation(repo_paths, script_invocation, env_name, system_effects, run_
         return run_whoami(repo_paths, profile_name, system_effects, run_moment)
     if script_invocation.command_spec.command_name == "verify rules":
         return run_series_check(repo_paths, script_invocation.series_window, profile_name, system_effects, run_moment)
+    if script_invocation.command_spec.command_name == "replica restart":
+        return run_replica_restart(repo_paths, env_name, system_effects, run_moment)
     if script_invocation.needs_session:
         require_session(repo_paths, profile_name, system_effects)
     if script_invocation.needs_docker:
         require_docker(system_effects)
+    if script_invocation.tunnel_site:
+        require_tunnel_site(repo_paths.repo_root, system_effects, script_invocation.tunnel_site)
     return run_script(repo_paths, script_invocation, profile_name, system_effects, run_moment)

@@ -20,8 +20,8 @@ source "$OPS_DIR/../lib/constants.sh"
 if [ "$MODE" = start ]; then require_aws_session; fi
 
 case "$SITE" in
-  oregon) REGION="us-west-2";      DB_ID="danteplanner-mysql" ;;
-  seoul)  REGION="ap-northeast-2"; DB_ID="danteplanner-mysql-seoul" ;;
+  oregon) REGION=$RDS_OREGON_REGION; DB_ID=$RDS_OREGON_INSTANCE ;;
+  seoul)  REGION=$RDS_SEOUL_REGION;  DB_ID=$RDS_SEOUL_INSTANCE ;;
   *) echo "site must be oregon|seoul"; exit 2 ;;
 esac
 STATE_DIR="${XDG_RUNTIME_DIR:-/tmp/rds-tunnel-$(id -u)}"
@@ -61,6 +61,13 @@ owner_endpoint() {
     | grep -oE '[a-z0-9-]+\.[a-z0-9]+\.[a-z0-9-]+\.rds\.amazonaws\.com' | head -1
 }
 
+endpoint_site() {
+  case "$(cut -d. -f1 <<<"$1")/$(cut -d. -f3 <<<"$1")" in
+    "$RDS_OREGON_INSTANCE/$RDS_OREGON_REGION") echo oregon ;;
+    "$RDS_SEOUL_INSTANCE/$RDS_SEOUL_REGION") echo seoul ;;
+  esac
+}
+
 case "$MODE" in
   start)
     endpoint=$(rds_endpoint)
@@ -73,9 +80,9 @@ case "$MODE" in
         echo "already running (pid $owner, 127.0.0.1:${LOCAL_PORT} -> ${endpoint})"; exit 0
       fi
       echo "refusing: 127.0.0.1:${LOCAL_PORT} is already served by pid $owner" >&2
-      echo "  that tunnel reaches ${held:-<unknown endpoint>}" >&2
-      echo "  this request wants  ${endpoint}" >&2
-      echo "  stop it first, or pick another port with RDS_TUNNEL_PORT" >&2
+      echo "  that tunnel reaches ${held:-<unknown endpoint>} (site $(endpoint_site "$held" || true))" >&2
+      echo "  this request wants  ${endpoint} (site ${SITE})" >&2
+      echo "  stop it first with .claude/skills/ops/bin/ops tunnel stop, or pick another port with RDS_TUNNEL_PORT" >&2
       exit 1
     fi
 
@@ -120,9 +127,11 @@ case "$MODE" in
     owner=$(port_owner)
     if [ -z "$owner" ]; then echo "down"; exit 1; fi
     held=$(owner_endpoint "$owner" || true)
-    echo "running (pid $owner, 127.0.0.1:${LOCAL_PORT} -> ${held:-<unknown endpoint>})"
+    held_site=$(endpoint_site "$held" || true)
+    echo "running (pid $owner, 127.0.0.1:${LOCAL_PORT} -> ${held:-<unknown endpoint>}, site ${held_site:-none})"
     # A tunnel to a different account's same-named database is the failure this reports on.
-    [ "$MODE" = status ] && [ -n "$held" ] && echo "  site ${SITE} expects ${DB_ID} in ${REGION}"
+    [ -n "$held" ] && echo "  site ${SITE} expects ${DB_ID} in ${REGION}"
+    [ "$held_site" = "$SITE" ] || exit 3
     ;;
   *) echo "mode must be start|stop|status"; exit 2 ;;
 esac

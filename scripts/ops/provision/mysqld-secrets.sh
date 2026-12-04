@@ -62,7 +62,7 @@ cat <<SQL
 == now create the RDS monitoring user (runs on the PRIMARY; replicates to Seoul).
 Open a client INSIDE the cluster/VPC (RDS is not publicly reachable), e.g.:
   kubectl --kubeconfig ~/.kube/dante-oregon -n danteplanner run mysql-client \\
-    --rm -it --image=mysql:8 -- mysql -h ${PRIMARY_EP%%:*} -u admin -p
+    --rm -it --image=mysql:8.4.11 -- mysql -h ${PRIMARY_EP%%:*} -u admin -p
 then run:
   CREATE USER '${EXP_USER}'@'%' IDENTIFIED BY '<the password>' WITH MAX_USER_CONNECTIONS 3;
   GRANT PROCESS, REPLICATION CLIENT ON *.* TO '${EXP_USER}'@'%';

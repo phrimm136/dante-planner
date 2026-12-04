@@ -27,7 +27,7 @@ module_spec = importlib.util.spec_from_loader("ops_cli", cli_loader)
 ops_entry = importlib.util.module_from_spec(module_spec)
 sys.modules["ops_cli"] = ops_entry
 cli_loader.exec_module(ops_entry)
-MODULE_NAMES = ("paths", "redaction", "session", "series", "commands", "terraform", "hook")
+MODULE_NAMES = ("paths", "redaction", "session", "series", "replica", "commands", "terraform", "hook")
 MODULE_FILES = [SKILL_DIR / "lib" / "opscli" / f"{module_name}.py" for module_name in MODULE_NAMES]
 ops_cli = types.SimpleNamespace(main=ops_entry.main)
 for module_name in MODULE_NAMES:
@@ -54,6 +54,8 @@ FAKE_CONFIG_TEXT = "".join(f"[profile {profile_name}]\nsso_session = s\nsso_acco
                            for profile_name, account_id in PROFILE_ACCOUNTS.items())
 FAKE_CONFIG_TEXT += "[profile prod-provisioner]\nsso_account_id = 111122223333\n"
 PLAN_BYTES = b"tfplan zip bytes\x00\x01"
+OREGON_HOST = "danteplanner-mysql.abc123.us-west-2.rds.amazonaws.com"
+SEOUL_HOST = "danteplanner-mysql-seoul.def456.ap-northeast-2.rds.amazonaws.com"
 
 
 def identity_json(account_id):
@@ -238,6 +240,12 @@ class ParseTest(unittest.TestCase):
         with self.assertRaisesRegex(ops_cli.OpsError, "mode is one of start, stop, status"):
             ops_cli.build_invocation(["tunnel", "restart"], "/")
 
+    def test_replica_takes_only_restart(self):
+        self.assertEqual(ops_cli.build_invocation(["replica", "restart"], "/").tunnel_site, "seoul")
+        for arg_words in (["replica"], ["replica", "start"], ["replica", "restart", "--site", "oregon"]):
+            with self.assertRaisesRegex(ops_cli.OpsError, "ops replica takes only restart"):
+                ops_cli.build_invocation(arg_words, "/")
+
     def test_unknown_command_points_at_list(self):
         with self.assertRaisesRegex(ops_cli.OpsError, "run ops list"):
             ops_cli.build_invocation(["restart-redis"], "/")
@@ -256,6 +264,7 @@ class DispatchTest(unittest.TestCase):
             ("nodes", "scripts/ops/access/fleet-nodes.sh", "read"),
             ("bootlog", "scripts/ops/access/boot-log.sh", "read"),
             ("app", "scripts/ops/access/argocd-app.sh", "read"),
+            ("replica restart", "scripts/ops/access/rds-replica-restart.sh", "apply"),
             ("tf plan", "scripts/ops/terraform-run.sh", "plan"),
             ("tf apply", "scripts/ops/terraform-run.sh", "apply"),
             ("whoami", "", "read"),
@@ -267,7 +276,7 @@ class DispatchTest(unittest.TestCase):
                          "a new ops command must be classified read, plan or apply in command_classes here; "
                          "an apply also needs the hook to refuse it from the Bash tool")
         self.assertEqual([command_name for command_name, _, class_name in command_classes if class_name == "apply"],
-                         ["tf apply"])
+                         [" ".join(command_words) for command_words in ops_cli.USER_ONLY_COMMANDS])
 
     def test_list_says_the_user_runs_apply_and_the_hook_refuses_it(self):
         list_text = "\n".join(ops_cli.list_lines())
@@ -283,7 +292,8 @@ class DispatchTest(unittest.TestCase):
 
     def test_every_invocation_runs_a_script_from_the_table(self):
         for command_words in (["metrics", "up"], ["logs", "q"], ["sql", "SELECT 1"], ["tunnel", "status"],
-                              ["verify", "db"], ["verify", "fleet"], ["verify", "fleet", "--site", "seoul"]):
+                              ["verify", "db"], ["verify", "fleet"], ["verify", "fleet", "--site", "seoul"],
+                              ["replica", "restart"]):
             self.assertIn(ops_cli.build_invocation(command_words, "/").command_spec.script_path, TABLE_SCRIPTS)
 
     def test_fleet_verify_passes_the_site_and_never_fetches_the_kubeconfig(self):
@@ -344,7 +354,8 @@ class RunTest(RepoCase):
 
     def test_an_expired_session_stops_every_aws_command_before_the_script(self):
         for argv_words in (["metrics", "up"], ["logs", "q"], ["sql", "SELECT 1"], ["tunnel", "start"],
-                           ["verify", "db"], ["verify", "fleet"], ["tf", "plan", "rds"], ["whoami"]):
+                           ["verify", "db"], ["verify", "fleet"], ["tf", "plan", "rds"], ["whoami"],
+                           ["replica", "restart"]):
             fake_effects = FakeEffects(session_rows={"prod": (255, EXPIRED_STDERR)})
             with self.assertRaisesRegex(ops_cli.OpsError, "aws sso login --sso-session danteplanner"):
                 self.run_main(argv_words, fake_effects)
@@ -429,6 +440,43 @@ class RunTest(RepoCase):
         with unittest.mock.patch.dict(os.environ, {"AWS_CONFIG_FILE": str(self.repo_root / "absent")}):
             self.assertEqual(ops_cli.redact_text(f"{UNMAPPED_ID} arn:aws:iam::{UNMAPPED_ID}:role/q"),
                              f"{UNMAPPED_ID} arn:aws:iam::<account>:role/q")
+
+    def test_sql_refuses_a_tunnel_open_to_another_site(self):
+        fake_effects = FakeEffects(process_list=[(4242, plugin_argv("3306", OREGON_HOST, "us-west-2"))])
+        with self.assertRaises(ops_cli.OpsError) as raised_error:
+            self.run_main(["sql", "SELECT 1", "--site", "seoul"], fake_effects)
+        self.assertIn("open to oregon", str(raised_error.exception))
+        self.assertIn(f"{CLI_TEXT} tunnel stop", str(raised_error.exception))
+        self.assertEqual(fake_effects.stream_calls, [])
+
+    def test_sql_runs_with_no_tunnel_or_one_open_to_its_site(self):
+        for process_list in ([], [(4242, plugin_argv("3306", SEOUL_HOST, "ap-northeast-2"))],
+                             [(4243, plugin_argv("3307", OREGON_HOST, "us-west-2"))]):
+            with self.subTest(process_list=process_list):
+                fake_effects = FakeEffects(process_list=process_list)
+                exit_code, _, _ = self.run_main(["sql", "SELECT 1", "--site", "seoul"], fake_effects)
+                self.assertEqual(exit_code, 0)
+                self.assertEqual(fake_effects.stream_calls[0][0],
+                                 self.script_argv(ops_cli.SQL_SCRIPT, "SELECT 1", "seoul"))
+
+    def test_the_tunnel_port_variable_picks_the_tunnel_that_is_checked(self):
+        fake_effects = FakeEffects(process_list=[(4243, plugin_argv("3307", OREGON_HOST, "us-west-2"))])
+        with unittest.mock.patch.dict(os.environ, {"RDS_TUNNEL_PORT": "3307"}):
+            with self.assertRaisesRegex(ops_cli.OpsError, "127.0.0.1:3307 is open to oregon, not seoul"):
+                self.run_main(["sql", "SELECT 1", "--site", "seoul"], fake_effects)
+
+    def test_sql_without_a_site_and_tunnel_start_refuse_a_tunnel_to_another_site(self):
+        for argv_words in (["sql", "SELECT 1"], ["tunnel", "start"]):
+            fake_effects = FakeEffects(process_list=[(4242, plugin_argv("3306", SEOUL_HOST, "ap-northeast-2"))])
+            with self.assertRaisesRegex(ops_cli.OpsError, "open to seoul, not oregon"):
+                self.run_main(argv_words, fake_effects)
+            self.assertEqual(fake_effects.stream_calls, [], argv_words)
+
+    def test_a_tunnel_to_no_site_names_its_host(self):
+        other_host = "danteplanner-mysql.abc123.eu-west-1.rds.amazonaws.com"
+        fake_effects = FakeEffects(process_list=[(4242, plugin_argv("3306", other_host, "eu-west-1"))])
+        with self.assertRaisesRegex(ops_cli.OpsError, f"open to {other_host}, no site's database, not oregon"):
+            self.run_main(["sql", "SELECT 1"], fake_effects)
 
     def test_log_names_never_collide(self):
         self.log_dir.mkdir(parents=True)
@@ -1486,6 +1534,373 @@ class ApplyTest(SeoulCase):
         self.assertEqual((fake_effects.stream_calls, fake_effects.capture_calls), ([], []))
 
 
+START_REFUSAL = "ERROR 1644 (45000) at line 1: Replication has encountered an error\n"
+MAY_ALREADY_RUN = "ERROR 1644 (45000) at line 1: Replication may already be running\n"
+UNREACHABLE_ERROR = "ERROR 2003 (HY000): Can't connect to MySQL server on '127.0.0.1:3306' (111)\n"
+SEOUL_TUNNEL_ROW = (4242, plugin_argv("3306", SEOUL_HOST, "ap-northeast-2"))
+REPLICA_NAME = Path(ops_cli.REPLICA_SCRIPT).name
+TUNNEL_NAME = Path(ops_cli.TUNNEL_SCRIPT).name
+
+
+def replica_fixture(fixture_name):
+    return (FIXTURE_DIR / f"replica-status-{fixture_name}.txt").read_text()
+
+
+def next_or_last(value_queue):
+    return value_queue.pop(0) if len(value_queue) > 1 else value_queue[0]
+
+
+class ReplicaEffects(FakeEffects):
+    def __init__(self, status_names, start_runs=((0, ""),), stop_code=0, check_run=(0, ""), tunnel_start=(0, ""),
+                 check_text="read danteplanner/rds/master-password\n", **fake_args):
+        super().__init__(**fake_args)
+        self.status_texts = [None if fixture_name == "unreadable" else replica_fixture(fixture_name)
+                             for fixture_name in status_names]
+        self.start_runs = list(start_runs)
+        self.stop_code = stop_code
+        self.check_run = check_run
+        self.check_text = check_text
+        self.tunnel_start = tunnel_start
+        self.script_calls = []
+        self.sleep_calls = []
+
+    def run_split(self, command_argv, child_env, work_dir):
+        self.stream_calls.append((tuple(command_argv), child_env, work_dir, False))
+        script_call = (Path(command_argv[0]).name, *command_argv[1:])
+        self.script_calls.append(script_call)
+        if script_call[:2] == (TUNNEL_NAME, "start"):
+            tunnel_code, tunnel_err = self.tunnel_start
+            tunnel_out = "" if tunnel_code else f"tunnel up: 127.0.0.1:3306 -> {SEOUL_HOST}\n"
+            return subprocess.CompletedProcess(command_argv, tunnel_code, tunnel_out, tunnel_err)
+        if script_call[0] == TUNNEL_NAME:
+            return subprocess.CompletedProcess(command_argv, 0, f"tunnel stopped (was -> {SEOUL_HOST})\n", "")
+        mode_name = script_call[1]
+        if mode_name == "check":
+            check_code, check_err = self.check_run
+            return subprocess.CompletedProcess(command_argv, check_code, "" if check_code else self.check_text,
+                                               check_err)
+        if mode_name == "status":
+            status_text = next_or_last(self.status_texts)
+            if status_text is None:
+                return subprocess.CompletedProcess(command_argv, 1, "", UNREACHABLE_ERROR)
+            return subprocess.CompletedProcess(command_argv, 0, status_text, "")
+        if mode_name == "stop":
+            return subprocess.CompletedProcess(command_argv, self.stop_code, "", "")
+        start_code, start_err = next_or_last(self.start_runs)
+        return subprocess.CompletedProcess(command_argv, start_code, "", start_err)
+
+    def sleep_for(self, wait_seconds):
+        self.sleep_calls.append(wait_seconds)
+
+
+def replica_calls(*mode_names, opens_tunnel=True):
+    tunnel_start = ((TUNNEL_NAME, "start", "seoul"),) if opens_tunnel else ()
+    tunnel_stop = ((TUNNEL_NAME, "stop", "seoul"),) if opens_tunnel else ()
+    return [(REPLICA_NAME, "check"), *tunnel_start, *[(REPLICA_NAME, mode_name) for mode_name in mode_names],
+            *tunnel_stop]
+
+
+class ReplicaStateTest(unittest.TestCase):
+    def test_each_recorded_status_is_one_state(self):
+        self.assertEqual(ops_cli.replica_state(replica_fixture("running")), ops_cli.Running(
+            "1", "f2bd313f-efb6-11f1-a24a-1e44769bce34:1-9,f2efe522-efb6-11f1-9084-062828f53fd1:1-5"))
+        self.assertEqual(ops_cli.replica_state(replica_fixture("stopped")), ops_cli.Stopped("No", "No"))
+        errored_state = ops_cli.replica_state(replica_fixture("errored"))
+        self.assertIsInstance(errored_state, ops_cli.Errored)
+        self.assertEqual((errored_state.io_errno, errored_state.sql_errno), ("0", "1062"))
+        self.assertTrue(errored_state.sql_error.startswith("Coordinator stopped because there were error(s)"))
+        for fixture_name in ("primary", "detached"):
+            with self.subTest(fixture_name=fixture_name):
+                not_replica = ops_cli.replica_state(replica_fixture(fixture_name))
+                self.assertIsInstance(not_replica, ops_cli.NotAReplica)
+                self.assertIn("it reached a primary", not_replica.reason_text)
+
+
+class ReplicaRestartTest(RepoCase):
+    def restart_run(self, replica_effects, *env_words):
+        return self.run_main([*env_words, "replica", "restart"], replica_effects)
+
+    def log_text(self):
+        return (self.log_dir / f"ops-replica-restart-{STAMP_TEXT}.log").read_text()
+
+    def test_a_running_replica_is_stopped_started_and_read_back(self):
+        replica_effects = ReplicaEffects(("running", "running"))
+        exit_code, out_text, err_text = self.restart_run(replica_effects)
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(replica_effects.script_calls, replica_calls("status", "stop", "start", "status"))
+        self.assertEqual(replica_effects.sleep_calls, [ops_cli.REPLICA_SETTLE_SECONDS])
+        self.assertIn("status before: Running (Seconds_Behind_Source 1", out_text)
+        self.assertIn("status after start attempt 1/5: Running", out_text)
+        self.assertIn("replica restart: Restarted: Running", out_text)
+        self.assertTrue(all(call_row[1]["AWS_PROFILE"] == "prod" for call_row in replica_effects.stream_calls))
+        self.assertIn(f"log {self.log_dir / f'ops-replica-restart-{STAMP_TEXT}.log'}", err_text)
+        self.assertIn("Replica_IO_Running: Yes", self.log_text())
+        self.assertIn("# ops: exit 0", self.log_text())
+
+    def test_an_open_seoul_tunnel_is_reused_and_left_open(self):
+        replica_effects = ReplicaEffects(("running", "running"), process_list=[SEOUL_TUNNEL_ROW])
+        exit_code, out_text, _ = self.restart_run(replica_effects)
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(replica_effects.script_calls,
+                         replica_calls("status", "stop", "start", "status", opens_tunnel=False))
+        self.assertIn("reusing the open seoul tunnel; it stays open", out_text)
+
+    def test_a_refused_start_is_retried_after_the_wait(self):
+        replica_effects = ReplicaEffects(("running", "stopped", "running"),
+                                         start_runs=((1, START_REFUSAL), (0, "")))
+        exit_code, out_text, _ = self.restart_run(replica_effects)
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(replica_effects.script_calls,
+                         replica_calls("status", "stop", "start", "status", "start", "status"))
+        self.assertEqual(replica_effects.sleep_calls,
+                         [ops_cli.REPLICA_RETRY_SECONDS, ops_cli.REPLICA_SETTLE_SECONDS])
+        self.assertIn("start attempt 1/5: refused: ERROR 1644 (45000) at line 1: Replication has encountered an "
+                      "error; reading the status and retrying in 30s", out_text)
+        self.assertIn("status after start attempt 1/5: Stopped (Replica_IO_Running No, Replica_SQL_Running No)",
+                      out_text)
+        self.assertIn("start attempt 2/5: accepted", out_text)
+        self.assertIn("replica restart: Restarted", out_text)
+
+    def test_a_start_refused_every_time_leaves_it_stopped_and_names_the_next_command(self):
+        replica_effects = ReplicaEffects(("running", "stopped"), start_runs=((1, START_REFUSAL),))
+        exit_code, out_text, _ = self.restart_run(replica_effects)
+        self.assertEqual(exit_code, ops_cli.REPLICA_LEFT_STOPPED_EXIT)
+        self.assertNotEqual(exit_code, 0)
+        self.assertEqual(replica_effects.script_calls,
+                         replica_calls("status", "stop", *["start", "status"] * ops_cli.REPLICA_START_ATTEMPTS))
+        self.assertEqual(replica_effects.sleep_calls, [ops_cli.REPLICA_RETRY_SECONDS] * 5)
+        self.assertIn("replica restart: LeftStopped: replication is NOT running after 5 start attempts", out_text)
+        self.assertIn("  last status: Stopped (Replica_IO_Running No, Replica_SQL_Running No)", out_text)
+        self.assertIn(f"  run next:    ! {CLI_TEXT} replica restart\n"
+                      "  (from Stopped it only starts replication; it issues no stop)", out_text)
+
+    def left_stopped_tail(self, final_name):
+        replica_effects = ReplicaEffects(("running", final_name), start_runs=((1, START_REFUSAL),))
+        exit_code, out_text, _ = self.restart_run(replica_effects)
+        self.assertEqual(exit_code, ops_cli.REPLICA_LEFT_STOPPED_EXIT)
+        return out_text.split("replica restart: LeftStopped:", 1)[1]
+
+    def test_a_stopped_end_names_a_restart_the_state_machine_accepts(self):
+        tail_text = self.left_stopped_tail("stopped")
+        self.assertIn(f"! {CLI_TEXT} replica restart", tail_text)
+        replica_effects = ReplicaEffects(("stopped", "running"))
+        exit_code, _, _ = self.restart_run(replica_effects)
+        self.assertEqual(exit_code, 0)
+        self.assertIn((REPLICA_NAME, "start"), replica_effects.script_calls)
+        self.assertNotIn((REPLICA_NAME, "stop"), replica_effects.script_calls)
+
+    def test_an_errored_end_names_no_command_and_points_at_the_docs(self):
+        tail_text = self.left_stopped_tail("errored")
+        self.assertIn("last status: Errored (Last_IO_Errno 0: -; Last_SQL_Errno 1062: Coordinator stopped", tail_text)
+        self.assertIn("replica restart refuses an errored replica, and no ops command clears a replication error",
+                      tail_text)
+        self.assertIn("see \"Restart the replica's replication\" in docs/external-access.md", tail_text)
+        self.assertNotIn("! ", tail_text)
+        self.assertNotIn("run next", tail_text)
+        self.assertIn("## Restart the replica's replication",
+                      (REPO_ROOT / "docs" / "external-access.md").read_text())
+
+    def test_an_unreadable_end_names_only_the_status_read(self):
+        tail_text = self.left_stopped_tail("unreadable")
+        self.assertIn(f"last status: Unreadable ({UNREACHABLE_ERROR.strip()})", tail_text)
+        self.assertIn("the status could not be read", tail_text)
+        self.assertIn(f"  {CLI_TEXT} sql 'SHOW REPLICA STATUS\\G' --site seoul", tail_text)
+        self.assertNotIn("replica restart", tail_text.split("the status could not be read", 1)[1])
+        self.assertNotIn("! ", tail_text)
+
+    def test_the_next_command_keeps_the_env(self):
+        replica_effects = ReplicaEffects(("stopped",), start_runs=((1, START_REFUSAL),))
+        _, out_text, _ = self.restart_run(replica_effects, "--env", "staging")
+        self.assertIn(f"  run next:    ! {CLI_TEXT} --env staging replica restart", out_text)
+        self.assertTrue(all(call_row[1]["AWS_PROFILE"] == "staging" for call_row in replica_effects.stream_calls))
+
+    def test_may_already_be_running_counts_only_when_the_status_runs(self):
+        replica_effects = ReplicaEffects(("running", "running"), start_runs=((1, MAY_ALREADY_RUN),))
+        exit_code, out_text, _ = self.restart_run(replica_effects)
+        self.assertEqual(exit_code, 0)
+        self.assertIn("refused: ERROR 1644 (45000) at line 1: Replication may already be running", out_text)
+        self.assertIn("replica restart: Restarted", out_text)
+        replica_effects = ReplicaEffects(("running", "stopped"), start_runs=((1, MAY_ALREADY_RUN),))
+        exit_code, out_text, _ = self.restart_run(replica_effects)
+        self.assertEqual(exit_code, ops_cli.REPLICA_LEFT_STOPPED_EXIT)
+
+    def test_a_primary_is_refused_and_nothing_is_called(self):
+        for fixture_name in ("primary", "detached"):
+            with self.subTest(fixture_name=fixture_name):
+                replica_effects = ReplicaEffects((fixture_name,))
+                exit_code, out_text, _ = self.restart_run(replica_effects)
+                self.assertEqual(exit_code, ops_cli.REPLICA_REFUSED_EXIT)
+                self.assertEqual(replica_effects.script_calls, replica_calls("status"))
+                self.assertEqual(replica_effects.sleep_calls, [])
+                self.assertIn("replica restart: Refused, nothing was changed:", out_text)
+                self.assertIn("it reached a primary, not the replica", out_text)
+
+    def test_an_errored_replica_is_refused_with_its_error(self):
+        replica_effects = ReplicaEffects(("errored",))
+        exit_code, out_text, _ = self.restart_run(replica_effects)
+        self.assertEqual(exit_code, ops_cli.REPLICA_REFUSED_EXIT)
+        self.assertEqual(replica_effects.script_calls, replica_calls("status"))
+        self.assertIn("a stop would keep it down: Errored (Last_IO_Errno 0: -; Last_SQL_Errno 1062: Coordinator "
+                      "stopped", out_text)
+
+    def test_a_stopped_replica_gets_only_the_start(self):
+        replica_effects = ReplicaEffects(("stopped", "running"))
+        exit_code, out_text, _ = self.restart_run(replica_effects)
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(replica_effects.script_calls, replica_calls("status", "start", "status"))
+        self.assertIn("only the start is issued", out_text)
+
+    def test_a_refused_stop_of_a_running_replica_changes_nothing(self):
+        replica_effects = ReplicaEffects(("running", "running"), stop_code=1)
+        exit_code, out_text, _ = self.restart_run(replica_effects)
+        self.assertEqual(exit_code, ops_cli.REPLICA_REFUSED_EXIT)
+        self.assertEqual(replica_effects.script_calls, replica_calls("status", "stop", "status"))
+        self.assertIn("the stop was refused", out_text)
+
+    def test_a_tunnel_open_to_oregon_is_refused_before_anything_runs(self):
+        replica_effects = ReplicaEffects(("running",), process_list=[
+            (4242, plugin_argv("3306", OREGON_HOST, "us-west-2"))])
+        with self.assertRaisesRegex(ops_cli.OpsError, f"open to oregon, not seoul.*{CLI_TEXT} tunnel stop"):
+            self.restart_run(replica_effects)
+        self.assertEqual(replica_effects.script_calls, [])
+
+    def test_an_unreadable_secret_stops_before_the_tunnel(self):
+        secret_error = ("cannot read danteplanner/rds/master-password — create it per "
+                        "docs/runbooks/secrets-consolidation.md step 1\n")
+        replica_effects = ReplicaEffects(("running",), check_run=(1, secret_error))
+        exit_code, out_text, err_text = self.restart_run(replica_effects)
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(replica_effects.script_calls, [(REPLICA_NAME, "check")])
+        self.assertIn(secret_error, err_text)
+        self.assertIn("no tunnel was opened and nothing was changed", out_text)
+
+    def test_an_expired_session_stops_before_any_script(self):
+        replica_effects = ReplicaEffects(("running",), session_rows={"prod": (255, EXPIRED_STDERR)})
+        with self.assertRaisesRegex(ops_cli.OpsError, "aws sso login --sso-session danteplanner"):
+            self.restart_run(replica_effects)
+        self.assertEqual(replica_effects.script_calls, [])
+
+    def test_an_account_without_a_seoul_replica_ends_at_the_tunnel(self):
+        tunnel_error = "cannot resolve danteplanner-mysql-seoul in ap-northeast-2\n"
+        replica_effects = ReplicaEffects(("running",), tunnel_start=(1, tunnel_error))
+        exit_code, out_text, err_text = self.restart_run(replica_effects, "--env", "staging")
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(replica_effects.script_calls, [(REPLICA_NAME, "check"), (TUNNEL_NAME, "start", "seoul")])
+        self.assertIn(tunnel_error, err_text)
+        self.assertIn("the seoul tunnel did not open", out_text)
+
+    def test_a_password_in_any_output_is_redacted(self):
+        replica_effects = ReplicaEffects(("running", "running"), check_text="MYSQL_PWD=hunter2x\n")
+        _, out_text, err_text = self.restart_run(replica_effects)
+        self.assertIn("MYSQL_PWD=<redacted>", out_text + self.log_text())
+        for checked_text in (out_text, err_text, self.log_text()):
+            self.assertNotIn("hunter2x", checked_text)
+
+
+FAKE_SECRET = "s3cret-master-pw"
+FAKE_TOOLS = {
+    "ss": "#!/bin/sh\n[ -n \"$FAKE_HOLDER\" ] && printf 'LISTEN 0 4096 127.0.0.1:3306 0.0.0.0:* "
+          "users:((\"session-manager\",pid=%s,fd=9))\\n' \"$FAKE_HOLDER\"\nexit 0\n",
+    "aws": "#!/bin/sh\nprintf 'aws %s\\n' \"$*\" >>\"$FAKE_CALLS\"\ncase \"$1 $2\" in\n"
+           "  'sts get-caller-identity') echo 111122223333 ;;\n"
+           "  'secretsmanager get-secret-value') printf '%s\\n' \"$FAKE_SECRET\" ;;\n"
+           "  'rds describe-db-instances') printf '%s\\n' \"$FAKE_ENDPOINT\" ;;\n"
+           "  *) echo \"unexpected aws $*\" >&2; exit 1 ;;\nesac\n",
+    "docker": "#!/bin/sh\nif [ \"$MYSQL_PWD\" = \"$FAKE_SECRET\" ]; then seen=set; else seen=absent; fi\n"
+              "printf 'docker %s | MYSQL_PWD %s\\n' \"$*\" \"$seen\" >>\"$FAKE_CALLS\"\ncase \"$*\" in\n"
+              f"  *'CALL mysql.rds_start_replication'*) printf '{START_REFUSAL.strip()}\\n' >&2; exit 1 ;;\n"
+              "  *'SELECT @@global.read_only'*) echo 1 ;;\n"
+              "  *'SHOW REPLICA STATUS'*) echo 'Replica_IO_Running: Yes' ;;\nesac\nexit 0\n",
+}
+
+
+class ShellLayerTest(unittest.TestCase):
+    def setUp(self):
+        self.temp_handle = tempfile.TemporaryDirectory()
+        self.fake_dir = Path(self.temp_handle.name)
+        self.call_log = self.fake_dir / "calls.log"
+        self.call_log.write_text("")
+        for tool_name, tool_text in FAKE_TOOLS.items():
+            (self.fake_dir / tool_name).write_text(tool_text)
+            (self.fake_dir / tool_name).chmod(0o755)
+        self.holder_process = None
+
+    def tearDown(self):
+        if self.holder_process:
+            self.holder_process.stdin.close()
+            self.holder_process.wait()
+        self.temp_handle.cleanup()
+
+    def hold_port(self, remote_host):
+        self.holder_process = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()", remote_host],
+                                               stdin=subprocess.PIPE)
+
+    def run_script(self, script_path, *script_args, endpoint_host=SEOUL_HOST):
+        child_env = {env_key: env_value for env_key, env_value in os.environ.items()
+                     if not env_key.startswith("AWS_") and env_key != "MYSQL_PWD"}
+        child_env.update({
+            "PATH": ":".join(path_dir for path_dir in (
+                str(self.fake_dir), os.environ.get("TOOLING_SLEEP_GUARD_DIR", ""), "/usr/bin", "/bin") if path_dir),
+            "XDG_RUNTIME_DIR": str(self.fake_dir / "run"), "FAKE_CALLS": str(self.call_log),
+            "FAKE_SECRET": FAKE_SECRET, "FAKE_ENDPOINT": endpoint_host,
+            "FAKE_HOLDER": str(self.holder_process.pid) if self.holder_process else ""})
+        return subprocess.run([str(REPO_ROOT / script_path), *script_args], env=child_env, capture_output=True,
+                              text=True, stdin=subprocess.DEVNULL, timeout=60)
+
+    def tool_calls(self, tool_name):
+        return [call_line for call_line in self.call_log.read_text().splitlines() if call_line.startswith(tool_name)]
+
+    def test_tunnel_status_tells_the_site_its_tunnel_reaches(self):
+        self.assertEqual(self.run_script(ops_cli.TUNNEL_SCRIPT, "status", "seoul").returncode, 1)
+        self.hold_port(OREGON_HOST)
+        seoul_run = self.run_script(ops_cli.TUNNEL_SCRIPT, "status", "seoul")
+        self.assertEqual(seoul_run.returncode, 3, seoul_run.stderr)
+        self.assertIn(f"-> {OREGON_HOST}, site oregon)", seoul_run.stdout)
+        self.assertIn("site seoul expects danteplanner-mysql-seoul in ap-northeast-2", seoul_run.stdout)
+        self.assertEqual(self.run_script(ops_cli.TUNNEL_SCRIPT, "status", "oregon").returncode, 0)
+
+    def test_sql_for_seoul_refuses_an_oregon_tunnel_before_any_secret_or_query(self):
+        self.hold_port(OREGON_HOST)
+        query_run = self.run_script(ops_cli.SQL_SCRIPT, "SELECT 1", "seoul")
+        self.assertNotEqual(query_run.returncode, 0)
+        self.assertIn(f"that tunnel reaches {OREGON_HOST} (site oregon)", query_run.stderr)
+        self.assertIn(f"{CLI_TEXT} tunnel stop", query_run.stderr)
+        self.assertEqual(self.tool_calls("docker"), [])
+        self.assertFalse(any("secretsmanager" in call_line for call_line in self.tool_calls("aws")))
+
+    def test_the_replica_script_runs_one_statement_per_client_with_the_password_in_the_environment(self):
+        self.hold_port(SEOUL_HOST)
+        status_run = self.run_script(ops_cli.REPLICA_SCRIPT, "status")
+        self.assertEqual((status_run.returncode, status_run.stdout),
+                         (0, "@@global.read_only: 1\nReplica_IO_Running: Yes\n"), status_run.stderr)
+        start_run = self.run_script(ops_cli.REPLICA_SCRIPT, "start")
+        self.assertEqual(start_run.returncode, 1)
+        self.assertIn(START_REFUSAL, start_run.stderr)
+        docker_calls = self.tool_calls("docker")
+        self.assertEqual(len(docker_calls), 3)
+        for docker_call, statement_text in zip(docker_calls, ("SELECT @@global.read_only", "SHOW REPLICA STATUS\\G",
+                                                              "CALL mysql.rds_start_replication")):
+            self.assertIn("-u admin --connect-timeout=5", docker_call)
+            self.assertTrue(docker_call.endswith(f"{statement_text} | MYSQL_PWD set"), docker_call)
+            self.assertIn("-e MYSQL_PWD mysql:8.4.11@sha256:", docker_call)
+            self.assertNotIn("--force", docker_call)
+        for checked_text in (self.call_log.read_text(), status_run.stdout, status_run.stderr, start_run.stdout,
+                             start_run.stderr):
+            self.assertNotIn(FAKE_SECRET, checked_text)
+
+    def test_the_replica_script_needs_the_seoul_tunnel_and_check_needs_none(self):
+        self.hold_port(OREGON_HOST)
+        stop_run = self.run_script(ops_cli.REPLICA_SCRIPT, "stop")
+        self.assertEqual(stop_run.returncode, 1)
+        self.assertIn("no tunnel to the seoul replica on 127.0.0.1:3306", stop_run.stderr)
+        self.assertEqual(self.call_log.read_text().count("secretsmanager"), 0)
+        check_run = self.run_script(ops_cli.REPLICA_SCRIPT, "check")
+        self.assertEqual((check_run.returncode, check_run.stdout), (0, "read danteplanner/rds/master-password\n"))
+        self.assertEqual(self.call_log.read_text().count("secretsmanager get-secret-value --region us-west-2 "
+                                                         "--secret-id danteplanner/rds/master-password"), 1)
+        self.assertEqual(self.tool_calls("docker"), [])
+
+
 class DoctorTest(RepoCase):
     def test_doctor_reports_each_item_and_the_next_action(self):
         fake_effects = FakeEffects(session_rows={"prod": (255, EXPIRED_STDERR)}, docker_up=False, process_list=[
@@ -1509,7 +1924,7 @@ class DoctorTest(RepoCase):
         exit_code, out_text, _ = self.run_main(["doctor"], FakeEffects())
         self.assertEqual(exit_code, 0)
         self.assertIn("tunnel   none open", out_text.splitlines())
-        self.assertIn("image    ok pulled mysql:8@sha256:", out_text)
+        self.assertIn("image    ok pulled mysql:8.4.11@sha256:", out_text)
 
     def test_missing_tools_name_the_install(self):
         exit_code, out_text, _ = self.run_main(["doctor"], FakeEffects(tool_paths={}))
@@ -1745,6 +2160,20 @@ USER_ONLY_CASES = (
     ("AWS_PROFILE=prod-provisioner scripts/ops/terraform-run.sh -chdir=terraform/rds apply", RUNNER_USER_TEXT),
     ("bash scripts/ops/terraform-run.sh -chdir=terraform/rds apply x.plan", RUNNER_USER_TEXT),
 )
+REPLICA_USER_TEXT = f"! {CLI_TEXT} replica restart"
+REPLICA_CLI_CASES = tuple((command_text.replace("tf apply x.plan", "replica restart"),
+                           user_text.replace("tf apply x.plan", "replica restart"))
+                          for command_text, user_text in USER_ONLY_CASES if "tf apply x.plan" in command_text)
+REPLICA_SCRIPT_CASES = (
+    ("scripts/ops/access/rds-replica-restart.sh stop", REPLICA_USER_TEXT),
+    ("/abs/repo/scripts/ops/access/rds-replica-restart.sh start", REPLICA_USER_TEXT),
+    ("AWS_PROFILE=prod scripts/ops/access/rds-replica-restart.sh start", REPLICA_USER_TEXT),
+    ("env AWS_PROFILE=staging scripts/ops/access/rds-replica-restart.sh status", REPLICA_USER_TEXT),
+    ("bash scripts/ops/access/rds-replica-restart.sh check", REPLICA_USER_TEXT),
+    ("bash -c 'scripts/ops/access/rds-replica-restart.sh stop'", REPLICA_USER_TEXT),
+    ("bash <<EOF\nscripts/ops/access/rds-replica-restart.sh start\nEOF", REPLICA_USER_TEXT),
+    ("echo $(scripts/ops/access/rds-replica-restart.sh start)", REPLICA_USER_TEXT),
+)
 
 
 NET_TOOLS = (
@@ -1753,6 +2182,10 @@ NET_TOOLS = (
     ("$CLAUDE_PROJECT_DIR/.claude/skills/ops/bin/ops", "tf", "apply"),
     ("scripts/ops/terraform-run.sh", "-chdir=terraform/rds", "apply"),
     ("/abs/repo/scripts/ops/terraform-run.sh", "-chdir=terraform/rds", "destroy"),
+    (ABS_CLI, "replica", "restart"),
+    (CLI_TEXT, "replica", "restart"),
+    ("scripts/ops/access/rds-replica-restart.sh", "", "start"),
+    ("/abs/repo/scripts/ops/access/rds-replica-restart.sh", "", "stop"),
 )
 NET_TEMPLATES = (
     "{path} {pre} {verb} /tmp/x.plan # don't",
@@ -1790,6 +2223,10 @@ ORDINARY_CASES = (
     "scripts/ops/terraform-run.sh -chdir=terraform/seoul state list",
     f"rg -n apply_line {ABS_CLI}",
     f"{CLI_TEXT} tf plan rds -- -var-file=reapply.tfvars -auto-approve",
+    f"{CLI_TEXT} tunnel start --site seoul",
+    f"{CLI_TEXT} tunnel stop",
+    f"{CLI_TEXT} sql 'SHOW REPLICA STATUS' --site seoul",
+    "cat scripts/ops/access/rds-replica-restart.sh",
 )
 KNOWN_COST_CASES = (f"rg -n apply {CLI_TEXT}",)
 
@@ -1801,6 +2238,8 @@ class HookTest(unittest.TestCase):
                 refusal_text = ops_cli.hook_refusal(command_text)
                 self.assertIn("only the user", refusal_text)
                 self.assertIn("  user runs  ! ", refusal_text)
+                if "replica" in command_text:
+                    self.assertRegex(refusal_text, r"  user runs  ! \S*ops replica restart")
 
     def test_a_command_the_lexer_cannot_read_is_still_refused(self):
         for command_text in (f"{CLI_TEXT} tf apply /tmp/x.plan # don't",
@@ -1823,7 +2262,8 @@ class HookTest(unittest.TestCase):
         for word_text, is_match in (("apply;", True), ("apply)", True), ("'apply'", True), ('"apply"', True),
                                     ("apply\n", True), ("(destroy", True), ("reapply", False),
                                     ("apply_line", False), ("-destroy", False), ("destroy-x", False),
-                                    ("apply2", False), ("-auto-approve", False)):
+                                    ("apply2", False), ("-auto-approve", False), ("restart", True),
+                                    ("start", False), ("stop", False), ("-restart", False)):
             with self.subTest(word_text=word_text):
                 self.assertEqual(bool(ops_cli.text_net_match(f"{CLI_TEXT} {word_text}")), is_match)
 
@@ -1842,8 +2282,8 @@ class HookTest(unittest.TestCase):
                     self.assertEqual([one_refusal.replacement_text for one_refusal in found_refusals],
                                      [expected_replacement])
 
-    def test_an_agent_cannot_apply(self):
-        for command_text, expected_user_text in USER_ONLY_CASES:
+    def test_an_agent_cannot_apply_or_restart_the_replica(self):
+        for command_text, expected_user_text in (*USER_ONLY_CASES, *REPLICA_CLI_CASES, *REPLICA_SCRIPT_CASES):
             with self.subTest(command_text=command_text):
                 found_refusals = ops_cli.classify_command(command_text)
                 self.assertEqual([type(one_refusal) for one_refusal in found_refusals], [ops_cli.UserOnlyCommand])
@@ -1853,9 +2293,16 @@ class HookTest(unittest.TestCase):
         hook_run = self.run_hook(json.dumps({"tool_name": "Bash", "tool_input": {
             "command": f"{CLI_TEXT} tf apply x.plan"}}))
         self.assertEqual(hook_run.returncode, 2)
-        self.assertIn("ops: an apply or destroy is refused from the Bash tool; only the user runs it", hook_run.stderr)
+        self.assertIn("ops: an apply, a destroy or a replica restart is refused from the Bash tool; only the user\n"
+                      "runs it", hook_run.stderr)
         self.assertIn(f"  user runs  ! {CLI_TEXT} tf apply x.plan", hook_run.stderr)
         self.assertNotIn("run      ", hook_run.stderr)
+
+    def test_the_hook_script_refuses_replica_restart_with_the_user_text(self):
+        for command_text in (f"{CLI_TEXT} replica restart", "scripts/ops/access/rds-replica-restart.sh start"):
+            hook_run = self.run_hook(json.dumps({"tool_name": "Bash", "tool_input": {"command": command_text}}))
+            self.assertEqual(hook_run.returncode, 2, command_text)
+            self.assertIn(f"  user runs  {REPLICA_USER_TEXT}", hook_run.stderr)
 
     def run_hook(self, hook_input):
         return subprocess.run(["bash", str(HOOK_FILE)], input=hook_input, capture_output=True, text=True)

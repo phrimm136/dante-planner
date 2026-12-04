@@ -179,7 +179,7 @@ Then drain, in this order. None of these steps is padding:
 
    ```bash
    # RDS: the replica has applied everything the primary has
-   .claude/skills/ops/bin/ops sql "SHOW REPLICA STATUS\G" | grep -E 'Retrieved_Gtid_Set|Executed_Gtid_Set'
+   .claude/skills/ops/bin/ops sql "SHOW REPLICA STATUS\G" --site seoul | grep -E 'Retrieved_Gtid_Set|Executed_Gtid_Set'
    # Redis auth: compare master_repl_offset on the primary with slave_repl_offset on the replica
    ```
 

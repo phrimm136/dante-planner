@@ -4,8 +4,9 @@ How to reach production systems from a workstation. Every repeated read and ever
 plan runs through one CLI, `.claude/skills/ops/bin/ops` (ADR 512); the access scripts it runs
 live in `scripts/ops/access/`, and one-time credential provisioning lives in
 `scripts/ops/provision/`. Every read command is read-only by construction: SQL authenticates
-as a SELECT-only MySQL user, log and metrics queries use a read-scoped observability token. The
-one command that writes is `tf apply`, which the user runs.
+as a read-only MySQL user (`SELECT` on the schema and `REPLICATION CLIENT`), log and metrics
+queries use a read-scoped observability token. The two commands that write are `tf apply` and
+`replica restart`, which the user runs.
 
 Transport is SSM Session Manager (port forwarding through an instance), not SSH:
 no inbound ports on any node, IAM controls who can connect, and every session is
@@ -23,8 +24,9 @@ command. `ops list` prints every command, `ops --help` the details.
 
 | Command | Runs | Target | Notes |
 |---------|------|--------|-------|
-| `tunnel start\|stop\|status [--site oregon\|seoul]` | `access/rds-tunnel.sh` | RDS network path | Local port 3306 (override `RDS_TUNNEL_PORT`); oregon = primary, seoul = replica |
-| `sql "SQL" [--site …]` / `sql -f file.sql [--site …]` | `access/rds-query.sh` | Prod MySQL | Auto-starts the tunnel; throwaway `mysql:8` client container |
+| `tunnel start\|stop\|status [--site oregon\|seoul]` | `access/rds-tunnel.sh` | RDS network path | Local port 3306 (override `RDS_TUNNEL_PORT`); oregon = primary, seoul = replica. `status` exits 1 when down and 3 when the tunnel reaches the other site; `start` refuses a port held by the other site's tunnel |
+| `sql "SQL" [--site …]` / `sql -f file.sql [--site …]` | `access/rds-query.sh` | Prod MySQL | Auto-starts the tunnel; refuses one open to the other site and names `ops tunnel stop`; throwaway `mysql:8.4.11` client container pinned by digest |
+| `replica restart` | `access/rds-replica-restart.sh` | Seoul read replica | The user runs it with `!`; master user, see [Restart the replica's replication](#restart-the-replicas-replication) |
 | `logs '<logql>' [--since D] [--limit N]` / `logs --day YYYY-MM-DD '<logql>'` | `access/logs-query.sh` | Grafana Cloud Loki | Labels: `namespace`, `pod`, `app` (backend), `cluster` (oregon\|seoul) |
 | `metrics '<promql>' [--since D] [--step S] [--names]` | `access/metrics-query.sh` | Grafana Cloud Mimir | `--names` adds the metric name to each line. The dashboard's Prometheus panels; CloudWatch panels query via `aws cloudwatch` directly |
 | `verify db` | `access/db-observability-check.sh` | DB observability path | Metric families per cluster, `mysql_up`, the DB alert rules |
@@ -45,6 +47,37 @@ command. `ops list` prints every command, `ops --help` the details.
 .claude/skills/ops/bin/ops logs --day 2026-07-23 '{app="backend", cluster="seoul"}'
 .claude/skills/ops/bin/ops --env staging tf plan secrets
 ```
+
+## Restart the replica's replication
+
+`! .claude/skills/ops/bin/ops replica restart` (add `--env staging` for staging). It reads
+`SHOW REPLICA STATUS` on the Seoul replica as the master user (`admin`, password from
+`danteplanner/rds/master-password`) and:
+
+- refuses, changing nothing (exit 1), when the server is a primary (`read_only = 0` or an empty
+  status), when replication shows an error (`Last_IO_Errno` or `Last_SQL_Errno` non-zero: a stop
+  would keep it down; the error is printed), or when the status cannot be read;
+- from Running, calls `mysql.rds_stop_replication`, then `mysql.rds_start_replication`; from
+  Stopped without an error, only the start;
+- reads the status after each start attempt and retries a refused start (`ERROR 1644`), up to
+  5 attempts 30s apart. A start answered "Replication may already be running" counts only when the
+  next status is Running.
+
+Exit 0 once the status is Running. Exit 3 means replication is still not running. The output
+then holds the last status and what comes next: from Stopped, the same command again, which only
+starts; from an unreadable status, the `ops sql` status read below; from Errored, no ops command.
+It opens the seoul tunnel when it is down and
+closes it after, reuses an open seoul tunnel and leaves it open, and refuses while the tunnel is
+open to oregon (`ops tunnel stop` first). A missing secret or an expired session stops it before
+any tunnel or SQL. Read the status without the master user with
+`ops sql "SHOW REPLICA STATUS\G" --site seoul`, once `scripts/ops/rds-bootstrap-readonly-user.sh`
+has applied the `REPLICATION CLIENT` grant in `rds-readonly-user.sql`.
+
+An errored replica needs its error read first: `Last_IO_Errno`/`Last_IO_Error` and
+`Last_SQL_Errno`/`Last_SQL_Error` in `SHOW REPLICA STATUS`. The RDS-documented options, not
+verified here, are `CALL mysql.rds_skip_repl_error;`, run by hand as the master user on the
+replica, for a single error that is safe to skip, and otherwise rebuilding the replica from the
+primary. No ops command does either.
 
 ## One-time setup
 
@@ -73,8 +106,8 @@ can see in a Bash-tool command, which guards ordinary commands but is no sandbox
 ## Credential handling
 
 Secrets Manager is the only credential store (the `danteplanner/rds/readonly` bundle with
-`username` and `password`, and `observability_read_token` in the `danteplanner/grafana/cloud`
-bundle). Scripts fetch values per invocation and pass them through environment variables
+`username` and `password`, `danteplanner/rds/master-password` for `replica restart`, and
+`observability_read_token` in the `danteplanner/grafana/cloud` bundle). Scripts fetch values per invocation and pass them through environment variables
 only — never argv, never a file. The provision scripts prompt with hidden input for the same
 reason.
 
@@ -85,7 +118,9 @@ New targets (control plane, individual pods) follow the same shape:
 - The script goes in `scripts/ops/access/`, named `<target>-<verb>.sh`.
 - A read the workstation repeats gets an `ops` command: a row in the CLI's `DISPATCH_TABLE`
   (`.claude/skills/ops/lib/opscli/commands.py`), its argument mapping, the hook's replacement for a direct call,
-  and the pinned table in the CLI's tests. Write paths stay scripts run from runbooks.
+  and the pinned table in the CLI's tests. Write paths stay scripts run from runbooks, except a
+  write the user runs as an `ops` command the hook refuses from the Bash tool (`tf apply`,
+  `replica restart`).
 - Reuse SSM as transport: `AWS-StartPortForwardingSessionToRemoteHost` for a
   network path, `aws ssm send-command` for one-shot remote execution.
 - Any new credential gets a Secrets Manager container, a `*-secrets.sh`

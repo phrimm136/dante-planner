@@ -8,11 +8,12 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from opscli.paths import (
-    AWS_TIMEOUT_SECONDS, CLI_PATH, CONSTANTS_PATH, DOCKER_TIMEOUT_SECONDS, ENV_PROFILES, EXPIRED_MARKERS,
-    OpsError, STS_ARGV, TUNNEL_DOCUMENT, TUNNEL_PLUGIN)
+    AWS_TIMEOUT_SECONDS, CLI_PATH, CONSTANTS_PATH, DEFAULT_TUNNEL_PORT, DOCKER_TIMEOUT_SECONDS, ENV_PROFILES,
+    EXPIRED_MARKERS, OpsError, SITE_NAMES, STS_ARGV, TUNNEL_DOCUMENT, TUNNEL_PLUGIN, TUNNEL_PORT_ENV)
 from opscli.redaction import account_label, caller_name
 
 
@@ -82,6 +83,9 @@ class SystemEffects:
 
     def tool_path(self, tool_name):
         return shutil.which(tool_name) or ""
+
+    def sleep_for(self, wait_seconds):
+        time.sleep(wait_seconds)
 
 
 def session_state(system_effects, profile_name):
@@ -154,6 +158,42 @@ def open_tunnels(process_rows):
         if tunnel_key not in found_tunnels or process_id < found_tunnels[tunnel_key].process_id:
             found_tunnels[tunnel_key] = OpenTunnel(process_id, local_port, remote_host, argv_words[2])
     return sorted(found_tunnels.values(), key=lambda one_tunnel: (one_tunnel.local_port, one_tunnel.remote_host))
+
+
+@dataclasses.dataclass(frozen=True)
+class TunnelDown:
+    local_port: str
+
+
+@dataclasses.dataclass(frozen=True)
+class TunnelUp:
+    site_name: str
+    open_tunnel: OpenTunnel
+
+
+def tunnel_site(repo_root, one_tunnel):
+    instance_name = one_tunnel.remote_host.split(".")[0]
+    return next((site_name for site_name in SITE_NAMES
+                 if instance_name == shell_constant(repo_root, f"RDS_{site_name.upper()}_INSTANCE")
+                 and one_tunnel.region_name == shell_constant(repo_root, f"RDS_{site_name.upper()}_REGION")), "")
+
+
+def tunnel_state(repo_root, process_rows):
+    local_port = os.environ.get(TUNNEL_PORT_ENV) or DEFAULT_TUNNEL_PORT
+    port_tunnel = next((one_tunnel for one_tunnel in open_tunnels(process_rows) if one_tunnel.local_port == local_port),
+                       None)
+    if port_tunnel is None:
+        return TunnelDown(local_port)
+    return TunnelUp(tunnel_site(repo_root, port_tunnel), port_tunnel)
+
+
+def require_tunnel_site(repo_root, system_effects, site_name):
+    one_state = tunnel_state(repo_root, system_effects.process_rows())
+    if isinstance(one_state, TunnelUp) and one_state.site_name != site_name:
+        open_target = one_state.site_name or f"{one_state.open_tunnel.remote_host}, no site's database"
+        raise OpsError(f"the tunnel on 127.0.0.1:{one_state.open_tunnel.local_port} is open to {open_target}, not "
+                       f"{site_name}; nothing ran. Close it first with {CLI_PATH} tunnel stop")
+    return one_state
 
 
 def doctor_lines(repo_paths, system_effects):

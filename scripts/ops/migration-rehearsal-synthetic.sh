@@ -23,7 +23,7 @@ ROOT_PW=rehearsal
 
 # Must track the production ENGINE: 8.4 changed defaults and removed syntax 8.0 accepts, so a
 # rehearsal on the wrong line proves nothing about the window.
-SERVER_IMAGE=${SERVER_IMAGE:-mysql:8.0}
+SERVER_IMAGE=${SERVER_IMAGE:-mysql:8.4.11}
 FLYWAY_VERSION=${FLYWAY_VERSION:-11.7.2}
 
 say() { printf '\n=== %s\n' "$*"; }

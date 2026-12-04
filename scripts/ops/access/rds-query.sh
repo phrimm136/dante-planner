@@ -4,7 +4,7 @@
 #        rds-query.sh -f query.sql [oregon|seoul]
 # Credentials: the danteplanner/rds/readonly bundle {username, password} in Secrets
 # Manager, fetched per invocation — never on disk, never on argv (MYSQL_PWD env only).
-# Starts the tunnel if it is down. Client is a throwaway mysql:8 container.
+# Starts the tunnel if it is down. Client is a throwaway mysql:8.4 container.
 set -euo pipefail
 
 SQL_FILE=""
