@@ -87,6 +87,14 @@ class SystemEffects:
     def sleep_for(self, wait_seconds):
         time.sleep(wait_seconds)
 
+    def silence_stream(self, stream_name):
+        try:
+            null_descriptor = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(null_descriptor, getattr(sys, f"__{stream_name}__").fileno())
+            os.close(null_descriptor)
+        except (OSError, ValueError, AttributeError):
+            pass
+
 
 def session_state(system_effects, profile_name):
     try:

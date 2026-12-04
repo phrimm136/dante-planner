@@ -85,10 +85,12 @@ replica:    replica restart reads SHOW REPLICA STATUS on the {REPLICA_SITE} repl
             an error (start only); Errored, a primary (read_only 0 or an empty status) or an
             unreadable status is refused with nothing changed. Running threads with a recorded
             errno count as Running (a past error). Each start attempt (at most {REPLICA_START_ATTEMPTS}) is followed
-            by a status read, {REPLICA_SETTLE_SECONDS}s after an accepted start and {REPLICA_RETRY_SECONDS}s after a refused one. Once a stop
-            or start was issued, every other ending (an error of any kind, Ctrl-C, SIGTERM, SIGHUP)
-            prints Unfinished with its cause, the status read and the restart; the log is best
-            effort and never ends the run. It opens the {REPLICA_SITE} tunnel when it is down and closes it
+            by a status read, {REPLICA_SETTLE_SECONDS}s after an accepted start and {REPLICA_RETRY_SECONDS}s after a refused one. Before any
+            stop or start every ending says nothing was changed; after one, every other ending (an
+            error of any kind, Ctrl-C, SIGTERM, SIGHUP) prints Unfinished with its cause, the status
+            read and the restart. The outcome goes to the log first, then the terminal; neither a
+            full disk, a closed terminal nor a failed tunnel close ends the run or changes its exit
+            code. It opens the {REPLICA_SITE} tunnel when it is down and closes it
             after, and leaves an open {REPLICA_SITE} tunnel open. You run it with !. Every exit code, with what
             it means for replication and the tunnel: the table in docs/external-access.md,
             "Restart the replica's replication".
