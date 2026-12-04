@@ -107,6 +107,8 @@ hook:       exit 2 refuses a direct call to a script ops wraps, every ops tf app
             session can still call AWS itself.
             Known cost: a search or a message naming the CLI path and the word is refused too;
             put the pattern in a file (rg -f <file>) or the message in one (git commit -F <file>).
+            An ops logs query that names both replica and restart writes one with a character
+            class (|~ "replic[a]"); an ops sql query goes in a file (sql -f <file>).
 
 `ops list` prints every command with its purpose; `ops doctor` reports the SSO session of
 each profile, session-manager-plugin, Docker and the pinned mysql client image, jq, and the

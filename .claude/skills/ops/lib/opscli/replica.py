@@ -294,14 +294,27 @@ def guarded_restart(replica_steps, tunnel_before, env_words):
             return tunnel_run.returncode
     else:
         replica_steps.say(f"reusing the open {REPLICA_SITE} tunnel; it stays open")
+    exit_code = REPLICA_INTERRUPTED_EXIT
     try:
-        replica_outcome = restart_outcome(replica_steps)
-    except KeyboardInterrupt:
-        replica_outcome = Interrupted(replica_steps.changed_replication)
+        try:
+            replica_outcome = restart_outcome(replica_steps)
+        except KeyboardInterrupt:
+            replica_outcome = Interrupted(replica_steps.changed_replication)
+        exit_code = outcome_exit(replica_outcome, env_words)
     finally:
         if opens_tunnel:
-            replica_steps.show_run(replica_steps.run_script(TUNNEL_SCRIPT, "stop", REPLICA_SITE))
-    return outcome_exit(replica_outcome, env_words)
+            exit_code = tunnel_closed_exit(replica_steps, exit_code)
+    return exit_code
+
+
+def tunnel_closed_exit(replica_steps, exit_code):
+    try:
+        replica_steps.show_run(replica_steps.run_script(TUNNEL_SCRIPT, "stop", REPLICA_SITE))
+    except KeyboardInterrupt:
+        replica_steps.say(f"interrupted while closing the {REPLICA_SITE} tunnel; it may still be open: "
+                          f"{CLI_PATH} tunnel stop")
+        return exit_code or REPLICA_INTERRUPTED_EXIT
+    return exit_code
 
 
 @contextlib.contextmanager

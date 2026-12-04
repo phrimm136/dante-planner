@@ -52,6 +52,7 @@ WRAPPED_NAMES = (*ACCESS_SCRIPT_NAMES, Path(FLEET_VERIFY_SCRIPT).name, Path(TERR
 SITE_COMMANDS = {Path(NODES_SCRIPT).name: "nodes", Path(APP_SCRIPT).name: "app"}
 APPLY_USER_TEXT = f"! {CLI_PATH} tf apply <plan file>, for a plan file {CLI_PATH} tf plan <stack> cleared"
 REPLICA_USER_TEXT = f"! {CLI_PATH} replica restart"
+NET_LOGS_FORM = '|~ "replic[a]"'
 REPLICA_READ_NOTE = "it needs the REPLICATION CLIENT grant of scripts/ops/rds-readonly-user.sql"
 
 
@@ -344,6 +345,8 @@ def net_message(net_match):
         f"  user runs  {REPLICA_USER_TEXT if replica_match else APPLY_USER_TEXT}",
         "A command that only mentions them passes with the word in a file: rg -f <pattern file>, "
         "git commit -F <message file>.",
+        f"An ops logs query writes one of the words with a character class: {NET_LOGS_FORM}; "
+        "an ops sql query goes in a file: sql -f <file>.",
         f"Every command: {CLI_PATH} list"])
 
 
