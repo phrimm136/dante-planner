@@ -7,7 +7,7 @@ from opscli.paths import (
     ACCOUNT_VARIABLE, ACCOUNT_VARS_EXAMPLE, APP_SCRIPT, BLOCKED_EXIT, BOOTLOG_SCRIPT, DAY_PATTERN, DB_VERIFY_SCRIPT,
     DEFAULT_BOOTLOG_LINES, DEFAULT_ENV, DEFAULT_SERIES_WINDOW, DEFAULT_SITE, INSTANCE_PATTERN, NODES_SCRIPT,
     ENV_PROFILES, FLEET_VERIFY_SCRIPT, GUARDED_UPDATE_TYPES, LOGS_SCRIPT, METRICS_SCRIPT, NET_NAMES,
-    OpsError, REPLICA_LEFT_STOPPED_EXIT, REPLICA_REFUSED_EXIT, REPLICA_RETRY_SECONDS, REPLICA_SCRIPT,
+    OpsError, REPLICA_INTERRUPTED_EXIT, REPLICA_NOT_RESTARTED_EXIT, REPLICA_REFUSED_EXIT, REPLICA_RETRY_SECONDS, REPLICA_SCRIPT,
     REPLICA_SETTLE_SECONDS, REPLICA_SITE, REPLICA_START_ATTEMPTS, RULES_LOADER, SETTINGS_DIR, SINCE_PATTERN,
     SITE_NAMES, SQL_SCRIPT, STEP_PATTERN, STS_ARGV, TERRAFORM_RUNNER, TUNNEL_MODES, TUNNEL_SCRIPT, VERDICT_SUFFIX,
     WARN_CHECK_STATUSES, log_stem)
@@ -83,21 +83,26 @@ guard:     every replace, destroy or forget, and every update of an
 replica:    replica restart reads SHOW REPLICA STATUS on the {REPLICA_SITE} replica as the master
             user and restarts replication only from Running (stop, then start) or Stopped without
             an error (start only); Errored, a primary (read_only 0 or an empty status) or an
-            unreadable status is refused with nothing changed, exit {REPLICA_REFUSED_EXIT}. Each start attempt
-            (at most {REPLICA_START_ATTEMPTS}) is followed by a status read, {REPLICA_SETTLE_SECONDS}s after an accepted start
-            and {REPLICA_RETRY_SECONDS}s after a refused one; exit 0 once the status is Running, else exit {REPLICA_LEFT_STOPPED_EXIT}
-            with the last status and the next step for it (Stopped: run it again, which only starts;
-            unreadable: the ops sql status read; Errored: no ops command). It opens the {REPLICA_SITE} tunnel when
-            it is down and closes it after, and leaves an open {REPLICA_SITE} tunnel open. You run it with !.
+            unreadable status is refused with nothing changed, exit {REPLICA_REFUSED_EXIT}. Running threads
+            with a recorded errno count as Running (a past error). Each start attempt (at most
+            {REPLICA_START_ATTEMPTS}) is followed by a status read, {REPLICA_SETTLE_SECONDS}s after an accepted start and {REPLICA_RETRY_SECONDS}s after
+            a refused one; exit 0 once the status is Running, else exit {REPLICA_NOT_RESTARTED_EXIT} with what was read
+            (not running: run it again, which only starts; in error: no ops command; unknown, the
+            status unreadable: replication may be running, read it with ops sql). An interrupt
+            (Ctrl-C, SIGTERM) exits {REPLICA_INTERRUPTED_EXIT}: before any stop or start nothing changed; after one,
+            replication may be stopped and it prints the status read and the restart. It opens the
+            {REPLICA_SITE} tunnel when it is down and closes it after, and leaves an open {REPLICA_SITE} tunnel open.
+            You run it with !.
 tf apply:   takes one plan file and nothing else; the stack and the profile come from its
             verdict file. It refuses a file without a verdict file, a blocked verdict and a plan
             file changed since it was judged, then runs terraform-run.sh apply on it with the
             same session check, output, redaction and log as every other command.
 hook:       exit 2 refuses a direct call to a script ops wraps, every ops tf apply and replica
-            restart, every terraform-run.sh apply or destroy and every call of
-            {Path(REPLICA_SCRIPT).name} the shell parser can read, and any command whose raw text
-            names one of {', '.join(NET_NAMES)} together with its standalone
-            word (apply, destroy or restart; apply or destroy; start or stop), parsed or not. It
+            restart, every terraform-run.sh apply or destroy and every {Path(REPLICA_SCRIPT).name}
+            stop or start the shell parser can read ({Path(REPLICA_SCRIPT).name} status or check is
+            sent to ops sql), and any command whose raw text names one of
+            {', '.join(NET_NAMES)} together with its standalone words (apply,
+            destroy, or both replica and restart; apply or destroy; start or stop), parsed or not. It
             guards ordinary commands; it is not a sandbox: a process that shares your cloud
             session can still call AWS itself.
             Known cost: a search or a message naming the CLI path and the word is refused too;
