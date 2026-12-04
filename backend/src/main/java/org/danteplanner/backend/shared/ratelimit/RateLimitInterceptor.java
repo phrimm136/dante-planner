@@ -15,6 +15,7 @@ import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import com.github.benmanes.caffeine.cache.Ticker;
 import io.github.bucket4j.ConsumptionProbe;
 import io.github.bucket4j.TimeoutException;
 import io.lettuce.core.RedisConnectionException;
@@ -54,6 +55,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     private final FrontendProperties frontendProperties;
     private final ProblemWriter problemWriter;
     private final MeterRegistry meterRegistry;
+    private final RefusedSubjects refusedSubjects;
     @MutableState
     private final AtomicBoolean storeUnavailable = new AtomicBoolean();
 
@@ -71,6 +73,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         this.frontendProperties = frontendProperties;
         this.problemWriter = problemWriter;
         this.meterRegistry = meterRegistry;
+        this.refusedSubjects = new RefusedSubjects(meterRegistry, Ticker.systemTicker());
     }
 
     @Override
@@ -214,8 +217,12 @@ public class RateLimitInterceptor implements HandlerInterceptor {
                 markStoreAvailable();
                 yield true;
             }
-            case REFUSE -> throw refusalOf(key, probe);
+            case REFUSE -> {
+                refusedSubjects.record(key);
+                throw refusalOf(key, probe);
+            }
             case REDIRECT_LOGIN -> {
+                refusedSubjects.record(key);
                 RateLimitExceededException refusal = refusalOf(key, probe);
                 log.warn("Rate limit exceeded on a browser-navigation endpoint: {}", refusal.getMessage());
                 yield redirectToLogin(response, LoginRedirect.RATE_LIMITED);

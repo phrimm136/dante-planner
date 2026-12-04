@@ -8,9 +8,12 @@ set -euo pipefail
 : "${GRAFANA_TOKEN:?set GRAFANA_TOKEN}"
 auth=(-H "Authorization: Bearer ${GRAFANA_TOKEN}" -H "Content-Type: application/json")
 noprov=(-H "X-Disable-Provenance: true")
+staleness=$(python3 "$(dirname "$0")/rules.py" staleness-rules)
+mapfile -t staleness_rules <<< "$staleness"
 
 echo "== pre-flight: is up{cluster=...} actually arriving in Grafana Cloud?"
-for c in oregon seoul; do
+for staleness_rule in "${staleness_rules[@]}"; do
+  c=${staleness_rule%%$'\t'*}
   resp=$(curl -s -w '\n%{http_code}' "${auth[@]}" \
     "${GRAFANA_URL}/api/datasources/proxy/uid/${DS_UID:-grafanacloud-prom}/api/v1/query?query=count(up%7Bcluster%3D%22${c}%22%7D)")
   code=${resp##*$'\n'}; body=${resp%$'\n'*}
@@ -37,14 +40,15 @@ FOLDER_UID=$(curl -s "${auth[@]}" "${GRAFANA_URL}/api/folders" |
 live=$(curl -s -w '\n%{http_code}' "${auth[@]}" "${GRAFANA_URL}/api/v1/provisioning/alert-rules")
 [ "${live##*$'\n'}" = 200 ] || { echo "listing alert rules failed: ${live%$'\n'*}"; exit 1; }
 
-for c in oregon seoul; do
-  uid=$(printf '%s' "${live%$'\n'*}" | jq -r --arg t "staleness-meta-$c" '[.[] | select(.title==$t)] |
+for staleness_rule in "${staleness_rules[@]}"; do
+  c=${staleness_rule%%$'\t'*} title=${staleness_rule#*$'\t'}
+  uid=$(printf '%s' "${live%$'\n'*}" | jq -r --arg t "$title" '[.[] | select(.title==$t)] |
     if length > 1 then "DUPLICATE" else (.[0].uid // empty) end')
-  [ "$uid" != DUPLICATE ] || { echo "staleness-meta-${c} exists more than once; delete all copies but one"; exit 1; }
+  [ "$uid" != DUPLICATE ] || { echo "${title} exists more than once; delete all copies but one"; exit 1; }
   path="${GRAFANA_URL}/api/v1/provisioning/alert-rules" method=POST want=201
   [ -z "$uid" ] || { path="$path/$uid"; method=PUT; want=200; }
-  resp=$(jq -n --arg ds "${DS_UID:-grafanacloud-prom}" --arg folder "$FOLDER_UID" --arg c "$c" '
-    { title:("staleness-meta-" + $c), ruleGroup:"cluster-rules", folderUID:$folder,
+  resp=$(jq -n --arg ds "${DS_UID:-grafanacloud-prom}" --arg folder "$FOLDER_UID" --arg c "$c" --arg title "$title" '
+    { title:$title, ruleGroup:"cluster-rules", folderUID:$folder,
       condition:"C", for:"2m", noDataState:"OK", execErrState:"OK",
       data:[
         {refId:"A", relativeTimeRange:{from:600,to:0}, datasourceUid:$ds,
@@ -61,7 +65,7 @@ for c in oregon seoul; do
   if [ "$code" = "$want" ]; then
     printf '%s' "$body" | jq -r '"   provisioned: " + .title + "  (uid " + .uid + ")"'
   else
-    echo "   FAILED staleness-meta-${c} (HTTP ${code}): ${body}"; exit 1
+    echo "   FAILED ${title} (HTTP ${code}): ${body}"; exit 1
   fi
 done
 echo "done — staleness detection is live (fires when a cluster stops remote-writing for 10m)"

@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -291,14 +292,16 @@ class PlannerCommentSseServiceTest {
     }
 
     @Nested
-    class GetTotalConnectionCount {
+    class ConnectionsGauge {
 
         @Test
-        void getTotalConnectionCount_WhenMultiplePlanners_SumsAll() throws IOException {
+        void connectionsGauge_WhenMultiplePlanners_SumsAll() throws IOException {
+            SimpleMeterRegistry registry = new SimpleMeterRegistry();
+            service.bindTo(registry);
             service.subscribe(plannerId, UUID.randomUUID(), GUEST);
             service.subscribe(UUID.randomUUID(), UUID.randomUUID(), GUEST);
 
-            assertThat(service.getTotalConnectionCount()).isEqualTo(2);
+            assertThat(registry.get("sse.connections").tag("stream", "comment").gauge().value()).isEqualTo(2.0);
         }
     }
 }

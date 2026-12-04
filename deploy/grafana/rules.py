@@ -13,7 +13,8 @@ import yaml
 
 RULES_DIR = Path(__file__).resolve().parent / "rules"
 # Rules create-staleness-rules.sh owns.
-STALENESS_TITLES = ("staleness-meta-oregon", "staleness-meta-seoul")
+STALENESS_REGIONS = ("oregon", "seoul")
+STALENESS_TITLES = tuple(f"staleness-meta-{region}" for region in STALENESS_REGIONS)
 DEFAULT_FILES = [RULES_DIR / "cluster-rules.yaml", RULES_DIR / "app-rules.yaml"]
 
 KIND_FIELDS = {
@@ -448,37 +449,64 @@ def emit_loki_cases(loaded_rules):
                 print(json.dumps(case_line, ensure_ascii=False))
 
 
-def audit_problems(loaded_rules, live_rules, managed_folder):
-    declared_titles = {rule_entry.rule_name for rule_entry in loaded_rules} | set(STALENESS_TITLES)
+def declared_titles(rule_files, loaded_rules):
+    for rule_file in rule_files:
+        if not any(rule_entry.source_file == Path(rule_file) for rule_entry in loaded_rules):
+            raise RuleError(f"{rule_file} declares no rule; refusing to treat its live rules as undeclared")
+    return frozenset(rule_entry.rule_name for rule_entry in loaded_rules) | set(STALENESS_TITLES)
+
+
+def undeclared_rules(declared, live_rules, managed_folder):
+    return sorted((live_rule for live_rule in live_rules
+                   if live_rule["folderUID"] == managed_folder and live_rule["title"] not in declared),
+                  key=lambda live_rule: live_rule["title"])
+
+
+def audit_problems(declared, live_rules, managed_folder):
     live_by_title = {}
     for live_rule in live_rules:
         live_by_title.setdefault(live_rule["title"], []).append(live_rule)
     problem_lines = []
     for rule_title, same_title in sorted(live_by_title.items()):
-        if rule_title in declared_titles and len(same_title) > 1:
+        if rule_title in declared and len(same_title) > 1:
             live_places = ", ".join(f"uid {live_rule['uid']} in {'the managed' if live_rule['folderUID'] == managed_folder else 'another'} folder {live_rule['folderUID']}"
                 for live_rule in same_title)
             problem_lines.append(f"duplicate: {rule_title} exists {len(same_title)} times ({live_places}); "
                                  "in the managed folder keep the copy whose uid is the title, or any one when none is, "
                                  "delete the rest, then run the script that owns the rule again, which rewrites the kept copy")
-        elif rule_title not in declared_titles:
-            problem_lines.extend(
-                f"undeclared: {rule_title} (uid {live_rule['uid']}) is in a managed folder and in no rule file; delete it or declare it"
-                for live_rule in same_title if live_rule["folderUID"] == managed_folder)
+    problem_lines.extend(
+        f"undeclared: {live_rule['title']} (uid {live_rule['uid']}) is in a managed folder and in no rule file; delete it or declare it"
+        for live_rule in undeclared_rules(declared, live_rules, managed_folder))
     return problem_lines
 
 
-def audit_live_rules(loaded_rules, managed_folder):
+def read_live_listing(declared, managed_folder, compute):
     try:
         live_rules = json.load(sys.stdin)
-        problem_lines = audit_problems(loaded_rules, live_rules, managed_folder)
+        computed = compute(declared, live_rules, managed_folder)
     except (ValueError, KeyError, TypeError) as listing_problem:
         raise RuleError(f"the live rule listing is not a list of Grafana rules: {listing_problem!r}") from listing_problem
     if not live_rules:
         raise RuleError("the live rule listing is empty")
+    return live_rules, computed
+
+
+def audit_live_rules(declared, managed_folder):
+    live_rules, problem_lines = read_live_listing(declared, managed_folder, audit_problems)
     if problem_lines:
         raise RuleError("the live alert rules differ from the declared ones\n" + "\n".join(problem_lines))
     print(f"{len(live_rules)} live rules, no duplicate and no undeclared rule")
+
+
+def emit_retirements(declared, managed_folder):
+    live_rules, retiring = read_live_listing(declared, managed_folder, undeclared_rules)
+    for live_rule in retiring:
+        print(f"{live_rule['uid']}\t{live_rule['title']}")
+
+
+def emit_staleness_rules():
+    for region, staleness_title in zip(STALENESS_REGIONS, STALENESS_TITLES):
+        print(f"{region}\t{staleness_title}")
 
 
 def main():
@@ -493,17 +521,27 @@ def main():
     command_parsers.add_parser("loki-cases", help="one JSON line per Loki case")
     audit_parser = command_parsers.add_parser("audit", help="read the live rule listing on stdin, fail on a duplicate or undeclared rule")
     audit_parser.add_argument("folder_uid")
+    retire_parser = command_parsers.add_parser(
+        "retirements", help="read the live rule listing on stdin, print uid<TAB>title of each undeclared rule in the folder")
+    retire_parser.add_argument("folder_uid")
+    command_parsers.add_parser("staleness-rules", help="region<TAB>title of each rule create-staleness-rules.sh owns")
     parsed_args = arg_parser.parse_args()
+    if parsed_args.command == "staleness-rules":
+        emit_staleness_rules()
+        return 0
+    rule_files = parsed_args.rules or DEFAULT_FILES
     try:
-        loaded_rules = load_rules(parsed_args.rules or DEFAULT_FILES)
+        loaded_rules = load_rules(rule_files)
         if parsed_args.command == "payloads":
             emit_payloads(loaded_rules, parsed_args.group)
         elif parsed_args.command == "promtool":
             emit_promtool(loaded_rules, parsed_args.out_dir)
         elif parsed_args.command == "loki-cases":
             emit_loki_cases(loaded_rules)
+        elif parsed_args.command == "retirements":
+            emit_retirements(declared_titles(rule_files, loaded_rules), parsed_args.folder_uid)
         else:
-            audit_live_rules(loaded_rules, parsed_args.folder_uid)
+            audit_live_rules(declared_titles(rule_files, loaded_rules), parsed_args.folder_uid)
     except RuleError as rule_problem:
         print(f"rules.py: {rule_problem}", file=sys.stderr)
         return 1

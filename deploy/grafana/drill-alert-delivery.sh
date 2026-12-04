@@ -2,6 +2,9 @@
 #  through-policy drill — creates a scratch always-firing rule via the
 # provisioning API, lets ONE firing route through the Default policy to
 # alert-dual-channel (Discord AND Slack), then deletes the rule.
+# Do not push to deploy/grafana while this drill waits at its prompt: the provisioning run
+# retires every rule in the managed folder that no rule file declares, delivery-drill included,
+# and the drill then reports a failure of a routing path that works.
 # Usage: GRAFANA_URL=https://<slug>.grafana.net GRAFANA_TOKEN=<editor token> drill-alert-delivery.sh
 set -euo pipefail
 : "${GRAFANA_URL:?set GRAFANA_URL (no trailing slash)}"
@@ -35,13 +38,15 @@ code=${resp##*$'\n'}; body=${resp%$'\n'*}
 RULE_UID=$(printf '%s' "$body" | jq -r .uid)
 echo "   created uid $RULE_UID — the group evaluates every ~1m; the firing then routes through"
 echo "   the Default policy. WATCH BOTH channels now (Discord #alerts AND Slack)."
+echo "   Do not push to deploy/grafana until you answer: the provisioning run deletes delivery-drill."
+echo "   If it did, the delete below answers HTTP 404; the drill proves nothing then, so re-run it."
 echo
 read -rp "Did the SAME 'delivery-drill' firing arrive in BOTH Discord and Slack? [y/n] " seen
 
 echo "== deleting scratch rule"
 del=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "${noprov[@]}" -X DELETE \
   "${GRAFANA_URL}/api/v1/provisioning/alert-rules/${RULE_UID}")
-echo "   delete HTTP ${del} (204 = gone)"
+echo "   delete HTTP ${del} (204 = gone; 404 = a provisioning run deleted it first, re-run the drill)"
 
 if [ "$seen" = y ]; then
   echo "DRILL PASS — record: one firing, both channels, via Default policy -> alert-dual-channel."
