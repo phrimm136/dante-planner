@@ -7,7 +7,7 @@ from opscli.paths import (
     ACCOUNT_VARIABLE, ACCOUNT_VARS_EXAMPLE, APP_SCRIPT, BLOCKED_EXIT, BOOTLOG_SCRIPT, DAY_PATTERN, DB_VERIFY_SCRIPT,
     DEFAULT_BOOTLOG_LINES, DEFAULT_ENV, DEFAULT_SERIES_WINDOW, DEFAULT_SITE, INSTANCE_PATTERN, NODES_SCRIPT,
     ENV_PROFILES, FLEET_VERIFY_SCRIPT, GUARDED_UPDATE_TYPES, LOGS_SCRIPT, METRICS_SCRIPT, NET_NAMES,
-    OpsError, REPLICA_INTERRUPTED_EXIT, REPLICA_NOT_RESTARTED_EXIT, REPLICA_REFUSED_EXIT, REPLICA_RETRY_SECONDS, REPLICA_SCRIPT,
+    OpsError, REPLICA_RETRY_SECONDS, REPLICA_SCRIPT,
     REPLICA_SETTLE_SECONDS, REPLICA_SITE, REPLICA_START_ATTEMPTS, RULES_LOADER, SETTINGS_DIR, SINCE_PATTERN,
     SITE_NAMES, SQL_SCRIPT, STEP_PATTERN, STS_ARGV, TERRAFORM_RUNNER, TUNNEL_MODES, TUNNEL_SCRIPT, VERDICT_SUFFIX,
     WARN_CHECK_STATUSES, log_stem)
@@ -83,16 +83,15 @@ guard:     every replace, destroy or forget, and every update of an
 replica:    replica restart reads SHOW REPLICA STATUS on the {REPLICA_SITE} replica as the master
             user and restarts replication only from Running (stop, then start) or Stopped without
             an error (start only); Errored, a primary (read_only 0 or an empty status) or an
-            unreadable status is refused with nothing changed, exit {REPLICA_REFUSED_EXIT}. Running threads
-            with a recorded errno count as Running (a past error). Each start attempt (at most
-            {REPLICA_START_ATTEMPTS}) is followed by a status read, {REPLICA_SETTLE_SECONDS}s after an accepted start and {REPLICA_RETRY_SECONDS}s after
-            a refused one; exit 0 once the status is Running, else exit {REPLICA_NOT_RESTARTED_EXIT} with what was read
-            (not running: run it again, which only starts; in error: no ops command; unknown, the
-            status unreadable: replication may be running, read it with ops sql). An interrupt
-            (Ctrl-C, SIGTERM) exits {REPLICA_INTERRUPTED_EXIT}: before any stop or start nothing changed; after one,
-            replication may be stopped and it prints the status read and the restart. It opens the
-            {REPLICA_SITE} tunnel when it is down and closes it after, and leaves an open {REPLICA_SITE} tunnel open.
-            You run it with !.
+            unreadable status is refused with nothing changed. Running threads with a recorded
+            errno count as Running (a past error). Each start attempt (at most {REPLICA_START_ATTEMPTS}) is followed
+            by a status read, {REPLICA_SETTLE_SECONDS}s after an accepted start and {REPLICA_RETRY_SECONDS}s after a refused one. Once a stop
+            or start was issued, every other ending (an error of any kind, Ctrl-C, SIGTERM, SIGHUP)
+            prints Unfinished with its cause, the status read and the restart; the log is best
+            effort and never ends the run. It opens the {REPLICA_SITE} tunnel when it is down and closes it
+            after, and leaves an open {REPLICA_SITE} tunnel open. You run it with !. Every exit code, with what
+            it means for replication and the tunnel: the table in docs/external-access.md,
+            "Restart the replica's replication".
 tf apply:   takes one plan file and nothing else; the stack and the profile come from its
             verdict file. It refuses a file without a verdict file, a blocked verdict and a plan
             file changed since it was judged, then runs terraform-run.sh apply on it with the

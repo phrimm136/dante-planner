@@ -7,7 +7,7 @@ import sys
 
 from opscli.paths import (
     CLI_PATH, DEFAULT_ENV, ENV_PROFILES, REPLICA_INTERRUPTED_EXIT, REPLICA_NOT_RESTARTED_EXIT, REPLICA_REFUSED_EXIT,
-    REPLICA_RETRY_SECONDS, REPLICA_SCRIPT, REPLICA_SETTLE_SECONDS, REPLICA_SITE, REPLICA_START_ATTEMPTS, TUNNEL_SCRIPT, log_stem)
+    REPLICA_TUNNEL_OPEN_EXIT, REPLICA_UNFINISHED_EXIT, REPLICA_RETRY_SECONDS, REPLICA_SCRIPT, REPLICA_SETTLE_SECONDS, REPLICA_SITE, REPLICA_START_ATTEMPTS, TUNNEL_SCRIPT, log_stem)
 from opscli.redaction import redacted_log
 from opscli.session import (
     TunnelDown, child_environment, require_docker, require_session, require_tunnel_site, write_header)
@@ -19,6 +19,11 @@ EXTERNAL_ACCESS_DOC = "docs/external-access.md"
 REPLICA_DOC_SECTION = "Restart the replica's replication"
 ACCESS_DENIED_MARK = "ERROR 1045 "
 CHANGING_MODES = ("stop", "start")
+INTERRUPT_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+
+
+class SignalInterrupt(KeyboardInterrupt):
+    pass
 
 
 @dataclasses.dataclass(frozen=True)
@@ -69,8 +74,10 @@ class NotRestarted:
 
 
 @dataclasses.dataclass(frozen=True)
-class Interrupted:
+class Unfinished:
     after_change: bool
+    cause_text: str
+    interrupted: bool
 
 
 def status_fields(status_text):
@@ -217,11 +224,20 @@ def not_restarted_lines(final_status, attempt_count, env_words):
             "  no ops command applies to this state"]
 
 
-def interrupted_lines(after_change, env_words):
+def unfinished_lines(after_change, cause_text, env_words):
     if not after_change:
-        return ["replica restart: Interrupted before any stop or start was issued; nothing was changed"]
-    return ["replica restart: Interrupted after a stop or start was issued; replication may be stopped",
-            *status_read_lines(env_words), *restart_lines(env_words)]
+        return [f"replica restart: Unfinished before any stop or start was issued ({cause_text}); "
+                "nothing was changed"]
+    return [f"replica restart: Unfinished after a stop or start was issued ({cause_text}); "
+            "replication may be stopped", *status_read_lines(env_words), *restart_lines(env_words)]
+
+
+def cause_line(stop_cause):
+    if isinstance(stop_cause, SignalInterrupt):
+        return f"interrupted by {stop_cause.args[0]}"
+    if isinstance(stop_cause, KeyboardInterrupt):
+        return "interrupted (Ctrl-C)"
+    return " ".join(f"{type(stop_cause).__name__}: {stop_cause}".split())
 
 
 def outcome_exit(replica_outcome, env_words):
@@ -235,9 +251,9 @@ def outcome_exit(replica_outcome, env_words):
         case NotRestarted(final_status, attempt_count):
             print("\n".join(not_restarted_lines(final_status, attempt_count, env_words)))
             return REPLICA_NOT_RESTARTED_EXIT
-        case Interrupted(after_change):
-            print("\n".join(interrupted_lines(after_change, env_words)))
-            return REPLICA_INTERRUPTED_EXIT
+        case Unfinished(after_change, cause_text, interrupted):
+            print("\n".join(unfinished_lines(after_change, cause_text, env_words)), flush=True)
+            return REPLICA_INTERRUPTED_EXIT if interrupted else REPLICA_UNFINISHED_EXIT
     raise TypeError(f"not a replica outcome: {replica_outcome!r}")
 
 
@@ -248,16 +264,26 @@ class ReplicaSteps:
         self.system_effects = system_effects
         self.log_file = log_file
         self.changed_replication = False
+        self.log_failure = None
+
+    def write_log(self, *text_chunks):
+        if self.log_failure:
+            return
+        try:
+            for text_chunk in text_chunks:
+                self.log_file.write(text_chunk)
+            self.log_file.flush()
+        except OSError as log_error:
+            self.log_failure = log_error
+            print(f"ops: the log stopped being written ({cause_line(log_error)}); the run goes on", file=sys.stderr,
+                  flush=True)
 
     def run_script(self, script_path, *script_args):
         command_argv = (str(self.repo_paths.repo_root / script_path), *script_args)
-        self.log_file.write(f"$ {shlex.join(command_argv)}\n")
+        self.write_log(f"$ {shlex.join(command_argv)}\n")
         script_run = self.system_effects.run_split(command_argv, child_environment(self.profile_name),
                                                    self.repo_paths.repo_root)
-        self.log_file.write(script_run.stdout)
-        self.log_file.write(script_run.stderr)
-        self.log_file.write(f"# exit {script_run.returncode}\n")
-        self.log_file.flush()
+        self.write_log(script_run.stdout, script_run.stderr, f"# exit {script_run.returncode}\n")
         return script_run
 
     def run_mode(self, mode_name):
@@ -274,7 +300,7 @@ class ReplicaSteps:
 
     def say(self, text_line):
         print(text_line, flush=True)
-        self.log_file.write(f"# ops: {text_line}\n")
+        self.write_log(f"# ops: {text_line}\n")
 
 
 def guarded_restart(replica_steps, tunnel_before, env_words):
@@ -294,38 +320,49 @@ def guarded_restart(replica_steps, tunnel_before, env_words):
             return tunnel_run.returncode
     else:
         replica_steps.say(f"reusing the open {REPLICA_SITE} tunnel; it stays open")
-    exit_code = REPLICA_INTERRUPTED_EXIT
+    exit_code = REPLICA_UNFINISHED_EXIT
     try:
-        try:
-            replica_outcome = restart_outcome(replica_steps)
-        except KeyboardInterrupt:
-            replica_outcome = Interrupted(replica_steps.changed_replication)
-        exit_code = outcome_exit(replica_outcome, env_words)
+        exit_code = outcome_exit(finished_outcome(replica_steps), env_words)
     finally:
         if opens_tunnel:
             exit_code = tunnel_closed_exit(replica_steps, exit_code)
     return exit_code
 
 
+def finished_outcome(replica_steps):
+    try:
+        return restart_outcome(replica_steps)
+    except BaseException as stop_cause:
+        interrupted = isinstance(stop_cause, KeyboardInterrupt)
+        if replica_steps.changed_replication or interrupted:
+            return Unfinished(replica_steps.changed_replication, cause_line(stop_cause), interrupted)
+        print("\n".join(unfinished_lines(False, cause_line(stop_cause), ())), flush=True)
+        raise
+
+
 def tunnel_closed_exit(replica_steps, exit_code):
     try:
         replica_steps.show_run(replica_steps.run_script(TUNNEL_SCRIPT, "stop", REPLICA_SITE))
-    except KeyboardInterrupt:
-        replica_steps.say(f"interrupted while closing the {REPLICA_SITE} tunnel; it may still be open: "
-                          f"{CLI_PATH} tunnel stop")
-        return exit_code or REPLICA_INTERRUPTED_EXIT
+    except BaseException as close_cause:
+        print(f"closing the {REPLICA_SITE} tunnel did not finish ({cause_line(close_cause)}); it may still be "
+              f"open: {CLI_PATH} tunnel stop", flush=True)
+        if exit_code:
+            return exit_code
+        return REPLICA_INTERRUPTED_EXIT if isinstance(close_cause, KeyboardInterrupt) else REPLICA_TUNNEL_OPEN_EXIT
     return exit_code
 
 
 @contextlib.contextmanager
-def terminate_as_interrupt():
+def signals_as_interrupt():
     def raise_interrupt(signal_number, stack_frame):
-        raise KeyboardInterrupt
-    previous_handler = signal.signal(signal.SIGTERM, raise_interrupt)
+        raise SignalInterrupt(signal.Signals(signal_number).name)
+    previous_handlers = {signal_number: signal.signal(signal_number, raise_interrupt)
+                         for signal_number in INTERRUPT_SIGNALS}
     try:
         yield
     finally:
-        signal.signal(signal.SIGTERM, previous_handler)
+        for signal_number, previous_handler in previous_handlers.items():
+            signal.signal(signal_number, previous_handler)
 
 
 def run_replica_restart(repo_paths, env_name, system_effects, run_moment):
@@ -336,11 +373,16 @@ def run_replica_restart(repo_paths, env_name, system_effects, run_moment):
     env_words = ("--env", env_name) if env_name and env_name != DEFAULT_ENV else ()
     repo_paths.log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_stem(repo_paths.log_dir, ("replica", "restart"), run_moment).with_suffix(".log")
-    with redacted_log(log_path, "w") as log_file, terminate_as_interrupt():
-        write_header(log_file, (CLI_PATH, *env_words, "replica", "restart"), profile_name, repo_paths.repo_root)
-        replica_steps = ReplicaSteps(repo_paths, profile_name, system_effects, log_file)
-        exit_code = guarded_restart(replica_steps, tunnel_before, env_words)
-        log_file.end_output()
-        log_file.write(f"\n# ops: exit {exit_code}\n")
+    exit_code = None
+    try:
+        with redacted_log(log_path, "w") as log_file, signals_as_interrupt():
+            write_header(log_file, (CLI_PATH, *env_words, "replica", "restart"), profile_name, repo_paths.repo_root)
+            replica_steps = ReplicaSteps(repo_paths, profile_name, system_effects, log_file)
+            exit_code = guarded_restart(replica_steps, tunnel_before, env_words)
+            replica_steps.write_log(f"\n# ops: exit {exit_code}\n")
+    except OSError as log_error:
+        if exit_code is None:
+            raise
+        print(f"ops: the log could not be closed ({cause_line(log_error)})", file=sys.stderr)
     print(f"ops: exit {exit_code}, log {log_path}", file=sys.stderr)
     return exit_code
