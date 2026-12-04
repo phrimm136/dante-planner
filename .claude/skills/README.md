@@ -39,6 +39,17 @@ Skills are modular knowledge bases that Claude loads when needed. They provide:
 
 ---
 
+### worktree
+**Purpose:** The one local CLI that removes linked worktrees whose branch has landed on origin/main
+
+**Use when:**
+- A pull request has merged and its worktree is left behind
+- Worktrees under `.claude/worktrees` pile up
+
+**[View Skill →](worktree/)**
+
+---
+
 ### skill-developer (Meta-Skill)
 **Purpose:** Creating and managing Claude Code skills
 
