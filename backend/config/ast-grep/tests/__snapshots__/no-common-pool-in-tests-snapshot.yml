@@ -42,12 +42,20 @@ snapshots:
       style: primary
       start: 54
       end: 99
+    - source: StreamSupport
+      style: secondary
+      start: 54
+      end: 67
   "class A {\n  @Test\n  void m() {\n    DoubleStream ids = StreamSupport.doubleStream(supplier, Spliterator.ORDERED, true);\n  }\n}\n":
     labels:
     - source: StreamSupport.doubleStream(supplier, Spliterator.ORDERED, true)
       style: primary
       start: 54
       end: 117
+    - source: StreamSupport
+      style: secondary
+      start: 54
+      end: 67
   "class A {\n  @Test\n  void m() {\n    Executor later = CompletableFuture.delayedExecutor(1, TimeUnit.SECONDS);\n  }\n}\n":
     labels:
     - source: CompletableFuture.delayedExecutor(1, TimeUnit.SECONDS)
@@ -72,12 +80,20 @@ snapshots:
       style: primary
       start: 51
       end: 93
+    - source: StreamSupport
+      style: secondary
+      start: 51
+      end: 64
   "class A {\n  @Test\n  void m() {\n    IntStream ids = StreamSupport.intStream(supplier, Spliterator.ORDERED, true);\n  }\n}\n":
     labels:
     - source: StreamSupport.intStream(supplier, Spliterator.ORDERED, true)
       style: primary
       start: 51
       end: 111
+    - source: StreamSupport
+      style: secondary
+      start: 51
+      end: 64
   "class A {\n  @Test\n  void m() {\n    IntStream.range(0, ROUNDS).parallel().forEach(round -> race(round));\n  }\n}\n":
     labels:
     - source: IntStream.range(0, ROUNDS).parallel()
@@ -90,12 +106,20 @@ snapshots:
       style: primary
       start: 52
       end: 95
+    - source: StreamSupport
+      style: secondary
+      start: 52
+      end: 65
   "class A {\n  @Test\n  void m() {\n    LongStream ids = StreamSupport.longStream(supplier, Spliterator.ORDERED, true);\n  }\n}\n":
     labels:
     - source: StreamSupport.longStream(supplier, Spliterator.ORDERED, true)
       style: primary
       start: 52
       end: 113
+    - source: StreamSupport
+      style: secondary
+      start: 52
+      end: 65
   "class A {\n  @Test\n  void m() {\n    Row found = map.searchValues(1, value -> value);\n  }\n}\n":
     labels:
     - source: map.searchValues(1, value -> value)
@@ -114,18 +138,44 @@ snapshots:
       style: secondary
       start: 64
       end: 65
+    - source: value -> value
+      style: secondary
+      start: 67
+      end: 81
+    - source: value -> value
+      style: secondary
+      start: 67
+      end: 81
   "class A {\n  @Test\n  void m() {\n    Stream<Row> rows = StreamSupport.stream(spliterator, true);\n  }\n}\n":
     labels:
     - source: StreamSupport.stream(spliterator, true)
       style: primary
       start: 54
       end: 93
+    - source: StreamSupport
+      style: secondary
+      start: 54
+      end: 67
   "class A {\n  @Test\n  void m() {\n    Stream<Row> rows = StreamSupport.stream(supplier, Spliterator.ORDERED, true);\n  }\n}\n":
     labels:
     - source: StreamSupport.stream(supplier, Spliterator.ORDERED, true)
       style: primary
       start: 54
       end: 111
+    - source: StreamSupport
+      style: secondary
+      start: 54
+      end: 67
+  "class A {\n  @Test\n  void m() {\n    Stream<Row> rows = java.util.stream.StreamSupport.stream(spliterator, true);\n  }\n}\n":
+    labels:
+    - source: java.util.stream.StreamSupport.stream(spliterator, true)
+      style: primary
+      start: 54
+      end: 110
+    - source: java.util.stream.StreamSupport
+      style: secondary
+      start: 54
+      end: 84
   "class A {\n  @Test\n  void m() {\n    SubmissionPublisher publisher = new SubmissionPublisher();\n  }\n}\n":
     labels:
     - source: new SubmissionPublisher()
@@ -258,6 +308,14 @@ snapshots:
       style: secondary
       start: 71
       end: 72
+    - source: value -> value
+      style: secondary
+      start: 74
+      end: 88
+    - source: value -> value
+      style: secondary
+      start: 74
+      end: 88
   "class A {\n  @Test\n  void m() {\n    map.forEach(1, (key, value) -> record(key));\n  }\n}\n":
     labels:
     - source: map.forEach(1, (key, value) -> record(key))
@@ -276,6 +334,40 @@ snapshots:
       style: secondary
       start: 47
       end: 48
+    - source: (key, value) -> record(key)
+      style: secondary
+      start: 50
+      end: 77
+    - source: (key, value) -> record(key)
+      style: secondary
+      start: 50
+      end: 77
+  "class A {\n  @Test\n  void m() {\n    map.forEach(1, this::record);\n  }\n}\n":
+    labels:
+    - source: map.forEach(1, this::record)
+      style: primary
+      start: 35
+      end: 63
+    - source: forEach
+      style: secondary
+      start: 39
+      end: 46
+    - source: "1"
+      style: secondary
+      start: 47
+      end: 48
+    - source: "1"
+      style: secondary
+      start: 47
+      end: 48
+    - source: this::record
+      style: secondary
+      start: 50
+      end: 62
+    - source: this::record
+      style: secondary
+      start: 50
+      end: 62
   "class A {\n  @Test\n  void m() {\n    map.forEachValue(1L, value -> record(value));\n  }\n}\n":
     labels:
     - source: map.forEachValue(1L, value -> record(value))
@@ -294,6 +386,14 @@ snapshots:
       style: secondary
       start: 52
       end: 54
+    - source: value -> record(value)
+      style: secondary
+      start: 56
+      end: 78
+    - source: value -> record(value)
+      style: secondary
+      start: 56
+      end: 78
   "class A {\n  @Test\n  void m() {\n    rows.parallelStream().map(row -> row.id()).toList();\n  }\n}\n":
     labels:
     - source: rows.parallelStream()
