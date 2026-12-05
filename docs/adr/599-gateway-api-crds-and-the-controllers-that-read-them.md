@@ -9,7 +9,7 @@ epic: none · pr: none
   NON-GOAL: deleting the CRDs with the Application — without the finalizer, removing the Application leaves every Gateway and route in place.
 - @edge @versions @legacy — The hand-written Traefik is raised to the chart's Traefik version before traefik-edge runs beside it. Both instances answer to the controller name `traefik.io/gateway-controller`, which Traefik hard-codes; before v3.7.6 a Traefik wrote `Accepted=False` for routes whose parent it does not manage and dropped every route parent status carrying that name, so an old and a new Traefik side by side rewrite each other's route status without end. From v3.7.6 a Traefik skips a route with no parent it manages and keeps the parent statuses of Gateways it does not manage, so the status an old Traefik left behind is replaced only for the old Gateway. Traefik v3.7 watches BackendTLSPolicy and TLSRoute at v1, which Gateway API serves from v1.5, so the raise follows the CRD Application.
   REJECTED: keeping the old Traefik on v3.1 until it is removed — its status writes fight the chart Traefik's for the whole side-by-side window.
-  INVARIANT: with both Traefiks running, each route holds one parent status, for its own Gateway, and the routes and Gateways keep their resource versions — unenforced until a second Traefik runs beside the legacy one.
+  INVARIANT: with both Traefiks running, each route holds one parent status, for its own Gateway, and the routes and Gateways keep their resource versions — enforced by the deploy-test behavior stage.
 
 ## Takeaway
 - takeaway: a version a boot script installs is a version nobody can raise; hand it to the tool that keeps reconciling.

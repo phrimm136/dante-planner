@@ -1,7 +1,8 @@
-# The tunnel connector: dials out to Cloudflare's edge and forwards to the local Traefik.
+# The tunnel connectors: they dial out to Cloudflare's edge and forward to Traefik.
 #
-# Traefik is a hostNetwork DaemonSet with no Service in front of it, so no cluster DNS name resolves
-# to it; sharing the host network makes the origin localhost:443.
+# cloudflared (while edge.legacy is true) shares the ingress node's host network with the legacy
+# Traefik, which has no Service, so its origin is localhost:443. cloudflared-edge (when edge.origin is
+# service) runs in the pod network on the data node and reaches the Service traefik-edge.
 #
 # tunnels.tf sets config_src = "cloudflare", so the pod carries a token and no config file.
 apiVersion: external-secrets.io/v1beta1
@@ -29,6 +30,7 @@ spec:
         key: danteplanner/cloudflare/tunnel-tokens
         property: seoul
 ---
+{{- if .Values.edge.legacy }}
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -67,8 +69,8 @@ spec:
                   key: {{ .Values.region }}
           volumeMounts:
             # origin_ca_pool_path in terraform/cloudflare: the CA cloudflared verifies Traefik
-            # against. NOT the Authenticated Origin Pull CA, which Traefik trusts in the opposite
-            # direction. origin-tls is self-signed, so the certificate serves as its own CA.
+            # against. origin-tls is a Cloudflare Origin Certificate; cloudflared trusts that
+            # certificate itself as its pool.
             - name: origin-ca
               mountPath: /etc/cloudflared
               readOnly: true
@@ -100,3 +102,85 @@ spec:
             items:
               - key: tls.crt
                 path: origin-ca.pem
+{{- end }}
+{{- if eq .Values.edge.origin "service" }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: cloudflared-edge
+  namespace: danteplanner
+spec:
+  selector:
+    matchLabels:
+      app: cloudflared-edge
+  template:
+    metadata:
+      labels:
+        app: cloudflared-edge
+    spec:
+      priorityClassName: edge
+      nodeSelector:
+        role: data
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: cloudflared
+          image: cloudflare/cloudflared:2026.10.4@sha256:c6c7ae1d5dfdcb094ad344ed68ccffc26635c9c6be80965664c33baf064b0515
+          args:
+            - tunnel
+            - --no-autoupdate
+            - --metrics
+            - 0.0.0.0:2000
+            - run
+          env:
+            - name: GOMEMLIMIT
+              value: 96MiB
+            - name: TUNNEL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cloudflare-tunnel-token
+                  key: {{ .Values.region }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: metrics
+              containerPort: 2000
+          volumeMounts:
+            - name: origin-ca
+              mountPath: /etc/cloudflared
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /ready
+              port: metrics
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: origin-ca
+          secret:
+            secretName: origin-tls
+            items:
+              - key: tls.crt
+                path: origin-ca.pem
+{{- end }}

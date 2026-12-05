@@ -1,0 +1,1 @@
+/api/%2e%2e/actuator/health

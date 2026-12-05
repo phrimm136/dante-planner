@@ -21,7 +21,7 @@ import sys
 
 import yaml
 
-RENDERED_HELM_FIELDS = {"releaseName", "valuesObject"}
+RENDERED_HELM_FIELDS = {"releaseName", "skipCrds", "valuesObject"}
 GIT_PATH_SOURCE_FIELDS = {"repoURL", "path", "targetRevision"}
 
 values_dir = pathlib.Path(sys.argv[1])
@@ -51,7 +51,7 @@ for path in map(pathlib.Path, sys.argv[2:]):
             sys.exit(f"render-charts: Application {name} ({path.name}) sets spec.source.helm.{', spec.source.helm.'.join(unsupported)}, which this renderer cannot represent; put the values in spec.source.helm.valuesObject")
         (values_dir / f"{name}.yaml").write_text(json.dumps(helm.get("valuesObject", {})))
         print("\t".join([
-            "chart",
+            "chart-skip-crds" if helm.get("skipCrds") else "chart",
             name,
             source["repoURL"],
             source["chart"],
@@ -68,8 +68,10 @@ while IFS=$'\t' read -r shape name repo_url chart version release namespace; do
     echo "skipped $name"
     continue
   fi
+  crds=(--include-crds)
+  [ "$shape" = chart ] || crds=()
   if ! docker run --rm -v "$values_dir:/values:ro" "$HELM_IMAGE" template "$release" "$chart" \
-    --repo "$repo_url" --version "$version" --namespace "$namespace" --include-crds -f "/values/$name.yaml" \
+    --repo "$repo_url" --version "$version" --namespace "$namespace" "${crds[@]}" -f "/values/$name.yaml" \
     >"$out_dir/chart-$name.yaml" 2>"$values_dir/$name.err"; then
     cat "$values_dir/$name.err" >&2
     echo "render-charts: helm template failed for Application $name ($chart $version from $repo_url)" >&2

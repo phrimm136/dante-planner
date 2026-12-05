@@ -36,6 +36,7 @@ spec:
             - --entrypoints.web.address=:8000
             - --providers.kubernetesgateway=true
             - --providers.kubernetesgateway.namespaces=danteplanner
+            - --providers.kubernetesgateway.labelselector=edge=legacy
             - --ping=true
           ports:
             - name: web
