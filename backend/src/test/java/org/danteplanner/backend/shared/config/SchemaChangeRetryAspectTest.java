@@ -9,7 +9,6 @@ import org.hibernate.exception.GenericJDBCException;
 import org.junit.jupiter.api.Test;
 
 import org.danteplanner.backend.comment.exception.CommentNotFoundException;
-import org.danteplanner.backend.shared.config.SchemaChangeRetryAspect.Attempts;
 import org.danteplanner.backend.shared.config.SchemaChangeRetryAspect.ReadFailure;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,20 +52,5 @@ class SchemaChangeRetryAspectTest {
         first.initCause(second);
 
         assertThat(ReadFailure.of(first)).isEqualTo(ReadFailure.OTHER);
-    }
-
-    @Test
-    void attempts_WhenAReadOnlyTransactionStartsHere_RetriesOnce() {
-        assertThat(Attempts.of(true, false)).isEqualTo(Attempts.RETRY_ONCE);
-    }
-
-    @Test
-    void attempts_WhenAReadOnlyMethodJoinsAnActiveTransaction_RunsOnce() {
-        assertThat(Attempts.of(true, true)).isEqualTo(Attempts.SINGLE);
-    }
-
-    @Test
-    void attempts_WhenTheTransactionWrites_RunsOnce() {
-        assertThat(Attempts.of(false, false)).isEqualTo(Attempts.SINGLE);
     }
 }

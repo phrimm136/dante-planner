@@ -15,14 +15,18 @@ epic: none · pr: none
   REJECTED: running migrations as a step separate from the rollout — it changes the deploy
   pipeline for one error seen once (one comment-tree read during a deploy), and the DDL instant still
   fails an open snapshot, so the retry would be needed anyway.
-  REJECTED: accepting the error — the client sees a 500 and an alert fires for a failure the
-  server can absorb.
+  REJECTED: accepting the error — the client sees a 500 and the server logs an unexpected ERROR,
+  which pages. The retry absorbs both: the absorbed attempt leaves only the driver-error
+  logger's two WARN lines, and only a second 1412 reaches the exception handler's ERROR.
   REJECTED: retrying writes too — a write transaction may have raised markers or queued effects
   outside the database.
   INVARIANT: a read-only boundary that hits 1412 answers on its second attempt; a second 1412, a
   write, a joined read and any other failure are not retried — `SchemaChangeRetryIT`.
   INVARIANT: the scheduler lock is taken outside the retry, so a retried scheduled read is not
-  refused by its own lock — `ShedLockConfig`'s advice order; `SchemaChangeRetryIT`.
+  refused by its own lock — `ShedLockConfig`'s advice order; `SchemaChangeRetryIT`'s scheduled
+  read, against the real Redis lock provider.
+  INVARIANT: an answered retry logs no ERROR — `SchemaChangeRetryIT` asserts the driver-error
+  logger emits only WARN for it.
   NON-GOAL: a class-level `@Transactional(readOnly = true)` — none exists, and the pointcut would
   not see one.
 

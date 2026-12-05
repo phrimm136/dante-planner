@@ -23,6 +23,10 @@ public final class SpringContextAdapter {
                 TransactionSynchronizationManager.isActualTransactionActive());
     }
 
+    public static boolean transactionActive() {
+        return TransactionSynchronizationManager.isActualTransactionActive();
+    }
+
     public static void signIn(Authentication authentication) {
         SecurityContextHolder.getContext().setAuthentication(authentication);
     }

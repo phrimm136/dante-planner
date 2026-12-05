@@ -15,7 +15,6 @@ import org.springframework.core.retry.RetryTemplate;
 import org.springframework.core.retry.Retryable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -38,15 +37,6 @@ public class SchemaChangeRetryAspect {
 
     private static final int ER_TABLE_DEF_CHANGED = 1412;
     private static final long ONE_RETRY = 1;
-
-    enum Attempts {
-        RETRY_ONCE,
-        SINGLE;
-
-        static Attempts of(boolean readOnly, boolean transactionActive) {
-            return readOnly && !transactionActive ? RETRY_ONCE : SINGLE;
-        }
-    }
 
     enum ReadFailure {
         TABLE_DEFINITION_CHANGED,
@@ -78,10 +68,9 @@ public class SchemaChangeRetryAspect {
 
     @Around("@annotation(transactional)")
     public Object read(ProceedingJoinPoint joinPoint, Transactional transactional) throws Throwable {
-        return switch (Attempts.of(transactional.readOnly(),
-                TransactionSynchronizationManager.isActualTransactionActive())) {
-            case SINGLE -> joinPoint.proceed();
-            case RETRY_ONCE -> {
+        return switch (ReadBoundary.current(transactional)) {
+            case JOINS_OR_WRITES -> joinPoint.proceed();
+            case OPENS_READ -> {
                 try {
                     yield retryTemplate.execute(joinPoint::proceed);
                 } catch (RetryException exhausted) {

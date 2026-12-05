@@ -1,8 +1,8 @@
 diff --git a/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java b/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java
-index 7d1ac97..20bfef1 100644
+index c0f4355..c7f8200 100644
 --- a/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java
 +++ b/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java
-@@ -12,7 +12,7 @@ import org.aspectj.lang.annotation.Aspect;
+@@ -12,7 +12,7 @@ import org.danteplanner.backend.shared.config.ReadBoundary;
  import org.danteplanner.backend.shared.config.ReadSourceSelector;
  
  @Aspect
@@ -10,4 +10,4 @@ index 7d1ac97..20bfef1 100644
 +@Order(Ordered.LOWEST_PRECEDENCE)
  public class FreshnessReadAspect {
  
-     enum FreshnessRoute {
+     private final FreshnessReadGuard guard;
