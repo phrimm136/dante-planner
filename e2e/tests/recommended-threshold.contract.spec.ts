@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
 import { RECOMMENDED_THRESHOLD } from '@/lib/constants'
+import { ProblemSchema } from '@/lib/problem'
 import {
   PaginatedPlannersSchema,
   VoteResponseSchema,
@@ -85,7 +86,7 @@ test('the vote that crosses the threshold puts the planner on the recommended li
 
     const again = await castUpvote(crossing, plannerId)
     expect(again.status(), await again.text()).toBe(409)
-    expect((await again.json()).code).toBe('VOTE_ALREADY_EXISTS')
+    expect(ProblemSchema.parse(await again.json()).code).toBe('VOTE_ALREADY_EXISTS')
 
     expect(await recommendedEntries(reader, plannerId)).toEqual([
       expect.objectContaining({ id: plannerId, upvotes: RECOMMENDED_THRESHOLD }),
