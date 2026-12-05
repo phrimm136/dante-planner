@@ -7,10 +7,10 @@ public sealed interface ContentVerdict permits ContentVerdict.Accepted, ContentV
     record Accepted(PlannerDocument document) implements ContentVerdict {
     }
 
-    record Refused(Violation violation) implements ContentVerdict {
+    record Refused(Violation violation) implements ContentVerdict, ContentRefusal {
     }
 
-    record Rejected(List<Violation> violations) implements ContentVerdict {
+    record Rejected(List<Violation> violations) implements ContentVerdict, ContentRefusal {
 
         public Rejected {
             violations = List.copyOf(violations);

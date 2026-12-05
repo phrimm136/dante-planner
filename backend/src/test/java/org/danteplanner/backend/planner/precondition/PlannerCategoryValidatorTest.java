@@ -18,8 +18,9 @@ class PlannerCategoryValidatorTest {
     private final PlannerCategoryValidator validator = new PlannerCategoryValidator();
 
     @Test
-    void requireCategoryForType_WhenTheCategoryBelongsToAnotherType_ThrowsMismatchedCategory() {
-        assertRejected(() -> validator.requireCategoryForType(PlannerType.MIRROR_DUNGEON, "RR_PLACEHOLDER"))
+    void categoryForType_WhenTheCategoryBelongsToAnotherType_ThrowsMismatchedCategory() {
+        assertRejected(() -> validator.categoryForType(PlannerType.MIRROR_DUNGEON, "RR_PLACEHOLDER")
+                .orElseThrow(PlannerCategoryValidator::refused))
                 .withViolation("MISMATCHED_CATEGORY")
                 .isInstanceOfSatisfying(PlannerValidationException.class,
                         ex -> assertThat(ex.getOriginalCode()).isEqualTo("MISMATCHED_CATEGORY"));
@@ -28,8 +29,9 @@ class PlannerCategoryValidatorTest {
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"XX", "20F", "5f"})
-    void requireCategoryForType_WhenAMirrorDungeonCategoryIsUnknown_ThrowsMismatchedCategory(String category) {
-        assertRejected(() -> validator.requireCategoryForType(PlannerType.MIRROR_DUNGEON, category))
+    void categoryForType_WhenAMirrorDungeonCategoryIsUnknown_ThrowsMismatchedCategory(String category) {
+        assertRejected(() -> validator.categoryForType(PlannerType.MIRROR_DUNGEON, category)
+                .orElseThrow(PlannerCategoryValidator::refused))
                 .withViolation("MISMATCHED_CATEGORY")
                 .isInstanceOfSatisfying(PlannerValidationException.class,
                         ex -> assertThat(ex.getOriginalCode()).isEqualTo("MISMATCHED_CATEGORY"));
@@ -38,8 +40,9 @@ class PlannerCategoryValidatorTest {
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"5F", "10F", "15F", "XX"})
-    void requireCategoryForType_WhenARefractedRailwayCategoryIsUnknown_ThrowsMismatchedCategory(String category) {
-        assertRejected(() -> validator.requireCategoryForType(PlannerType.REFRACTED_RAILWAY, category))
+    void categoryForType_WhenARefractedRailwayCategoryIsUnknown_ThrowsMismatchedCategory(String category) {
+        assertRejected(() -> validator.categoryForType(PlannerType.REFRACTED_RAILWAY, category)
+                .orElseThrow(PlannerCategoryValidator::refused))
                 .withViolation("MISMATCHED_CATEGORY")
                 .isInstanceOfSatisfying(PlannerValidationException.class,
                         ex -> assertThat(ex.getOriginalMessage()).isEqualTo(
@@ -47,8 +50,9 @@ class PlannerCategoryValidatorTest {
     }
 
     @Test
-    void requireCategoryForType_WhenTheTypeAcceptsACategoryTheContentParseCannotUse_ThrowsInvalidCategoryAlone() {
-        assertRejected(() -> validator.requireCategoryForType(PlannerType.REFRACTED_RAILWAY, "RR_PLACEHOLDER"))
+    void categoryForType_WhenTheTypeAcceptsACategoryTheContentParseCannotUse_ThrowsInvalidCategoryAlone() {
+        assertRejected(() -> validator.categoryForType(PlannerType.REFRACTED_RAILWAY, "RR_PLACEHOLDER")
+                .orElseThrow(PlannerCategoryValidator::refused))
                 .withViolation("INVALID_CATEGORY", "")
                 .isInstanceOfSatisfying(PlannerValidationException.class, ex -> {
                     assertThat(ex.getOriginalCode()).isEqualTo("INVALID_CATEGORY");
@@ -59,8 +63,9 @@ class PlannerCategoryValidatorTest {
 
     @ParameterizedTest
     @EnumSource(MDCategory.class)
-    void requireCategoryForType_WhenTheCategoryBelongsToTheType_ReturnsIt(MDCategory category) {
-        assertThat(validator.requireCategoryForType(PlannerType.MIRROR_DUNGEON, category.getValue()))
+    void categoryForType_WhenTheCategoryBelongsToTheType_ReturnsIt(MDCategory category) {
+        assertThat(validator.categoryForType(PlannerType.MIRROR_DUNGEON, category.getValue())
+                .orElseThrow(PlannerCategoryValidator::refused))
                 .isEqualTo(category);
     }
 }

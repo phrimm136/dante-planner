@@ -32,6 +32,13 @@ public sealed interface Result<T, E> extends FailureUnion {
         };
     }
 
+    default <F> Result<T, F> mapRefusal(Function<? super E, ? extends F> f) {
+        return switch (this) {
+            case Ok<T, E>(T value) -> ok(value);
+            case Err<T, E>(E refusal) -> err(f.apply(refusal));
+        };
+    }
+
     default <X extends RuntimeException> T orElseThrow(Function<? super E, X> toException) {
         return switch (this) {
             case Ok<T, E>(T value) -> value;

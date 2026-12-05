@@ -83,7 +83,8 @@ class ContentCorpusReplayTest {
         ((ObjectNode) content.path("equipment").path("1").path("identity")).put("level", 60.0);
         String raw = content.toString();
 
-        PlannerDocument document = validator.parse(raw, MDCategory.F5, validator.season(CONTENT_VERSION), Stage.DRAFT);
+        PlannerDocument document = validator.parse(raw, MDCategory.F5, validator.season(CONTENT_VERSION), Stage.DRAFT)
+                .orElseThrow(PlannerContentValidator::refused);
 
         assertThat(raw).contains("\"level\":60.0");
         assertThat(document.content().identities().get("1").level()).isEqualTo(60L);
@@ -98,7 +99,7 @@ class ContentCorpusReplayTest {
                 .findFirst().orElseThrow();
 
         PlannerDocument document = validator.parse(contentOf(above), MDCategory.F5,
-                validator.season(CONTENT_VERSION), Stage.PUBLISH);
+                validator.season(CONTENT_VERSION), Stage.PUBLISH).orElseThrow(PlannerContentValidator::refused);
 
         assertThat(document.form()).isEqualTo(PlannerDocument.Form.MIGRATED);
         assertThat(document.content().identities().get("1").level()).isEqualTo(60L);
@@ -138,7 +139,8 @@ class ContentCorpusReplayTest {
             if (validatorStage == Stage.PUBLISH) {
                 PublishTitle _ = PublishTitle.parse(titleOf(corpusCase)).orElseThrow(PlannerValidationException::refusing);
             }
-            validator.parse(content, MDCategory.fromValue(category), validator.season(version), validatorStage);
+            PlannerDocument _ = validator.parse(content, MDCategory.fromValue(category), validator.season(version),
+                    validatorStage).orElseThrow(PlannerContentValidator::refused);
             outcome.putArray("violations");
         } catch (PlannerValidationException rejected) {
             ArrayNode violations = outcome.putArray("violations");

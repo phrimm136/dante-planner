@@ -1061,7 +1061,7 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   (`PlannerKeywordBackfillRepository.keywordRowsAfter` has no planner-type filter); prod held no
   RR rows on 2026-09-28. Worth resolving when RR content gets rules of its own: either RR content
   validates and audits, or RR planners stop being indexed.
-  re-check: `rg -q 'case REFRACTED_RAILWAY -> throw' backend/src/main/java/org/danteplanner/backend/planner/precondition/PlannerCategoryValidator.java && .claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/planner/repository/PlannerKeywordBackfillRepository.java -i 'planner_type'`
+  re-check: `rg -qF 'case REFRACTED_RAILWAY -> Result.err(' backend/src/main/java/org/danteplanner/backend/planner/precondition/PlannerCategoryValidator.java && .claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/planner/repository/PlannerKeywordBackfillRepository.java -i 'planner_type'`
 - `FloorBoundaryConfinementTest` reads bytecode through Spring's repackaged ASM
   (`org.springframework.asm`, marked internal) because ArchUnit 1.3 exposes no string
   constants. Worth moving to a declared `org.ow2.asm` test dependency if a Spring upgrade
@@ -1738,12 +1738,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   projection is JPQL for that reason. Worth doing before the next native read of an instant is
   compared with an entity's in a test: put `serverTimezone=UTC` on the test url.
   re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/test/java/org/danteplanner/backend/integration/JdbcUrls.java 'serverTimezone'`
-- A first save parses and validates its body under the owner's exclusive account lock (ADR 593
-  @create): `PlannerContentValidator.parse` refuses only by throwing, and parsing before the lock
-  would answer a claim loser with an invalid body 400 where the update path answers a sync
-  conflict or a refusal. Worth doing when first saves of one account queue behind each other: a
-  parse that returns its refusal as a value, acted on only after a claim that inserted.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/planner/validation/PlannerContentValidator.java 'Result<' `
 - 2026-08-17 — `PlannerPublishingService.publish` with a body runs the whole save
   (`plannerCommandService.save(..., WriteMode.CHECKED, ...)`: arbitration, the version bump, and
   the claim of an id the server has never seen) before `applyPublish` reaches the

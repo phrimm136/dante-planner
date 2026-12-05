@@ -7,7 +7,6 @@ import org.danteplanner.backend.moderation.api.PlannerModerationOutcome;
 import org.danteplanner.backend.moderation.api.RestrictionCheck;
 import org.danteplanner.backend.moderation.api.StaffMember;
 import org.danteplanner.backend.moderation.api.UnrestrictedMember;
-import org.danteplanner.backend.planner.exception.PlannerValidationException;
 import org.danteplanner.backend.planner.dto.PlannerResponse;
 import org.danteplanner.backend.planner.dto.OwnerNotificationsResponse;
 import org.danteplanner.backend.planner.dto.UpsertPlannerRequest;
@@ -107,16 +106,12 @@ public class PlannerPublishingService {
 
     private PlannerResponse applyPublish(LockedPlanner locked, UnrestrictedMember owner, OwnedPlanner owned) {
         Publishable publishable = publishValidator.requirePublishable(owned.planner());
-        MDCategory category;
-        try {
-            category = categoryValidator.requireCategoryForType(owned.planner().plannerType(),
-                    owned.planner().content().category());
-        } catch (PlannerValidationException refusal) {
-            InvalidCategoryLog.warn(log, refusal);
-            throw refusal;
-        }
+        MDCategory category = categoryValidator.categoryForType(owned.planner().plannerType(),
+                        owned.planner().content().category())
+                .orElseThrow(refusal -> InvalidCategoryLog.refused(log, refusal));
         PlannerDocument document = contentValidator.parse(owned.planner().content().json(), category,
-                contentValidator.season(owned.planner().content().gameContentVersion()), Stage.PUBLISH);
+                        contentValidator.season(owned.planner().content().gameContentVersion()), Stage.PUBLISH)
+                .orElseThrow(PlannerContentValidator::refused);
         Instant now = clock.instant();
         StoredPlanner planner = switch (document.form()) {
             case MIGRATED -> plannerCommandService.migrate(locked, owned.planner(), document, now);

@@ -110,12 +110,20 @@ epic: none · pr: none · supersedes: 590 @locks @proof, 001 @users @role-change
   the committed row, with the actor's id above or below the target's — `UserWriteRaceIT`.
 - @locks @create — A first save claims its planner id with an insert that ignores a duplicate
   key, under the owner's exclusive account lock, locks the row it claimed, and counts the
-  owner's planners only when the claim inserted. A save that loses the claim takes the update path and gets that path's answer
-  (a sync conflict, or a refusal for another owner's id). Before this the loser was answered in
-  three ways by where the winner's commit landed.
+  owner's planners only when the claim inserted. A save that loses the claim takes the update
+  path and gets that path's answer (a sync conflict, or a refusal for another owner's id). Before
+  this the loser was answered in three ways by where the winner's commit landed. The body's
+  version, category, season and content checks are one pure value computed from a game-data
+  snapshot before the account lock, and acted on only after a claim that inserted and after the
+  limit check; a loser discards it. Game data is fixed after startup, so reading it before the
+  lock cannot change an answer, and the lock is not held across a parse.
+  REJECTED: refusing an invalid body before the claim — a loser with an invalid body would get
+  400 where the update path answers a conflict or a refusal.
   REJECTED: a retry of the lost create in a fresh transaction — two code paths for one outcome.
   INVARIANT: two first saves of one id, and saves racing at the limit, leave one planner and at
   most the limit — `PlannerUpsertConflictIT`, `PlannerCapRaceIT`.
+  INVARIANT: a claim loser with an invalid body gets the update path's answer, never 400, and
+  the parse finishes before the account lock is requested — `PlannerFirstSaveParseIT`.
 - @locks @vote — A vote writes only its own row and the counter; the catalog's recommended
   column is refreshed by the `PLANNER_RECOMMENDED` effect, which locks the planner in its own
   READ COMMITTED transaction. A vote that also wrote the catalog needed the planner lock on every

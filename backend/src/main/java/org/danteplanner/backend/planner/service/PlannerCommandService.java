@@ -3,6 +3,7 @@ package org.danteplanner.backend.planner.service;
 import org.danteplanner.backend.planner.exception.PlannerConflictException;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.ObjectMapper;
+import com.google.errorprone.annotations.CheckReturnValue;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import lombok.extern.slf4j.Slf4j;
@@ -38,8 +39,11 @@ import org.danteplanner.backend.planner.repository.StoredPlanner.StoredContent;
 import org.danteplanner.backend.planner.sync.CarriedWrite;
 import org.danteplanner.backend.planner.precondition.ContentVersionValidator;
 import org.danteplanner.backend.planner.precondition.ContentVersionValidator.CreatableVersion;
+import org.danteplanner.backend.planner.precondition.ContentVersionValidator.VersionRefusal;
 import org.danteplanner.backend.planner.gamedata.GameDataRegistry;
 import org.danteplanner.backend.planner.precondition.PlannerCategoryValidator;
+import org.danteplanner.backend.planner.precondition.PlannerCategoryValidator.CategoryRefusal;
+import org.danteplanner.backend.planner.validation.ContentRefusal;
 import org.danteplanner.backend.planner.validation.PlannerContentValidator;
 import org.danteplanner.backend.planner.validation.PlannerDocument;
 import org.danteplanner.backend.planner.precondition.PlannerLimitValidator;
@@ -53,6 +57,7 @@ import org.danteplanner.backend.planner.sync.SyncVersionValidator.WriteMode;
 import org.danteplanner.backend.planner.sync.WriteArbitration;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.failure.Option;
+import org.danteplanner.backend.shared.failure.Result;
 import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
 import org.danteplanner.backend.shared.restriction.PrivateWrite;
@@ -267,18 +272,14 @@ public class PlannerCommandService {
             Instant now) {
         UpsertPlannerRequest request = attempt.request();
         StoredContent stored = planner.content();
-        MDCategory category;
-        try {
-            category = categoryValidator.requireCategoryForType(planner.plannerType(), request.category());
-        } catch (PlannerValidationException refusal) {
-            InvalidCategoryLog.warn(log, refusal);
-            throw refusal;
-        }
+        MDCategory category = categoryValidator.categoryForType(planner.plannerType(), request.category())
+                .orElseThrow(refusal -> InvalidCategoryLog.refused(log, refusal));
         Stage stage = contentValidator.stageOf(planner.publication());
         PlannerDocument document = switch (change.contentSource()) {
             case STORED -> contentValidator.reparseForCategory(stored.json(), category, stage);
             case CARRIED -> contentValidator.parse(request.content(), category,
-                    contentValidator.season(request.contentVersion()), stage);
+                    contentValidator.season(request.contentVersion()), stage)
+                    .orElseThrow(PlannerContentValidator::refused);
         };
         countTopLevelCopy(TopLevelCopy.of(request.selectedKeywords(), document.keywords()));
         return new ContentWrite(
@@ -320,29 +321,58 @@ public class PlannerCommandService {
     private record NewPlanner(UUID id, PlannerType type, ContentWrite write) {
     }
 
-    private NewPlanner newPlanner(UUID deviceId, UUID id, UpsertPlannerRequest request, Instant savedAt) {
-        CreatableVersion version = contentVersionValidator.requireCreatableVersion(
-                request.plannerType(), request.contentVersion());
-        MDCategory category;
-        try {
-            category = categoryValidator.requireCategoryForType(version.plannerType(), request.category());
-        } catch (PlannerValidationException refusal) {
-            InvalidCategoryLog.warn(log, refusal);
-            throw refusal;
+    private record FirstSave(CreatableVersion version, MDCategory category, PlannerDocument document) {
+    }
+
+    private sealed interface FirstSaveRefusal {
+
+        record Version(VersionRefusal refusal) implements FirstSaveRefusal {
         }
 
-        PlannerDocument document = contentValidator.parse(request.content(), category,
-                contentValidator.season(version.value()), Stage.DRAFT);
+        record Category(CategoryRefusal refusal) implements FirstSaveRefusal {
+        }
+
+        record Content(ContentRefusal refusal) implements FirstSaveRefusal {
+        }
+    }
+
+    @CheckReturnValue
+    private Result<FirstSave, FirstSaveRefusal> firstSave(UpsertPlannerRequest request,
+            GameDataRegistry.Snapshot data) {
+        return contentVersionValidator.creatableVersion(request.plannerType(), request.contentVersion(),
+                        data.plannerVersions())
+                .<FirstSaveRefusal>mapRefusal(FirstSaveRefusal.Version::new)
+                .flatMap(version -> categoryValidator.categoryForType(version.plannerType(), request.category())
+                        .<FirstSaveRefusal>mapRefusal(FirstSaveRefusal.Category::new)
+                        .flatMap(category -> PlannerContentValidator.seasonIn(data, version.value())
+                                .flatMap(season -> contentValidator.parse(request.content(), category, season,
+                                        Stage.DRAFT))
+                                .<FirstSaveRefusal>mapRefusal(FirstSaveRefusal.Content::new)
+                                .map(document -> new FirstSave(version, category, document))));
+    }
+
+    private static PlannerValidationException refused(FirstSaveRefusal refusal) {
+        return switch (refusal) {
+            case FirstSaveRefusal.Version(VersionRefusal version) -> ContentVersionValidator.refused(version);
+            case FirstSaveRefusal.Category(CategoryRefusal category) -> InvalidCategoryLog.refused(log, category);
+            case FirstSaveRefusal.Content(ContentRefusal content) -> PlannerContentValidator.refused(content);
+        };
+    }
+
+    private NewPlanner newPlanner(UUID deviceId, UUID id, UpsertPlannerRequest request,
+            Result<FirstSave, FirstSaveRefusal> parsed, Instant savedAt) {
+        FirstSave save = parsed.orElseThrow(PlannerCommandService::refused);
+        PlannerDocument document = save.document();
         countTopLevelCopy(TopLevelCopy.of(request.selectedKeywords(), document.keywords()));
 
-        return new NewPlanner(id, version.plannerType(), new ContentWrite(
+        return new NewPlanner(id, save.version().plannerType(), new ContentWrite(
                 request.titleOr(PlannerConstants.DEFAULT_TITLE),
                 request.statusOr(PlannerStatus.DRAFT),
-                category.getValue(),
+                save.category().getValue(),
                 document.keywords(),
                 document.json(),
                 currentSchemaVersion,
-                version.value(),
+                save.version().value(),
                 new Device.Known(deviceId),
                 1L,
                 savedAt));
@@ -374,13 +404,14 @@ public class PlannerCommandService {
 
     private <A, T> T create(Long userId, UUID deviceId, UUID id, UpsertPlannerRequest request, WriteMode mode,
             Function<HeldAccount, A> admission, AfterSave<A, T> then) {
+        Result<FirstSave, FirstSaveRefusal> parsed = firstSave(request, contentValidator.gameData());
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         OwnedAccount owner = accountLocks.ownNamed(userId);
         A admitted = admission.apply(owner.asHeld());
         switch (WriteOutcome.of(plannerRepository.claim(owner, id, request.plannerType(), now))) {
             case APPLIED -> {
                 LockedPlanner claimed = claimedOrVanished(owner, id);
-                return then.apply(created(owner, claimed, deviceId, request, now), admitted, claimed);
+                return then.apply(created(owner, claimed, deviceId, request, parsed, now), admitted, claimed);
             }
             case NOTHING -> { }
         }
@@ -390,9 +421,9 @@ public class PlannerCommandService {
     }
 
     private SaveOutcome created(OwnedAccount owner, LockedPlanner claimed, UUID deviceId,
-            UpsertPlannerRequest request, Instant now) {
+            UpsertPlannerRequest request, Result<FirstSave, FirstSaveRefusal> parsed, Instant now) {
         Room room = limitValidator.requireRoom(owner, plannerRepository.countActiveOwnedBy(owner), maxPlannersPerUser);
-        NewPlanner fresh = newPlanner(deviceId, claimed.id(), request, now);
+        NewPlanner fresh = newPlanner(deviceId, claimed.id(), request, parsed, now);
         plannerRepository.insertSatellites(claimed, PlannerContent.created(fresh.id(), fresh.write()));
         restrictionCheck.record(new PrivateWrite());
         FreshnessDeclarations.declare(new FreshnessScope.Planner(fresh.id()), new FreshnessScope.User(room.userId()));

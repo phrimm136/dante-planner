@@ -280,7 +280,7 @@ public class TestDataFactory {
     public static PlannerDocument document(String content) {
         PlannerContentValidator validator = StaticDataParser.VALIDATOR;
         return validator.parse(content, MDCategory.F5,
-                validator.season(mdCurrentVersion()), Stage.DRAFT);
+                validator.season(mdCurrentVersion()), Stage.DRAFT).orElseThrow(PlannerContentValidator::refused);
     }
 
     /**

@@ -16,6 +16,10 @@ public final class Season implements StartBuffSeason, StartGiftSeason {
         this.version = version;
     }
 
+    GameDataRegistry.Snapshot data() {
+        return data;
+    }
+
     public int identityMaxLevel() {
         return data.identityMaxLevel(version);
     }

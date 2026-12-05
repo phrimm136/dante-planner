@@ -145,7 +145,7 @@ class PlannerCommandServiceTest {
                 new FakeAccountLocks(users),
                 publicationRepository,
                 contentValidator,
-                new ContentVersionValidator(TestDataFactory.gameDataRegistry()),
+                new ContentVersionValidator(),
                 new PlannerCatalogService(catalogRepository, plannerRepository, statsRepository,
                         entityFilterRepository, keywordFilterRepository,
                         null, new ObjectMapper(),
@@ -257,6 +257,26 @@ class PlannerCommandServiceTest {
                         assertThat(exception.getMessage()).contains(nonExistentUserId.toString());
                     });
             verify(plannerRepository, never()).insertSatellites(any(), any());
+        }
+
+        @Test
+        void createPlanner_WhenTheOwnerIsGoneAndTheBodyIsInvalid_AnswersUserNotFound() {
+            UpsertPlannerRequest invalid = UpsertRequests.draft().content(UNKNOWN_IDENTITY_CONTENT).build();
+
+            assertRejected(() -> createPlanner(999L, deviceId, invalid))
+                    .withCode("USER_NOT_FOUND");
+            verify(plannerRepository, never()).claim(any(), any(), any(), any());
+        }
+
+        @Test
+        void createPlanner_WhenTheContentVersionIsNotCreatable_RefusesAfterTheClaim() {
+            UpsertPlannerRequest request = UpsertRequests.draft().contentVersion(5).build();
+            lenient().when(plannerRepository.countActiveOwnedBy(any())).thenReturn(0L);
+
+            assertRejected(() -> createPlanner(testUser.getId(), deviceId, request))
+                    .withViolation("INVALID_CONTENT_VERSION");
+            verify(plannerRepository).claim(any(), eq(UUID.fromString(request.id())), any(), any());
+            verify(plannerRepository).countActiveOwnedBy(any());
         }
 
         @Test
@@ -557,6 +577,16 @@ class PlannerCommandServiceTest {
             assertThat(response.id()).isEqualTo(UUID.fromString(request.id()));
             assertThat(response.title()).isEqualTo("Test Planner");
             assertThat(response.syncVersion()).isEqualTo(1L);
+        }
+
+        @Test
+        void createPlanner_WhenAtMaxWithAnInvalidBody_RefusesForTheLimitNotTheBody() {
+            UpsertPlannerRequest invalid = UpsertRequests.draft().content(UNKNOWN_IDENTITY_CONTENT).build();
+            lenient().when(plannerRepository.countActiveOwnedBy(any())).thenReturn((long) MAX_PLANNERS_PER_USER);
+
+            assertRejected(() -> createPlanner(testUser.getId(), deviceId, invalid))
+                    .withCode("PLANNER_LIMIT_EXCEEDED");
+            verify(plannerRepository, never()).insertSatellites(any(), any());
         }
 
         @Test
