@@ -1,5 +1,13 @@
 package org.danteplanner.backend.planner.validation;
 
+import org.danteplanner.backend.support.FakeUsers;
+
+import org.danteplanner.backend.planner.repository.PlannerLockOutcome;
+import org.danteplanner.backend.support.FakeAccountLocks;
+import org.danteplanner.backend.support.OwnershipRows;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.Proofs;
+
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import org.danteplanner.backend.moderation.service.RestrictionCheckService;
@@ -44,7 +52,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class PlannerWriteParseTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -63,7 +71,9 @@ class PlannerWriteParseTest {
     @Mock
     private PlannerStatsRepository statsRepository;
 
-    private final User owner = TestDataFactory.unsavedUser(1L);
+    private final FakeUsers users = new FakeUsers();
+
+    private final User owner = users.add(TestDataFactory.unsavedUser(1L));
 
     private PlannerCommandService commandService;
 
@@ -75,16 +85,19 @@ class PlannerWriteParseTest {
                 ValidatorGoldenCorpus.MAX_CONTENT_SIZE_BYTES, ValidatorGoldenCorpus.MAX_NOTE_SIZE_BYTES,
                 registry, new SinnerIdValidator(), new FloorRules(registry));
         lenient().when(contentRepository.replaceAtVersion(any(), anyLong(), any())).thenReturn(1);
+        lenient().when(contentRepository.replacePublishedAtVersion(any(), any(), anyLong(), any())).thenReturn(1);
+        lenient().when(plannerRepository.lock(any())).thenAnswer(
+                invocation -> new PlannerLockOutcome.Locked(Proofs.lockedPlanner(invocation.getArgument(0))));
         commandService = new PlannerCommandService(
                 plannerRepository,
                 contentRepository,
-                statsRepository,
+                new FakeAccountLocks(users),
                 null,
                 contentValidator,
                 null,
                 null,
-                new PlannerAccessGuard(null, plannerRepository),
-                new RestrictionCheckService(null, Clock.systemUTC()),
+                new PlannerAccessGuard(plannerRepository),
+                new RestrictionCheckService(Clock.systemUTC()),
                 new PlannerCategoryValidator(),
                 new PlannerLimitValidator(),
                 new PlannerOwnershipValidator(),
@@ -99,6 +112,7 @@ class PlannerWriteParseTest {
                 .deviceId(DEVICE).build();
         when(plannerRepository.findAggregateForOwner(planner.id(), owner.getId()))
                 .thenReturn(Optional.of(planner));
+        lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
         return planner;
     }
 

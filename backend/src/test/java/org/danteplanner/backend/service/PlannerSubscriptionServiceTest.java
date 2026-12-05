@@ -1,4 +1,15 @@
 package org.danteplanner.backend.service;
+
+import org.danteplanner.backend.moderation.api.UnrestrictedMember;
+import org.danteplanner.backend.planner.repository.LockedPlanner;
+import org.danteplanner.backend.support.FakeAccountLocks;
+import org.danteplanner.backend.support.FakeUsers;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.Proofs;
+import org.danteplanner.backend.support.RecordingRestrictionCheck;
+import org.danteplanner.backend.user.service.UsersApiAdapter;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import org.danteplanner.backend.planner.dto.Subscription;
 import org.danteplanner.backend.planner.api.Visibility;
 import org.danteplanner.backend.planner.api.PlannerThread;
@@ -31,7 +42,7 @@ import static org.danteplanner.backend.support.Rejections.assertRejected;
  *
  * <p>Tests subscription business logic in isolation using Mockito mocks.</p>
  */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class PlannerSubscriptionServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-11-23T00:00:00Z");
@@ -48,14 +59,15 @@ class PlannerSubscriptionServiceTest {
 
     private User testUser;
     private UUID plannerId;
+    private UnrestrictedMember member;
 
     @BeforeEach
     void setUp() {
+        FakeUsers users = new FakeUsers();
+        testUser = users.add(TestDataFactory.unsavedUser(1L));
         subscriptionService = new PlannerSubscriptionService(
-                subscriptionRepository, new PlannerAccessGuard(null, plannerRepository),
-                Clock.fixed(NOW, ZoneOffset.UTC));
-
-        testUser = TestDataFactory.unsavedUser(1L);
+                subscriptionRepository, new PlannerAccessGuard(plannerRepository), new FakeAccountLocks(users),
+                new RecordingRestrictionCheck(), Clock.fixed(NOW, ZoneOffset.UTC));
 
         plannerId = UUID.randomUUID();
     }
@@ -71,7 +83,8 @@ class PlannerSubscriptionServiceTest {
 
         subscriptionService.subscribe(testUser.getId(), plannerId);
 
-        verify(subscriptionRepository).subscribe(testUser.getId(), plannerId, NOW);
+        verify(subscriptionRepository).subscribe(argThat(member -> member.userId() == testUser.getId()), eq(plannerId),
+                eq(NOW));
         verifyNoMoreInteractions(subscriptionRepository);
     }
 
@@ -118,11 +131,18 @@ class PlannerSubscriptionServiceTest {
         }
     }
 
+    private UnrestrictedMember owner() {
+        return member;
+    }
+
     @Test
     void createSubscription_WhenCalled_InsertsOnlyIfAbsent() {
-        subscriptionService.createSubscription(testUser.getId(), plannerId);
+        member = new RecordingRestrictionCheck().clear(Proofs.heldAccount(
+                UsersApiAdapter.toSummary(testUser)));
+        LockedPlanner planner = Proofs.lockedPlanner(plannerId);
+        subscriptionService.createSubscription(planner, owner());
 
-        verify(subscriptionRepository).insertIfAbsent(testUser.getId(), plannerId, NOW);
+        verify(subscriptionRepository).insertIfAbsent(planner, owner(), NOW);
         verifyNoMoreInteractions(subscriptionRepository);
     }
 }

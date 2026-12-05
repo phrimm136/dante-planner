@@ -3,6 +3,7 @@ package org.danteplanner.backend.moderation.service;
 import org.danteplanner.backend.moderation.api.ModerationActionType;
 import org.danteplanner.backend.moderation.api.ModerationAudit;
 import org.danteplanner.backend.moderation.api.ModerationTargetType;
+import org.danteplanner.backend.moderation.api.StaffMember;
 import lombok.RequiredArgsConstructor;
 import org.danteplanner.backend.moderation.entity.ModerationAction;
 import org.danteplanner.backend.moderation.repository.ModerationActionRepository;
@@ -56,21 +57,21 @@ public class ModerationAuditService implements ModerationAudit, RestrictionReaso
         }
     }
 
-    public void record(Long actorId, String targetUuid, ModerationActionType actionType,
+    public void record(StaffMember actor, String targetUuid, ModerationActionType actionType,
             ModerationTargetType targetType) {
-        insert(action(actorId, targetUuid, actionType, targetType));
+        insert(actor, action(targetUuid, actionType, targetType));
     }
 
     @Override
-    public void record(Long actorId, String targetUuid, ModerationActionType actionType,
+    public void record(StaffMember actor, String targetUuid, ModerationActionType actionType,
             ModerationTargetType targetType, String reason) {
-        insert(action(actorId, targetUuid, actionType, targetType).reason(reason));
+        insert(actor, action(targetUuid, actionType, targetType).reason(reason));
     }
 
-    public long record(Long actorId, String targetUuid, Suspension suspension) {
+    public long record(StaffMember actor, String targetUuid, Suspension suspension) {
         ModerationAction.ModerationActionBuilder action =
-                action(actorId, targetUuid, suspension.action(), ModerationTargetType.USER).reason(suspension.reason());
-        return insert(switch (suspension) {
+                action(targetUuid, suspension.action(), ModerationTargetType.USER).reason(suspension.reason());
+        return insert(actor, switch (suspension) {
             case Suspension.Timeout timeout -> action.durationMinutes(timeout.durationMinutes());
             case Suspension.ClearTimeout clear -> action;
             case Suspension.Ban ban -> action;
@@ -78,17 +79,16 @@ public class ModerationAuditService implements ModerationAudit, RestrictionReaso
         }).getId();
     }
 
-    private static ModerationAction.ModerationActionBuilder action(Long actorId, String targetUuid,
+    private static ModerationAction.ModerationActionBuilder action(String targetUuid,
             ModerationActionType actionType, ModerationTargetType targetType) {
         return ModerationAction.builder()
-                .actorId(actorId)
                 .targetUuid(targetUuid)
                 .actionType(actionType)
                 .targetType(targetType);
     }
 
-    private ModerationAction insert(ModerationAction.ModerationActionBuilder action) {
-        ModerationAction inserted = moderationActionRepository.insert(action.build());
+    private ModerationAction insert(StaffMember actor, ModerationAction.ModerationActionBuilder action) {
+        ModerationAction inserted = moderationActionRepository.insert(actor, action);
         FreshnessDeclarations.declare(new FreshnessScope.Global());
         return inserted;
     }

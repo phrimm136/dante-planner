@@ -7,7 +7,10 @@ import org.danteplanner.backend.planner.entity.MDCategory;
 import org.danteplanner.backend.planner.entity.PlannerCatalog;
 import org.danteplanner.backend.planner.precondition.PlannerPublishValidator.Publishable;
 import org.danteplanner.backend.planner.entity.Publication;
+import org.danteplanner.backend.planner.repository.LockedPlanner;
+import org.danteplanner.backend.planner.repository.LockedPlanners;
 import org.danteplanner.backend.planner.repository.PlannerCatalogRepository;
+import org.danteplanner.backend.planner.repository.PlannerLockOutcome;
 import org.danteplanner.backend.planner.repository.PlannerEntityFilterRepository;
 import org.danteplanner.backend.planner.repository.PlannerEntityFilterRepository.FloorScopeRow;
 import org.danteplanner.backend.planner.repository.PlannerKeywordFilterRepository;
@@ -22,8 +25,11 @@ import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
 import org.danteplanner.backend.user.api.AccountLifecycleParticipant;
+import org.danteplanner.backend.user.api.DeactivatedAccount;
+import org.danteplanner.backend.user.api.OwnedAccount;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -66,57 +72,63 @@ public class PlannerCatalogService implements AccountLifecycleParticipant {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void onBecameVisible(StoredPlanner planner, Publishable publishable, Publication.Published publication) {
-        add(planner, publishable, publication);
-        syncFilterRows(planner.id());
+    public void onBecameVisible(LockedPlanner locked, StoredPlanner planner, Publishable publishable,
+            Publication.Published publication) {
+        add(locked, planner, publishable, publication);
+        syncFilterRows(locked);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void onBecameInvisible(UUID plannerId) {
-        remove(plannerId);
-        syncFilterRows(plannerId);
+    public void onBecameInvisible(LockedPlanner planner) {
+        remove(planner);
+        syncFilterRows(planner);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     @Override
-    public void accountDeactivated(Long userId) {
-        plannerRepository.lockContentOwnedBy(userId);
-        List<UUID> publishedIds = plannerRepository.findPublishedIdsOwnedBy(userId);
-        int withdrawn = catalogRepository.withdrawAllOwnedBy(userId);
-        log.debug("Withdrew {} catalog rows owned by user {}", withdrawn, userId);
-        publishedIds.forEach(this::syncFilterRows);
+    public void accountDeactivated(OwnedAccount account) {
+        LockedPlanners<OwnedAccount> owned = plannerRepository.lockAllOwnedBy(account);
+        List<UUID> publishedIds = plannerRepository.findPublishedIdsOwnedBy(account.userId());
+        int withdrawn = catalogRepository.withdrawAllOwnedBy(owned);
+        log.debug("Withdrew {} catalog rows owned by user {}", withdrawn, account.userId());
+        syncFilterRowsOf(owned, publishedIds);
         FreshnessDeclarations.declare(new FreshnessScope.Global());
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     @Override
-    public void accountReactivated(Long userId) {
-        plannerRepository.lockContentOwnedBy(userId);
-        List<UUID> publishedIds = plannerRepository.findPublishedIdsOwnedBy(userId);
-        int restored = catalogRepository.restoreAllOwnedBy(userId, recommendedThreshold);
-        log.debug("Restored {} catalog rows owned by user {}", restored, userId);
-        publishedIds.forEach(this::syncFilterRows);
+    public void accountReactivated(DeactivatedAccount account) {
+        LockedPlanners<DeactivatedAccount> owned = plannerRepository.lockAllOwnedBy(account);
+        List<UUID> publishedIds = plannerRepository.findPublishedIdsOwnedBy(account.userId());
+        int restored = catalogRepository.restoreAllOwnedBy(owned, recommendedThreshold);
+        log.debug("Restored {} catalog rows owned by user {}", restored, account.userId());
+        syncFilterRowsOf(owned, publishedIds);
         FreshnessDeclarations.declare(new FreshnessScope.Global());
     }
 
+    private void syncFilterRowsOf(LockedPlanners<?> owned, List<UUID> publishedIds) {
+        owned.planners().stream().filter(planner -> publishedIds.contains(planner.id())).forEach(this::syncFilterRows);
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
-    public void onVisibleEditCommitted(StoredPlanner before, StoredPlanner after) {
+    public void onVisibleEditCommitted(LockedPlanner planner, StoredPlanner before, StoredPlanner after) {
         StoredContent saved = after.content();
-        catalogRepository.copyScalars(after.id(), saved.title(), saved.category(), saved.keywords());
+        catalogRepository.copyScalars(planner, saved.title(), saved.category(), saved.keywords());
         switch (SearchRows.between(before.content(), saved, objectMapper)) {
             case KEEP -> { }
-            case REBUILD -> syncFilterRows(after.id());
+            case REBUILD -> syncFilterRows(planner);
         }
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void syncFilterRows(UUID plannerId) {
+    public void syncFilterRows(LockedPlanner planner) {
+        UUID plannerId = planner.id();
         Option<FloorScopeRow> scope = Option.from(entityFilterRepository.floorScopeOf(plannerId));
         if (plannerRepository.existsPublishedById(plannerId)) {
-            entityFilterRepository.rebuildPlannerFilters(plannerId, scope.fold(this::floorCountOf, () -> 0));
+            entityFilterRepository.rebuildPlannerFilters(planner, scope.fold(this::floorCountOf, () -> 0));
         } else {
-            entityFilterRepository.deleteByPlannerId(plannerId);
-            keywordFilterRepository.deleteByPlannerId(plannerId);
+            entityFilterRepository.deleteByPlannerId(planner);
+            keywordFilterRepository.deleteByPlannerId(planner);
         }
     }
 
@@ -147,14 +159,15 @@ public class PlannerCatalogService implements AccountLifecycleParticipant {
         }
     }
 
-    @Transactional
-    public void add(StoredPlanner planner, Publishable publishable, Publication.Published publication) {
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void add(LockedPlanner locked, StoredPlanner planner, Publishable publishable,
+            Publication.Published publication) {
         boolean recommended = RecommendedSql.isRecommended(
                 statsRepository.upvotesOf(planner.id()),
                 planner.listing(),
                 recommendedThreshold);
         StoredContent content = planner.content();
-        catalogRepository.insert(PlannerCatalog.builder()
+        catalogRepository.insert(locked, PlannerCatalog.builder()
                 .plannerId(planner.id())
                 .plannerType(planner.plannerType())
                 .category(content.category())
@@ -166,14 +179,26 @@ public class PlannerCatalogService implements AccountLifecycleParticipant {
         log.debug("Catalog row added for planner {}", planner.id());
     }
 
-    @Transactional
-    public void remove(UUID plannerId) {
-        catalogRepository.deleteByPlannerId(plannerId);
-        log.debug("Catalog row removed for planner {}", plannerId);
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void remove(LockedPlanner planner) {
+        catalogRepository.deleteByPlannerId(planner);
+        log.debug("Catalog row removed for planner {}", planner.id());
     }
 
-    @Transactional
-    public void refreshRecommended(UUID plannerId) {
-        catalogRepository.refreshRecommended(plannerId, recommendedThreshold);
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void refreshRecommended(LockedPlanner planner) {
+        catalogRepository.refreshRecommended(planner, recommendedThreshold);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    public void refreshRecommendedAfterVote(UUID plannerId) {
+        switch (plannerRepository.lock(plannerId)) {
+            case PlannerLockOutcome.Locked(LockedPlanner planner) -> {
+                refreshRecommended(planner);
+                FreshnessDeclarations.declare(new FreshnessScope.Global());
+            }
+            case PlannerLockOutcome.Absent absent ->
+                    log.info("Planner {} has no content row; its recommended flag is not refreshed", plannerId);
+        }
     }
 }

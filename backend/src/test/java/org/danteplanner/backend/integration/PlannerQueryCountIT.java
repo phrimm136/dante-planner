@@ -130,7 +130,7 @@ class PlannerQueryCountIT extends ExclusiveDatabaseSupport {
 
     @BeforeEach
     void setUp() {
-        plannerCatalogRepository.deleteAll();
+        plannerSeeds.execute("DELETE FROM planner_catalog");
 
         // A distinct viewer drives the authenticated read-path (vote + comment batches).
         viewerId = TestDataFactory.createTestUser(userRepository, "viewer@example.com").getId();
@@ -300,10 +300,10 @@ class PlannerQueryCountIT extends ExclusiveDatabaseSupport {
                     .title(SEARCH_MARKER + " planner")
                     .published(true)
                     .save(plannerSeeds);
-            TestDataFactory.addToCatalog(plannerCatalogService, planner);
+            TestDataFactory.addToCatalog(plannerSeeds, plannerCatalogService, planner);
             seededIds.add(planner.id());
 
-            plannerVoteRepository.save(new PlannerVote(viewerId, planner.id(), VoteType.UP));
+            plannerSeeds.persist(new PlannerVote(viewerId, planner.id(), VoteType.UP));
             StoredComments.save(plannerCommentRepository, new JdbcTemplate(dataSource), new PlannerComment(planner.id(), viewerId, null, 0), "context comment");
         }
 
@@ -316,11 +316,11 @@ class PlannerQueryCountIT extends ExclusiveDatabaseSupport {
 
     private void bumpUpvotesOverThreshold(List<UUID> plannerIds) {
         for (UUID id : plannerIds) {
-            plannerStatsRepository.save(PlannerStats.builder()
+            plannerSeeds.persist(PlannerStats.builder()
                     .plannerId(id)
                     .upvotes(recommendedThreshold)
                     .build());
-            plannerCatalogService.refreshRecommended(id);
+            plannerSeeds.underLock(id, plannerCatalogService::refreshRecommended);
         }
     }
 }

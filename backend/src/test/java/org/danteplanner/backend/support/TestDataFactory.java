@@ -32,7 +32,6 @@ import org.danteplanner.backend.user.entity.User;
 import org.springframework.beans.BeanUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.danteplanner.backend.user.api.UserRole;
-import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
 import org.danteplanner.backend.planner.service.PlannerCatalogService;
 import org.danteplanner.backend.user.repository.UserRepository;
 import org.danteplanner.backend.auth.token.JwtTokenService;
@@ -233,9 +232,9 @@ public class TestDataFactory {
         return planner(owner).published(published).save(plannerSeeds);
     }
 
-    public static void addToCatalog(PlannerCatalogService catalogService, StoredPlanner planner) {
-        catalogService.add(planner, new PlannerPublishValidator().requirePublishable(planner),
-                (Publication.Published) planner.publication());
+    public static void addToCatalog(PlannerSeeds seeds, PlannerCatalogService catalogService, StoredPlanner planner) {
+        seeds.underLock(planner.id(), locked -> catalogService.add(locked, planner,
+                new PlannerPublishValidator().requirePublishable(planner), (Publication.Published) planner.publication()));
     }
 
     public static Instant firstPublishedAt(StoredPlanner planner) {
@@ -502,15 +501,14 @@ public class TestDataFactory {
             return PlannerRows.insert(plannerSeeds, build());
         }
 
-        public StoredPlanner savePublished(PlannerSeeds plannerSeeds, PlannerStatsRepository statsRepository,
-                PlannerCatalogService catalogService) {
+        public StoredPlanner savePublished(PlannerSeeds plannerSeeds, PlannerCatalogService catalogService) {
             published = true;
             StoredPlanner planner = save(plannerSeeds);
-            statsRepository.save(PlannerStats.builder()
+            plannerSeeds.persist(PlannerStats.builder()
                     .plannerId(planner.id())
                     .upvotes(upvotes)
                     .build());
-            addToCatalog(catalogService, planner);
+            addToCatalog(plannerSeeds, catalogService, planner);
             return planner;
         }
     }

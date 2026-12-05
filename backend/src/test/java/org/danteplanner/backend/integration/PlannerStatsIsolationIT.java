@@ -76,7 +76,7 @@ class PlannerStatsIsolationIT extends ExclusiveDatabaseSupport {
         commenter = TestDataFactory.createTestUser(userRepository, "stats-commenter@example.com");
         admin = TestDataFactory.createAdmin(userRepository, "stats-admin@example.com");
         planner = TestDataFactory.createTestPlanner(plannerSeeds, owner, true);
-        TestDataFactory.addToCatalog(catalogService, planner);
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
     }
 
     @AfterEach
@@ -88,9 +88,8 @@ class PlannerStatsIsolationIT extends ExclusiveDatabaseSupport {
     }
 
     private void seedStats(int viewCount, int upvotes, int commentCount) {
-        statsRepository.deleteById(planner.id());
-        statsRepository.flush();
-        statsRepository.save(PlannerStats.builder()
+        plannerSeeds.execute("DELETE FROM planner_stats WHERE planner_id = UUID_TO_BIN(?1)", planner.id().toString());
+        plannerSeeds.persist(PlannerStats.builder()
                 .plannerId(planner.id())
                 .viewCount(viewCount)
                 .upvotes(upvotes)

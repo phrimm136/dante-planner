@@ -5,9 +5,11 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.Supplier;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,6 +27,8 @@ import org.danteplanner.backend.support.Hang;
 import org.danteplanner.backend.support.LockWaits;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.api.UserRole;
+import org.danteplanner.backend.support.RoleChanges;
+import org.danteplanner.backend.user.api.AccountLocks;
 import org.danteplanner.backend.user.api.Users;
 import org.danteplanner.backend.user.dto.UpdateUserSettingsRequest;
 import org.danteplanner.backend.user.dto.UserSettingsResponse;
@@ -57,6 +61,9 @@ class UserWriteRaceIT extends ExclusiveDatabaseSupport {
     private Users users;
 
     @Autowired
+    private AccountLocks accountLocks;
+
+    @Autowired
     private UserRepository userRepository;
 
     @Autowired
@@ -74,6 +81,8 @@ class UserWriteRaceIT extends ExclusiveDatabaseSupport {
     private final ExecutorService racer = Executors.newSingleThreadExecutor();
 
     private TransactionTemplate concurrently;
+
+    private TransactionTemplate readCommitted;
     private User owner;
     private User admin;
 
@@ -81,6 +90,9 @@ class UserWriteRaceIT extends ExclusiveDatabaseSupport {
     void setUp() {
         concurrently = new TransactionTemplate(transactionManager);
         concurrently.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        concurrently.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        readCommitted = new TransactionTemplate(transactionManager);
+        readCommitted.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         owner = TestDataFactory.createTestUser(userRepository, "write-race-owner@example.com");
         admin = TestDataFactory.createAdmin(userRepository, "write-race-admin@example.com");
     }
@@ -110,7 +122,8 @@ class UserWriteRaceIT extends ExclusiveDatabaseSupport {
 
     @Test
     void changeRole_WhenABanCommitsAfterTheRead_KeepsTheBan() {
-        afterABanCommits(() -> users.changeRole(admin.getId(), owner.getId(), UserRole.MODERATOR));
+        afterABanCommits(() -> RoleChanges.changeRole(accountLocks, users, admin.getId(), owner.getId(),
+                UserRole.MODERATOR));
 
         assertBanned();
         assertThat(column("role", String.class)).isEqualTo("MODERATOR");
@@ -128,7 +141,7 @@ class UserWriteRaceIT extends ExclusiveDatabaseSupport {
     void reactivateAccount_WhenABanCommitsAfterTheRead_KeepsTheBan() {
         lifecycleService.deleteAccount(owner.getId());
 
-        transactionTemplate.executeWithoutResult(status -> {
+        readCommitted.executeWithoutResult(status -> {
             assertThat(userRepository.findById(owner.getId())).isPresent();
             concurrently.executeWithoutResult(other -> jdbcTemplate.update(
                     "UPDATE users SET banned_at = NOW(), banned_by = ? WHERE id = ?", admin.getId(), owner.getId()));
@@ -141,11 +154,9 @@ class UserWriteRaceIT extends ExclusiveDatabaseSupport {
 
     @Test
     void banUser_WhenADeletionCommitsAfterTheRead_AnswersNotFoundAndKeepsTheDeletion() {
-        assertRejected(() -> transactionTemplate.executeWithoutResult(status -> {
-            assertThat(userRepository.findById(owner.getId())).isPresent();
-            concurrently.executeWithoutResult(other -> lifecycleService.deleteAccount(owner.getId()));
-            userModerationService.banUser(admin.getId(), owner.getId(), "spam");
-        })).withCode("USER_NOT_FOUND");
+        refusedWhileHeld(() -> lifecycleService.deleteAccount(owner.getId()),
+                () -> userModerationService.banUser(admin.getId(), owner.getId(), "spam"),
+                "the ban's conditional update waiting for the deletion");
 
         assertThat(column("deleted_at IS NOT NULL", Boolean.class)).isTrue();
         assertThat(column("banned_at IS NULL", Boolean.class)).isTrue();
@@ -161,35 +172,122 @@ class UserWriteRaceIT extends ExclusiveDatabaseSupport {
     }
 
     @Test
-    void timeoutUser_WhenAPromotionCommitsAfterThePolicyCheck_AnswersNotFoundAndWritesNothing() {
-        refusedAfterAPromotion(() -> userModerationService.timeoutUser(admin.getId(), owner.getId(), 60, "spam"));
-
-        assertThat(column("timeout_until IS NULL", Boolean.class)).isTrue();
-    }
-
-    @Test
-    void removeTimeout_WhenAPromotionCommitsAfterThePolicyCheck_AnswersNotFoundAndWritesNothing() {
-        userModerationService.timeoutUser(admin.getId(), owner.getId(), 60, "spam");
-
-        refusedAfterAPromotion(() -> userModerationService.removeTimeout(admin.getId(), owner.getId(), "served"));
+    void timeoutUser_WhenAPromotionHoldsTheTarget_WaitsAndTimesOutThePromotedRow() throws Exception {
+        appliedAfterAPromotion(() -> userModerationService.timeoutUser(admin.getId(), owner.getId(), 60, "spam"));
 
         assertThat(column("timeout_until IS NOT NULL", Boolean.class)).isTrue();
     }
 
     @Test
-    void banUser_WhenAPromotionCommitsAfterThePolicyCheck_AnswersNotFoundAndWritesNothing() {
-        refusedAfterAPromotion(() -> userModerationService.banUser(admin.getId(), owner.getId(), "spam"));
+    void removeTimeout_WhenAPromotionHoldsTheTarget_WaitsAndClearsThePromotedRow() throws Exception {
+        userModerationService.timeoutUser(admin.getId(), owner.getId(), 60, "spam");
+
+        appliedAfterAPromotion(() -> userModerationService.removeTimeout(admin.getId(), owner.getId(), "served"));
+
+        assertThat(column("timeout_until IS NULL", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void banUser_WhenAPromotionHoldsTheTarget_WaitsAndBansThePromotedRow() throws Exception {
+        appliedAfterAPromotion(() -> userModerationService.banUser(admin.getId(), owner.getId(), "spam"));
+
+        assertBanned();
+    }
+
+    @Test
+    void unbanUser_WhenAPromotionHoldsTheTarget_WaitsAndUnbansThePromotedRow() throws Exception {
+        userModerationService.banUser(admin.getId(), owner.getId(), "spam");
+
+        appliedAfterAPromotion(() -> userModerationService.unbanUser(admin.getId(), owner.getId(), "appeal"));
 
         assertThat(column("banned_at IS NULL", Boolean.class)).isTrue();
     }
 
     @Test
-    void unbanUser_WhenAPromotionCommitsAfterThePolicyCheck_AnswersNotFoundAndWritesNothing() {
-        userModerationService.banUser(admin.getId(), owner.getId(), "spam");
+    void timeoutUser_WhenAPromotionToTheModeratorsRankHoldsTheTarget_WaitsAndIsRefusedByTheCommittedRole() {
+        User moderator = TestDataFactory.createModerator(userRepository, "write-race-moderator@example.com");
+        int audited = auditRows();
 
-        refusedAfterAPromotion(() -> userModerationService.unbanUser(admin.getId(), owner.getId(), "appeal"));
+        CompletableFuture<Object> refused = LockWaits.secondWaitsForFirst(readCommitted, jdbcTemplate, racer,
+                () -> RoleChanges.changeRole(accountLocks, users, admin.getId(), owner.getId(), UserRole.MODERATOR),
+                () -> userModerationService.timeoutUser(moderator.getId(), owner.getId(), 60, "spam"),
+                "the moderator's timeout waiting for the promotion");
+
+        assertRejected(() -> {
+            try {
+                Hang.get(refused, "the timeout settling after the promotion committed");
+            } catch (ExecutionException failure) {
+                throw failure.getCause();
+            }
+        }).withCode("FORBIDDEN");
+        assertThat(column("role", String.class)).isEqualTo("MODERATOR");
+        assertThat(column("timeout_until IS NULL", Boolean.class)).isTrue();
+        assertThat(auditRows()).isEqualTo(audited);
+    }
+
+    @Test
+    void changeRole_WhenABanHoldsTheTarget_WaitsAndChangesTheBannedRow() throws Exception {
+        Hang.get(LockWaits.secondWaitsForFirst(readCommitted, jdbcTemplate, racer,
+                () -> userModerationService.banUser(admin.getId(), owner.getId(), "spam"),
+                () -> RoleChanges.changeRole(accountLocks, users, admin.getId(), owner.getId(), UserRole.MODERATOR),
+                "the promotion waiting for the ban"), "the promotion settling after the ban committed");
 
         assertBanned();
+        assertThat(column("role", String.class)).isEqualTo("MODERATOR");
+    }
+
+    @Test
+    void timeoutUser_WhenTheModeratorsIdIsBelowTheTarget_TimesOutTheTarget() {
+        User moderator = TestDataFactory.createModerator(userRepository, "write-race-low-moderator@example.com");
+        User target = TestDataFactory.createTestUser(userRepository, "write-race-high-member@example.com");
+
+        userModerationService.timeoutUser(moderator.getId(), target.getId(), 60, "spam");
+
+        assertThat(columnOf(target, "timeout_until IS NOT NULL", Boolean.class)).isTrue();
+        assertThat(auditRowsOf(target)).isOne();
+    }
+
+    @Test
+    void timeoutUser_WhenTheModeratorsIdIsAboveTheTarget_TimesOutTheTarget() {
+        User target = TestDataFactory.createTestUser(userRepository, "write-race-low-member@example.com");
+        User moderator = TestDataFactory.createModerator(userRepository, "write-race-high-moderator@example.com");
+
+        userModerationService.timeoutUser(moderator.getId(), target.getId(), 60, "spam");
+
+        assertThat(columnOf(target, "timeout_until IS NOT NULL", Boolean.class)).isTrue();
+        assertThat(auditRowsOf(target)).isOne();
+    }
+
+    @Test
+    void banUser_WhenTheActorsDemotionHoldsTheActorBelowTheTarget_WaitsAndIsRefusedAndWritesNothing() {
+        User actor = TestDataFactory.createAdmin(userRepository, "write-race-low-actor@example.com");
+        User target = TestDataFactory.createTestUser(userRepository, "write-race-high-target@example.com");
+
+        refusedWhileTheActorsDemotionHoldsTheRow(actor, target);
+    }
+
+    @Test
+    void banUser_WhenTheActorsDemotionHoldsTheActorAboveTheTarget_WaitsAndIsRefusedAndWritesNothing() {
+        User target = TestDataFactory.createTestUser(userRepository, "write-race-low-target@example.com");
+        User actor = TestDataFactory.createAdmin(userRepository, "write-race-high-actor@example.com");
+
+        refusedWhileTheActorsDemotionHoldsTheRow(actor, target);
+    }
+
+    @Test
+    void banUser_WhenItHoldsTheActorBelowTheTarget_TheDemotionWaitsForIt() throws Exception {
+        User actor = TestDataFactory.createAdmin(userRepository, "write-race-low-actor@example.com");
+        User target = TestDataFactory.createTestUser(userRepository, "write-race-high-target@example.com");
+
+        demotionWaitsForTheBan(actor, target);
+    }
+
+    @Test
+    void banUser_WhenItHoldsTheActorAboveTheTarget_TheDemotionWaitsForIt() throws Exception {
+        User target = TestDataFactory.createTestUser(userRepository, "write-race-low-target@example.com");
+        User actor = TestDataFactory.createAdmin(userRepository, "write-race-high-actor@example.com");
+
+        demotionWaitsForTheBan(actor, target);
     }
 
     @Test
@@ -307,12 +405,46 @@ class UserWriteRaceIT extends ExclusiveDatabaseSupport {
     }
 
     @Test
+    void settingsRead_WhenTheRowIsInsertedBeforeANoOpUpsertAtTheDefaultIsolation_MissesTheRow() {
+        SettingsInterleaving seen = afterTheRowIsInsertedAndANoOpUpsert(transactionTemplate);
+
+        assertThat(seen.isolation()).isEqualTo("REPEATABLE-READ");
+        assertThat(seen.upserted()).isEqualTo(1);
+        assertThat(seen.plainRead()).as("the no-op upsert wrote no row version the snapshot would show").isFalse();
+    }
+
+    @Test
+    void settingsRead_WhenTheRowIsInsertedBeforeANoOpUpsertAtReadCommitted_SeesTheRow() {
+        SettingsInterleaving seen = afterTheRowIsInsertedAndANoOpUpsert(readCommitted);
+
+        assertThat(seen.isolation()).isEqualTo("READ-COMMITTED");
+        assertThat(seen.upserted()).isEqualTo(1);
+        assertThat(seen.plainRead()).isTrue();
+    }
+
+    private record SettingsInterleaving(String isolation, int upserted, boolean plainRead) {
+    }
+
+    private SettingsInterleaving afterTheRowIsInsertedAndANoOpUpsert(TransactionTemplate reader) {
+        return reader.execute(status -> {
+            assertThat(userSettingsRepository.findByUserId(owner.getId())).isEmpty();
+            concurrently.executeWithoutResult(other -> jdbcTemplate.update(
+                    "INSERT INTO user_settings (user_id) VALUES (?)", owner.getId()));
+            int upserted = userSettingsRepository.insertDefaults(owner.getId());
+            return new SettingsInterleaving(
+                    jdbcTemplate.queryForObject("SELECT @@transaction_isolation", String.class),
+                    upserted,
+                    userSettingsRepository.findByUserId(owner.getId()).isPresent());
+        });
+    }
+
+    @Test
     void getOrCreateEntity_WhenTheUserDoesNotExist_AnswersNotFound() {
         assertRejected(() -> userSettingsService.getOrCreateEntity(Long.MAX_VALUE)).withCode("USER_NOT_FOUND");
     }
 
     private void afterABanCommits(Runnable write) {
-        transactionTemplate.executeWithoutResult(status -> {
+        readCommitted.executeWithoutResult(status -> {
             assertThat(userRepository.findById(owner.getId())).isPresent();
             concurrently.executeWithoutResult(other ->
                     userModerationService.banUser(admin.getId(), owner.getId(), "spam"));
@@ -320,23 +452,72 @@ class UserWriteRaceIT extends ExclusiveDatabaseSupport {
         });
     }
 
-    private void refusedAfterAPromotion(Runnable restriction) {
+    private void appliedAfterAPromotion(Supplier<Object> restriction) throws Exception {
         int audited = auditRows();
 
-        assertRejected(() -> transactionTemplate.executeWithoutResult(status -> {
-            assertThat(userRepository.findById(owner.getId())).isPresent();
-            concurrently.executeWithoutResult(other ->
-                    users.changeRole(admin.getId(), owner.getId(), UserRole.MODERATOR));
-            restriction.run();
-        })).withCode("USER_NOT_FOUND");
+        Hang.get(LockWaits.secondWaitsForFirst(readCommitted, jdbcTemplate, racer,
+                () -> RoleChanges.changeRole(accountLocks, users, admin.getId(), owner.getId(), UserRole.MODERATOR),
+                restriction, "the restriction waiting for the promotion"),
+                "the restriction settling after the promotion committed");
 
         assertThat(column("role", String.class)).isEqualTo("MODERATOR");
-        assertThat(auditRows()).isEqualTo(audited);
+        assertThat(auditRows()).isEqualTo(audited + 1);
+    }
+
+    private void refusedWhileHeld(Runnable holder, Supplier<Object> restriction, String what) {
+        CompletableFuture<Object> refused = LockWaits.secondWaitsForFirst(readCommitted, jdbcTemplate, racer,
+                holder, restriction, what);
+
+        assertRejected(() -> {
+            try {
+                Hang.get(refused, what + " settling");
+            } catch (ExecutionException failure) {
+                throw failure.getCause();
+            }
+        }).withCode("USER_NOT_FOUND");
+    }
+
+    private void refusedWhileTheActorsDemotionHoldsTheRow(User actor, User target) {
+        CompletableFuture<Object> refused = LockWaits.secondWaitsForFirst(readCommitted, jdbcTemplate, racer,
+                () -> RoleChanges.changeRole(accountLocks, users, actor.getId(), actor.getId(), UserRole.MODERATOR),
+                () -> userModerationService.banUser(actor.getId(), target.getId(), "spam"),
+                "the ban waiting for the actor's demotion");
+
+        assertRejected(() -> {
+            try {
+                Hang.get(refused, "the ban settling after the demotion committed");
+            } catch (ExecutionException failure) {
+                throw failure.getCause();
+            }
+        }).withCode("FORBIDDEN");
+
+        assertThat(columnOf(actor, "role", String.class)).isEqualTo("MODERATOR");
+        assertThat(columnOf(target, "banned_at IS NULL", Boolean.class)).isTrue();
+        assertThat(auditRowsOf(target)).isZero();
+    }
+
+    private void demotionWaitsForTheBan(User actor, User target) throws Exception {
+        Hang.get(LockWaits.secondWaitsForFirst(readCommitted, jdbcTemplate, racer,
+                () -> userModerationService.banUser(actor.getId(), target.getId(), "spam"),
+                () -> RoleChanges.changeRole(accountLocks, users, actor.getId(), actor.getId(), UserRole.MODERATOR),
+                "the actor's demotion waiting for the ban"), "the demotion settling after the ban committed");
+
+        assertThat(columnOf(actor, "role", String.class)).isEqualTo("MODERATOR");
+        assertThat(columnOf(target, "banned_by", Long.class)).isEqualTo(actor.getId());
+        assertThat(auditRowsOf(target)).isEqualTo(1);
     }
 
     private int auditRows() {
+        return auditRowsOf(owner);
+    }
+
+    private int auditRowsOf(User target) {
         return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM moderation_actions WHERE target_uuid = ?",
-                Integer.class, owner.getPublicId().toString());
+                Integer.class, target.getPublicId().toString());
+    }
+
+    private <T> T columnOf(User user, String expression, Class<T> type) {
+        return jdbcTemplate.queryForObject("SELECT " + expression + " FROM users WHERE id = ?", type, user.getId());
     }
 
     private void assertBanned() {

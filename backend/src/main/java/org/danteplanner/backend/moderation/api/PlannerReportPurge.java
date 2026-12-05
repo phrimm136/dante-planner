@@ -1,9 +1,8 @@
 package org.danteplanner.backend.moderation.api;
 
-import java.util.List;
-import java.util.UUID;
+import org.danteplanner.backend.user.api.PurgeableAccount;
 
 public interface PlannerReportPurge {
 
-    void deleteReportsFor(List<UUID> plannerIds);
+    void deleteReportsFor(PurgeableAccount purged);
 }

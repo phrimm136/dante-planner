@@ -28,6 +28,7 @@ import org.danteplanner.backend.planner.service.RedisViewRecorder;
 import org.danteplanner.backend.shared.util.ViewerHashUtil;
 import org.danteplanner.backend.support.AuthCookies;
 import org.danteplanner.backend.support.PlannerSeeds;
+import org.danteplanner.backend.support.AccountRows;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
@@ -284,8 +285,8 @@ class PublishedPlannerSplitReadIT extends SharedMySqlContainerSupport {
     @Test
     void flags_WhenNonOwnerUpvotedAndSubscribed_ReturnsTrueTrueFalseWithNoStore() throws Exception {
         UUID plannerId = published.id();
-        plannerVoteRepository.save(new PlannerVote(viewer.getId(), plannerId, VoteType.UP));
-        subscriptionService.createSubscription(viewer.getId(), plannerId);
+        plannerSeeds.persist(new PlannerVote(viewer.getId(), plannerId, VoteType.UP));
+        plannerSeeds.subscribe(viewer.getId(), plannerId);
 
         MvcResult result = mockMvc.perform(get("/api/planner/md/published/{id}/flags", plannerId)
                         .cookie(authOf(viewer)))
@@ -304,8 +305,8 @@ class PublishedPlannerSplitReadIT extends SharedMySqlContainerSupport {
     @Test
     void flags_WhenOwnerUpvotedAndSubscribed_CarriesTheOwnerNotificationSetting() throws Exception {
         UUID plannerId = published.id();
-        plannerVoteRepository.save(new PlannerVote(owner.getId(), plannerId, VoteType.UP));
-        subscriptionService.createSubscription(owner.getId(), plannerId);
+        plannerSeeds.persist(new PlannerVote(owner.getId(), plannerId, VoteType.UP));
+        plannerSeeds.subscribe(owner.getId(), plannerId);
 
         mockMvc.perform(get("/api/planner/md/published/{id}/flags", plannerId).cookie(authOf(owner)))
                 .andExpect(status().isOk())
@@ -426,9 +427,8 @@ class PublishedPlannerSplitReadIT extends SharedMySqlContainerSupport {
 
     @Test
     void splitEndpoints_WhenOwnerDeactivated_AnswerTheDetailReadNotFound() throws Exception {
-        transactionTemplate.executeWithoutResult(status ->
-                userRepository.softDelete(
-                        owner.getId(), Instant.now(), Instant.now().plusSeconds(86_400L * 30)));
+        AccountRows.softDelete(transactionTemplate, userRepository,
+                owner.getId(), Instant.now(), Instant.now().plusSeconds(86_400L * 30));
 
         assertHiddenFromEveryReadPath(published.id());
     }

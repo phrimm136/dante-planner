@@ -11,9 +11,11 @@ import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.danteplanner.backend.shared.restriction.Restriction;
 import org.danteplanner.backend.user.api.dto.UserResponse;
 import org.danteplanner.backend.user.api.AuthProviderType;
+import org.danteplanner.backend.user.api.OwnedAccount;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.exception.UsernameGenerationException;
 import org.danteplanner.backend.user.api.UserMiss;
+import org.danteplanner.backend.user.api.HeldAccount;
 import org.danteplanner.backend.user.api.UserNotFoundException;
 import org.danteplanner.backend.user.api.RestrictionReasonProvider;
 import org.danteplanner.backend.user.repository.UserRepository;
@@ -75,7 +77,7 @@ public class UserService {
 
     private User createOrRecover(AuthProviderType providerType, String providerId, String email) {
         User user = createUserWithUniqueUsername(providerType, providerId, email);
-        userSettingsService.getOrCreateEntity(user.getId());
+        userSettingsService.insertDefaults(user.getId());
         FreshnessDeclarations.declare(new FreshnessScope.User(user.getId()), new FreshnessScope.Global());
         return user;
     }
@@ -226,16 +228,6 @@ public class UserService {
         return userRepository.findAllById(ids);
     }
 
-    /**
-     * <p>The lock lives only as long as the transaction that took it, which is the caller's:
-     * MANDATORY rejects a call made outside one rather than handing back an unguarded row.</p>
-     */
-    @Transactional(propagation = Propagation.MANDATORY)
-    public User lockActiveById(Long userId) {
-        return userRepository.findWithLockByIdAndDeletedAtIsNull(userId)
-                .orElseThrow(() -> new UserNotFoundException(userId));
-    }
-
     @Transactional
     public UserResponse updateUsernameEpithet(Long userId, String requested) {
         Epithet epithet = epithetValidator.requireValidEpithet(requested);
@@ -253,43 +245,39 @@ public class UserService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public User changeRole(AllowedRoleChange allowed) {
-        User target = allowed.getTarget();
-        WrittenAccount written = WrittenAccount.of(target.getId(),
-                WriteOutcome.of(userRepository.changeRole(target.getId(), target.getRole(), allowed.getNewRole(), clock.instant())));
+    public User changeRole(OwnedAccount target, AllowedRoleChange allowed) {
+        User current = findById(target.userId());
+        WrittenAccount written = WrittenAccount.of(target.userId(),
+                WriteOutcome.of(userRepository.changeRole(target, allowed.getNewRole(), clock.instant())));
         FreshnessDeclarations.declare(new FreshnessScope.User(written.userId()));
-        return target.toBuilder().role(allowed.getNewRole()).build();
+        return current.toBuilder().role(allowed.getNewRole()).build();
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void timeOut(User target, Instant until) {
-        WrittenAccount written = WrittenAccount.of(target.getId(),
-                WriteOutcome.of(userRepository.timeOut(
-                        target.getId(), target.getRole(), until, clock.instant())));
-        FreshnessDeclarations.declare(new FreshnessScope.User(written.userId()));
-    }
-
-    @Transactional(propagation = Propagation.MANDATORY)
-    public void clearTimeout(User target) {
-        WrittenAccount written = WrittenAccount.of(target.getId(),
-                WriteOutcome.of(userRepository.clearTimeout(
-                        target.getId(), target.getRole(), clock.instant())));
+    public void timeOut(OwnedAccount target, Instant until) {
+        WrittenAccount written = WrittenAccount.of(target.userId(),
+                WriteOutcome.of(userRepository.timeOut(target, until, clock.instant())));
         FreshnessDeclarations.declare(new FreshnessScope.User(written.userId()));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void ban(User target, Long actorId, Instant at) {
-        WrittenAccount written = WrittenAccount.of(target.getId(),
-                WriteOutcome.of(userRepository.ban(
-                        target.getId(), target.getRole(), actorId, at)));
+    public void clearTimeout(OwnedAccount target) {
+        WrittenAccount written = WrittenAccount.of(target.userId(),
+                WriteOutcome.of(userRepository.clearTimeout(target, clock.instant())));
         FreshnessDeclarations.declare(new FreshnessScope.User(written.userId()));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void unban(User target) {
-        WrittenAccount written = WrittenAccount.of(target.getId(),
-                WriteOutcome.of(userRepository.unban(
-                        target.getId(), target.getRole(), clock.instant())));
+    public void ban(HeldAccount actor, OwnedAccount target, Instant at) {
+        WrittenAccount written = WrittenAccount.of(target.userId(),
+                WriteOutcome.of(userRepository.ban(target, actor, at)));
+        FreshnessDeclarations.declare(new FreshnessScope.User(written.userId()));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void unban(OwnedAccount target) {
+        WrittenAccount written = WrittenAccount.of(target.userId(),
+                WriteOutcome.of(userRepository.unban(target, clock.instant())));
         FreshnessDeclarations.declare(new FreshnessScope.User(written.userId()));
     }
 }

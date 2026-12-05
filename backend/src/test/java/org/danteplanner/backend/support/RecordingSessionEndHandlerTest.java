@@ -2,7 +2,6 @@ package org.danteplanner.backend.support;
 
 import java.time.Clock;
 import java.util.List;
-import java.util.Optional;
 
 import org.springframework.data.redis.RedisConnectionFailureException;
 
@@ -21,10 +20,9 @@ import org.danteplanner.backend.user.validation.RoleChangeValidator;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 @ExtendWith(ScriptedFailuresCheck.class)
 class RecordingSessionEndHandlerTest {
 
@@ -34,14 +32,18 @@ class RecordingSessionEndHandlerTest {
     @Mock
     private UserRepository userRepository;
 
+    private final FakeUsers accounts = new FakeUsers();
+
+    private final FakeAccountLocks accountLocks = new FakeAccountLocks(accounts);
+
     private final RecordingSessionEndHandler sessions = new RecordingSessionEndHandler();
 
     @Test
     void calls_WhenTheRealLifecycleDeletesAnAccount_RecordThatAllItsSessionsEnd() {
-        when(userRepository.findWithLockById(USER_ID)).thenReturn(Optional.of(TestDataFactory.unsavedUser(USER_ID)));
-        when(userRepository.softDelete(eq(USER_ID), any(), any())).thenReturn(1);
+        accounts.add(TestDataFactory.unsavedUser(USER_ID));
+        when(userRepository.softDelete(AccountMatchers.owned(USER_ID), any(), any())).thenReturn(1);
 
-        new UserAccountLifecycleService(userRepository, List.of(), sessions,
+        new UserAccountLifecycleService(userRepository, accountLocks, List.of(), sessions,
                 new RoleChangeValidator(userRepository), Clock.systemUTC(), GRACE_PERIOD_DAYS).deleteAccount(USER_ID);
 
         assertThat(sessions.calls()).containsExactly(new EndAllSessions(USER_ID));
@@ -49,12 +51,12 @@ class RecordingSessionEndHandlerTest {
 
     @Test
     void failNext_WhenScripted_FailsOneCallAndThenRecovers() {
-        when(userRepository.findWithLockById(USER_ID)).thenReturn(Optional.of(TestDataFactory.unsavedUser(USER_ID)));
-        when(userRepository.softDelete(eq(USER_ID), any(), any())).thenReturn(1);
+        accounts.add(TestDataFactory.unsavedUser(USER_ID));
+        when(userRepository.softDelete(AccountMatchers.owned(USER_ID), any(), any())).thenReturn(1);
         RedisConnectionFailureException down = new RedisConnectionFailureException("down");
         sessions.failNext(Operation.END_ALL_SESSIONS, down);
         UserAccountLifecycleService lifecycle =
-                new UserAccountLifecycleService(userRepository, List.of(), sessions,
+                new UserAccountLifecycleService(userRepository, accountLocks, List.of(), sessions,
                 new RoleChangeValidator(userRepository), Clock.systemUTC(), GRACE_PERIOD_DAYS);
 
         assertThatThrownBy(() -> lifecycle.deleteAccount(USER_ID))

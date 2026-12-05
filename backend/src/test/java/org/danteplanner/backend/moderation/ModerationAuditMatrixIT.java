@@ -84,12 +84,16 @@ class ModerationAuditMatrixIT extends SharedMySqlContainerSupport {
         Map<ModerationActionType, Consumer<Scene>> producers = new LinkedHashMap<>();
         producers.put(ModerationActionType.TIMEOUT, scene ->
                 userModerationService.timeoutUser(scene.actor().getId(), scene.moderator().getId(), 60, "spam"));
-        producers.put(ModerationActionType.CLEAR_TIMEOUT, scene ->
-                userModerationService.removeTimeout(scene.actor().getId(), scene.moderator().getId(), "appealed"));
+        producers.put(ModerationActionType.CLEAR_TIMEOUT, scene -> {
+            userModerationService.timeoutUser(scene.actor().getId(), scene.moderator().getId(), 60, "spam");
+            userModerationService.removeTimeout(scene.actor().getId(), scene.moderator().getId(), "appealed");
+        });
         producers.put(ModerationActionType.BAN, scene ->
                 userModerationService.banUser(scene.actor().getId(), scene.moderator().getId(), "repeat offender"));
-        producers.put(ModerationActionType.UNBAN, scene ->
-                userModerationService.unbanUser(scene.actor().getId(), scene.moderator().getId(), "appealed"));
+        producers.put(ModerationActionType.UNBAN, scene -> {
+            userModerationService.banUser(scene.actor().getId(), scene.moderator().getId(), "repeat offender");
+            userModerationService.unbanUser(scene.actor().getId(), scene.moderator().getId(), "appealed");
+        });
         producers.put(ModerationActionType.DELETE_PLANNER, scene ->
                 plannerModerationService.deletePlanner(scene.actor().getId(), scene.plannerId(), "off topic"));
         producers.put(ModerationActionType.UNPUBLISH_PLANNER, scene ->
@@ -100,8 +104,11 @@ class ModerationAuditMatrixIT extends SharedMySqlContainerSupport {
         producers.put(ModerationActionType.HIDE_FROM_RECOMMENDED, scene ->
                 plannerModerationService.hideFromRecommended(scene.plannerId(), scene.actor().getId(),
                         new HidePlannerRequest("misleading")));
-        producers.put(ModerationActionType.UNHIDE_FROM_RECOMMENDED, scene ->
-                plannerModerationService.unhideFromRecommended(scene.plannerId(), scene.actor().getId()));
+        producers.put(ModerationActionType.UNHIDE_FROM_RECOMMENDED, scene -> {
+            plannerModerationService.hideFromRecommended(scene.plannerId(), scene.actor().getId(),
+                    new HidePlannerRequest("misleading"));
+            plannerModerationService.unhideFromRecommended(scene.plannerId(), scene.actor().getId());
+        });
         producers.put(ModerationActionType.PROMOTE, scene ->
                 adminService.changeRole(scene.actor().getId(), scene.member().getId(), UserRole.MODERATOR));
         producers.put(ModerationActionType.DEMOTE, scene ->

@@ -1,5 +1,11 @@
 package org.danteplanner.backend.service;
 
+import org.danteplanner.backend.moderation.service.RestrictionCheckService;
+import org.danteplanner.backend.moderation.api.UnrestrictedMember;
+import org.danteplanner.backend.support.TestDataFactory;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.FakeUsers;
+import org.danteplanner.backend.support.FakeAccountLocks;
 import org.danteplanner.backend.support.CommentRows;
 import org.danteplanner.backend.comment.repository.CommentRow;
 import org.danteplanner.backend.moderation.service.CommentReportService;
@@ -23,6 +29,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,7 +44,7 @@ import static org.danteplanner.backend.support.Rejections.assertRejected;
  * Unit tests for CommentReportService.
  * Tests report creation and duplicate prevention logic.
  */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class CommentReportServiceTest {
 
     @Mock
@@ -45,6 +52,8 @@ class CommentReportServiceTest {
 
     @Mock
     private PlannerCommentRepository commentRepository;
+
+    private final FakeUsers users = new FakeUsers();
 
     private CommentReportService service;
 
@@ -59,7 +68,9 @@ class CommentReportServiceTest {
         service = new CommentReportService(reportRepository,
                 new CommentModerationTargetAdapter(new CommentQueryService(commentRepository, null, null, null, null),
                         null),
-                new ReportUniquenessValidator());
+                new ReportUniquenessValidator(), new FakeAccountLocks(users),
+                new RestrictionCheckService(Clock.systemUTC()));
+        users.add(TestDataFactory.unsavedUser(REPORTER_ID));
     }
 
     @Nested
@@ -78,9 +89,9 @@ class CommentReportServiceTest {
             when(commentRepository.findByPublicId(COMMENT_PUBLIC_ID)).thenReturn(Optional.of(comment));
             when(reportRepository.existsByReporterIdAndCommentId(REPORTER_ID, COMMENT_INTERNAL_ID))
                     .thenReturn(false);
-            when(reportRepository.insert(any(PlannerCommentReport.class)))
+            when(reportRepository.insert(any(UnrestrictedMember.class), eq(COMMENT_INTERNAL_ID), eq(REASON)))
                     .thenAnswer(inv -> {
-                        PlannerCommentReport r = inv.getArgument(0);
+                        PlannerCommentReport r = new PlannerCommentReport(COMMENT_INTERNAL_ID, REPORTER_ID, REASON);
                         ReflectionTestUtils.setField(r, "createdAt", java.time.Instant.now());
                         return r;
                     });
@@ -93,11 +104,9 @@ class CommentReportServiceTest {
             // Assert
             assertThat(response.createdAt()).isNotNull();
 
-            ArgumentCaptor<PlannerCommentReport> captor =
-                    ArgumentCaptor.forClass(PlannerCommentReport.class);
-            verify(reportRepository).insert(captor.capture());
-            assertThat(captor.getValue().getReporterId()).isEqualTo(REPORTER_ID);
-            assertThat(captor.getValue().getReason()).isEqualTo(REASON);
+            ArgumentCaptor<UnrestrictedMember> reporter = ArgumentCaptor.forClass(UnrestrictedMember.class);
+            verify(reportRepository).insert(reporter.capture(), eq(COMMENT_INTERNAL_ID), eq(REASON));
+            assertThat(reporter.getValue().userId()).isEqualTo(REPORTER_ID);
         }
 
         @Test
@@ -111,7 +120,7 @@ class CommentReportServiceTest {
                     .withCode("COMMENT_NOT_FOUND");
 
             verify(reportRepository, never()).existsByReporterIdAndCommentId(any(), any());
-            verify(reportRepository, never()).insert(any());
+            verify(reportRepository, never()).insert(any(), any(), any());
         }
 
         @Test
@@ -129,7 +138,7 @@ class CommentReportServiceTest {
                         assertThat(exception.getCommentId()).isEqualTo(COMMENT_INTERNAL_ID);
                         assertThat(exception.getUserId()).isEqualTo(REPORTER_ID);
                     });
-            verify(reportRepository, never()).insert(any());
+            verify(reportRepository, never()).insert(any(), any(), any());
         }
 
         @Test
@@ -137,7 +146,7 @@ class CommentReportServiceTest {
             DataIntegrityViolationException duplicate =
                     IntegrityViolations.duplicateEntry("planner_comment_reports.uk_comment_report_reporter_comment");
             when(commentRepository.findByPublicId(COMMENT_PUBLIC_ID)).thenReturn(Optional.of(comment));
-            when(reportRepository.insert(any(PlannerCommentReport.class))).thenThrow(duplicate);
+            when(reportRepository.insert(any(UnrestrictedMember.class), any(), any())).thenThrow(duplicate);
 
             assertThatThrownBy(() -> service.createReport(
                     COMMENT_PUBLIC_ID, REPORTER_ID, new CommentReportRequest(REASON))).isSameAs(duplicate);
@@ -156,7 +165,7 @@ class CommentReportServiceTest {
                     .satisfies(rejection -> assertThat(rejection.getMessage()).isEqualTo("Cannot report a deleted comment"));
 
             verify(reportRepository, never()).existsByReporterIdAndCommentId(any(), any());
-            verify(reportRepository, never()).insert(any());
+            verify(reportRepository, never()).insert(any(), any(), any());
         }
     }
 }

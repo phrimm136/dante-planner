@@ -1,4 +1,12 @@
 package org.danteplanner.backend.service;
+
+import org.danteplanner.backend.moderation.api.UnrestrictedMember;
+import org.danteplanner.backend.moderation.service.RestrictionCheckService;
+import org.danteplanner.backend.support.FakeAccountLocks;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.RecordingRestrictionCheck;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import org.danteplanner.backend.planner.api.Visibility;
 import org.danteplanner.backend.planner.api.PlannerThread;
 import org.danteplanner.backend.planner.service.PlannerEngagementService;
@@ -11,11 +19,9 @@ import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.repository.PublishedPlannerRow;
 import org.danteplanner.backend.planner.repository.PlannerVoteRepository;
-import org.danteplanner.backend.moderation.entity.PlannerReport;
 import org.danteplanner.backend.moderation.repository.PlannerReportRepository;
 import org.danteplanner.backend.moderation.service.PlannerReportService;
 import org.danteplanner.backend.moderation.validation.ReportUniquenessValidator;
-import org.danteplanner.backend.planner.repository.PlannerCatalogRepository;
 import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
 import org.danteplanner.backend.planner.service.PlannerModerationTargetAdapter;
 import org.danteplanner.backend.support.FakeUsers;
@@ -49,7 +55,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import org.danteplanner.backend.planner.service.PlannerAccessGuard;
-import org.danteplanner.backend.planner.service.PlannerCatalogService;
 import org.danteplanner.backend.planner.service.PlannerStatsService;
 import org.danteplanner.backend.planner.exception.VoteAlreadyExistsException;
 import org.danteplanner.backend.planner.dto.VoteResponse;
@@ -58,7 +63,7 @@ import org.danteplanner.backend.planner.entity.VoteType;
 /**
  * Unit tests for PlannerEngagementService (immutable voting).
  */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class PlannerEngagementServiceTest {
 
     private static final long PLANNER_OWNER_ID = 41L;
@@ -80,34 +85,38 @@ class PlannerEngagementServiceTest {
     private PlannerStatsRepository statsRepository;
 
     @Mock
-    private PlannerCatalogRepository catalogRepository;
-
-    @Mock
     private PlannerReportRepository reportRepository;
 
     private PlannerEngagementService engagementService;
+
+    private FakeUsers users;
 
     private User testUser;
 
     @BeforeEach
     void setUp() {
-        FakeUsers users = new FakeUsers();
-        PlannerAccessGuard accessGuard = new PlannerAccessGuard(users, plannerRepository);
+        users = new FakeUsers();
+        PlannerAccessGuard accessGuard = new PlannerAccessGuard(plannerRepository);
 
         engagementService = new PlannerEngagementService(
                 plannerVoteRepository,
                 new PlannerStatsService(statsRepository),
-                new PlannerCatalogService(catalogRepository, null, null, null, null, null, null,
-                        RECOMMENDED_THRESHOLD),
+                new FakeAccountLocks(users),
+                new RecordingRestrictionCheck(),
                 new DomainEventRecorder(domainEventRepository, new ObjectMapper(), event -> { }),
                 accessGuard,
                 new PlannerReportService(reportRepository,
-                        new PlannerModerationTargetAdapter(null, accessGuard), new ReportUniquenessValidator()),
+                        new PlannerModerationTargetAdapter(null, accessGuard), new ReportUniquenessValidator(),
+                        new FakeAccountLocks(users), new RestrictionCheckService(Clock.fixed(NOW, ZoneOffset.UTC))),
                 Clock.fixed(NOW, ZoneOffset.UTC),
                 RECOMMENDED_THRESHOLD
         );
 
         testUser = users.add(TestDataFactory.unsavedUser(1L));
+    }
+
+    private static UnrestrictedMember votedBy(User voter) {
+        return argThat(member -> member.userId() == voter.getId());
     }
 
     private TestDataFactory.PlannerBuilder testPlannerBuilder() {
@@ -136,7 +145,7 @@ class PlannerEngagementServiceTest {
 
             when(plannerRepository.findAggregateWithAuthor(plannerId))
                     .thenReturn(Optional.of(new PublishedPlannerRow(planner, TestDataFactory.profileOf(testUser), Visibility.SHOWN)));
-            when(plannerVoteRepository.insertIgnore(testUser.getId(), plannerId, "UP", NOW))
+            when(plannerVoteRepository.insertIgnore(votedBy(testUser), eq(plannerId), eq("UP"), eq(NOW)))
                     .thenReturn(0);
 
             // Act & Assert
@@ -157,7 +166,7 @@ class PlannerEngagementServiceTest {
 
             when(plannerRepository.findAggregateWithAuthor(plannerId))
                     .thenReturn(Optional.of(new PublishedPlannerRow(planner, TestDataFactory.profileOf(testUser), Visibility.SHOWN)));
-            when(plannerVoteRepository.insertIgnore(testUser.getId(), plannerId, "UP", NOW))
+            when(plannerVoteRepository.insertIgnore(votedBy(testUser), eq(plannerId), eq("UP"), eq(NOW)))
                     .thenReturn(1);
             AtomicInteger upvotes = new AtomicInteger(5);
             doAnswer(invocation -> upvotes.incrementAndGet()).when(statsRepository).incrementUpvotes(plannerId);
@@ -170,7 +179,7 @@ class PlannerEngagementServiceTest {
             // Assert
             assertThat(response.upvoteCount()).isEqualTo(6);
             assertThat(response.hasUpvoted()).isTrue();
-            verify(plannerVoteRepository).insertIgnore(testUser.getId(), plannerId, "UP", NOW);
+            verify(plannerVoteRepository).insertIgnore(votedBy(testUser), eq(plannerId), eq("UP"), eq(NOW));
         }
 
         @Test
@@ -180,7 +189,7 @@ class PlannerEngagementServiceTest {
 
             when(plannerRepository.findAggregateWithAuthor(plannerId))
                     .thenReturn(Optional.of(new PublishedPlannerRow(planner, TestDataFactory.profileOf(testUser), Visibility.SHOWN)));
-            when(plannerVoteRepository.insertIgnore(testUser.getId(), plannerId, "UP", NOW)).thenReturn(1);
+            when(plannerVoteRepository.insertIgnore(votedBy(testUser), eq(plannerId), eq("UP"), eq(NOW))).thenReturn(1);
             when(statsRepository.upvotesOf(plannerId)).thenReturn(RECOMMENDED_THRESHOLD);
             when(statsRepository.trySetRecommendedNotified(plannerId, RECOMMENDED_THRESHOLD))
                     .thenReturn(1);
@@ -206,7 +215,7 @@ class PlannerEngagementServiceTest {
 
             when(plannerRepository.findAggregateWithAuthor(plannerId))
                     .thenReturn(Optional.of(new PublishedPlannerRow(planner, TestDataFactory.profileOf(testUser), Visibility.SHOWN)));
-            when(plannerVoteRepository.insertIgnore(testUser.getId(), plannerId, "UP", NOW)).thenReturn(1);
+            when(plannerVoteRepository.insertIgnore(votedBy(testUser), eq(plannerId), eq("UP"), eq(NOW))).thenReturn(1);
             when(statsRepository.upvotesOf(plannerId)).thenReturn(RECOMMENDED_THRESHOLD);
             when(statsRepository.trySetRecommendedNotified(plannerId, RECOMMENDED_THRESHOLD))
                     .thenReturn(0);
@@ -223,7 +232,7 @@ class PlannerEngagementServiceTest {
 
             when(plannerRepository.findAggregateWithAuthor(plannerId))
                     .thenReturn(Optional.of(new PublishedPlannerRow(planner, TestDataFactory.profileOf(testUser), Visibility.SHOWN)));
-            when(plannerVoteRepository.insertIgnore(testUser.getId(), plannerId, "UP", NOW)).thenReturn(1);
+            when(plannerVoteRepository.insertIgnore(votedBy(testUser), eq(plannerId), eq("UP"), eq(NOW))).thenReturn(1);
             when(statsRepository.upvotesOf(plannerId)).thenReturn(RECOMMENDED_THRESHOLD - 1);
 
             engagementService.castVote(testUser.getId(), plannerId, VoteType.UP);
@@ -238,12 +247,11 @@ class PlannerEngagementServiceTest {
 
             when(plannerRepository.findAggregateWithAuthor(plannerId))
                     .thenReturn(Optional.of(new PublishedPlannerRow(planner, TestDataFactory.profileOf(testUser), Visibility.SHOWN)));
-            when(plannerVoteRepository.insertIgnore(testUser.getId(), plannerId, "UP", NOW)).thenReturn(1);
+            when(plannerVoteRepository.insertIgnore(votedBy(testUser), eq(plannerId), eq("UP"), eq(NOW))).thenReturn(1);
             when(statsRepository.upvotesOf(plannerId)).thenReturn(RECOMMENDED_THRESHOLD + 1);
 
             engagementService.castVote(testUser.getId(), plannerId, VoteType.UP);
 
-            verify(catalogRepository, never()).refreshRecommended(plannerId, RECOMMENDED_THRESHOLD);
             verify(statsRepository, never()).trySetRecommendedNotified(plannerId, RECOMMENDED_THRESHOLD);
         }
     }
@@ -256,9 +264,8 @@ class PlannerEngagementServiceTest {
 
         engagementService.reportPlanner(testUser.getId(), plannerId);
 
-        ArgumentCaptor<PlannerReport> report = ArgumentCaptor.forClass(PlannerReport.class);
-        verify(reportRepository).insert(report.capture());
-        assertThat(report.getValue().getUserId()).isEqualTo(testUser.getId());
-        assertThat(report.getValue().getPlannerId()).isEqualTo(plannerId);
+        ArgumentCaptor<UnrestrictedMember> reporter = ArgumentCaptor.forClass(UnrestrictedMember.class);
+        verify(reportRepository).insert(reporter.capture(), eq(plannerId));
+        assertThat(reporter.getValue().userId()).isEqualTo(testUser.getId());
     }
 }

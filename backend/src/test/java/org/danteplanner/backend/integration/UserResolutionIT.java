@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.util.Map;
@@ -43,6 +44,9 @@ class UserResolutionIT extends SharedMySqlContainerSupport {
 
     @Autowired
     private UserSettingsRepository userSettingsRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private Map<String, String> identity(String providerId) {
         return Map.of("id", providerId, "email", providerId + "@example.com");
@@ -77,9 +81,7 @@ class UserResolutionIT extends SharedMySqlContainerSupport {
             assertThat(userRepository.findByProviderAndProviderId(
                     AuthProviderType.GOOGLE, "resolve-race-001"))
                     .isPresent();
-            assertThat(userRepository.findAll().stream()
-                    .filter(u -> "resolve-race-001".equals(u.getProviderId()))
-                    .count())
+            assertThat(usersWithProviderId("resolve-race-001"))
                     .as("the race must converge on exactly one user")
                     .isEqualTo(1L);
         } finally {
@@ -101,10 +103,13 @@ class UserResolutionIT extends SharedMySqlContainerSupport {
         assertThat(resolved.getId()).isEqualTo(existing.getId());
         // Counting rows for this provider id rather than the table: a bare count() would also
         // move when a concurrent class inserts, and a before/after delta races the same way.
-        assertThat(userRepository.findAll().stream()
-                        .filter(user -> existing.getProviderId().equals(user.getProviderId()))
-                        .count())
+        assertThat(usersWithProviderId(existing.getProviderId()))
                 .as("resolving a returning user inserts nothing")
                 .isEqualTo(1L);
+    }
+
+    private long usersWithProviderId(String providerId) {
+        return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM users WHERE provider_id = ?", Long.class,
+                providerId);
     }
 }

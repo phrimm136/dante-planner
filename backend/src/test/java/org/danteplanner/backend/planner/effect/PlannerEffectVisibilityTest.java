@@ -1,5 +1,12 @@
 package org.danteplanner.backend.planner.effect;
 
+import org.danteplanner.backend.planner.repository.PlannerCatalogRepository;
+import org.danteplanner.backend.planner.repository.PlannerLockOutcome;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+
+import org.danteplanner.backend.planner.service.PlannerCatalogService;
+
 import tools.jackson.databind.ObjectMapper;
 import org.danteplanner.backend.support.TestJsonMappers;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -40,6 +47,11 @@ class PlannerEffectVisibilityTest {
     private static final UUID PLANNER_ID = UUID.randomUUID();
 
     @Mock
+
+    private PlannerCatalogRepository catalogRepository;
+
+
+    @Mock
     private PlannerRepository plannerRepository;
 
     private final RecordingNotifications notificationDispatchService = new RecordingNotifications(new FakeUsers());
@@ -76,7 +88,7 @@ class PlannerEffectVisibilityTest {
     @Test
     void recommendedEffect_WhenThePlannerIsNoLongerPublished_AnnouncesNothing() {
         PlannerRecommendedEffect effect = new PlannerRecommendedEffect(
-                plannerRepository, notificationDispatchService, payloads);
+                plannerRepository, recommendedRefresh(), notificationDispatchService, payloads);
 
         effect.applyEffect(DomainEvent.of(DomainEventType.PLANNER_RECOMMENDED, PLANNER_ID,
                 "{\"ownerId\":7}"), pushes);
@@ -99,5 +111,10 @@ class PlannerEffectVisibilityTest {
         } finally {
             FreshnessDeclarations.clear();
         }
+    }
+
+    private PlannerCatalogService recommendedRefresh() {
+        lenient().when(plannerRepository.lock(any())).thenReturn(new PlannerLockOutcome.Absent());
+        return new PlannerCatalogService(catalogRepository, plannerRepository, null, null, null, null, null, 10);
     }
 }

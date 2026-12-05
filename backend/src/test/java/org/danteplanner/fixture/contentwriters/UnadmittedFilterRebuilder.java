@@ -2,11 +2,11 @@ package org.danteplanner.fixture.contentwriters;
 
 import org.danteplanner.backend.planner.repository.PlannerEntityFilterRepository;
 
-import java.util.UUID;
+import org.danteplanner.backend.planner.repository.LockedPlanner;
 
 public class UnadmittedFilterRebuilder {
 
-    public void rebuild(PlannerEntityFilterRepository repository, UUID plannerId) {
-        repository.rebuildPlannerFilters(plannerId, 5);
+    public void rebuild(PlannerEntityFilterRepository repository, LockedPlanner planner) {
+        repository.rebuildPlannerFilters(planner, 5);
     }
 }

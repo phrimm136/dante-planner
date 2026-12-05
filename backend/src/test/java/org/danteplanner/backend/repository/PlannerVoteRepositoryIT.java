@@ -62,7 +62,7 @@ class PlannerVoteRepositoryIT extends SharedMySqlContainerSupport {
         PlannerVote vote = new PlannerVote(testUser.getId(), testPlanner.id(), VoteType.UP);
 
         // Act
-        PlannerVote saved = plannerVoteRepository.save(vote);
+        PlannerVote saved = plannerSeeds.persist(vote);
         Optional<PlannerVote> found = plannerVoteRepository.findByUserIdAndPlannerId(
                 testUser.getId(), testPlanner.id());
 
@@ -93,8 +93,8 @@ class PlannerVoteRepositoryIT extends SharedMySqlContainerSupport {
         // Act - Both users upvote
         PlannerVote vote1 = new PlannerVote(testUser.getId(), testPlanner.id(), VoteType.UP);
         PlannerVote vote2 = new PlannerVote(secondUser.getId(), testPlanner.id(), VoteType.UP);
-        plannerVoteRepository.save(vote1);
-        plannerVoteRepository.save(vote2);
+        plannerSeeds.persist(vote1);
+        plannerSeeds.persist(vote2);
 
         // Assert
         Optional<PlannerVote> user1Vote = plannerVoteRepository.findByUserIdAndPlannerId(
@@ -121,8 +121,8 @@ class PlannerVoteRepositoryIT extends SharedMySqlContainerSupport {
         // Act - User upvotes both planners
         PlannerVote vote1 = new PlannerVote(testUser.getId(), testPlanner.id(), VoteType.UP);
         PlannerVote vote2 = new PlannerVote(testUser.getId(), secondPlanner.id(), VoteType.UP);
-        plannerVoteRepository.save(vote1);
-        plannerVoteRepository.save(vote2);
+        plannerSeeds.persist(vote1);
+        plannerSeeds.persist(vote2);
 
         // Assert
         Optional<PlannerVote> planner1Vote = plannerVoteRepository.findByUserIdAndPlannerId(

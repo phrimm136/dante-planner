@@ -1,5 +1,10 @@
 package org.danteplanner.backend.planner.service;
 
+import org.danteplanner.backend.planner.repository.LockedPlanner;
+import org.danteplanner.backend.planner.repository.PlannerLockOutcome;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.Proofs;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -27,7 +32,7 @@ import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.lenient;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class PlannerKeywordBackfillServiceTest {
 
     private static final KeywordColumn EMPTY = new KeywordColumn.Empty();
@@ -173,7 +178,7 @@ class PlannerKeywordBackfillServiceTest {
         UUID plannerId = rows.paged.plannerId();
         lenient().when(plannerRepository.lock(plannerId)).thenAnswer(invocation -> {
             calls.add("lock");
-            return null;
+            return new PlannerLockOutcome.Locked(Proofs.lockedPlanner(plannerId));
         });
         lenient().when(entityFilterRepository.floorScopeOf(plannerId)).thenAnswer(invocation -> {
             calls.add("syncFilterRows");
@@ -209,25 +214,25 @@ class PlannerKeywordBackfillServiceTest {
         }
 
         @Override
-        public int refreshContentKeywords(UUID plannerId, long readVersion, String keywords) {
+        public int refreshContentKeywords(LockedPlanner planner, long readVersion, String keywords) {
             calls.add("refreshContentKeywords " + keywords);
             return readVersion == locked.syncVersion() ? 1 : 0;
         }
 
         @Override
-        public int clearContentKeywords(UUID plannerId, long readVersion) {
+        public int clearContentKeywords(LockedPlanner planner, long readVersion) {
             calls.add("clearContentKeywords");
             return readVersion == locked.syncVersion() ? 1 : 0;
         }
 
         @Override
-        public int clearCatalogKeywords(UUID plannerId) {
+        public int clearCatalogKeywords(LockedPlanner planner) {
             calls.add("clearCatalogKeywords");
             return 1;
         }
 
         @Override
-        public int refreshCatalogKeywords(UUID plannerId, String keywords) {
+        public int refreshCatalogKeywords(LockedPlanner planner, String keywords) {
             calls.add("refreshCatalogKeywords " + keywords);
             return 1;
         }

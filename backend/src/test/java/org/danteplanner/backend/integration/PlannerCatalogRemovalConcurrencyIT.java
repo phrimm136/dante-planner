@@ -35,7 +35,9 @@ import org.danteplanner.backend.planner.service.PlannerCatalogService;
 import org.danteplanner.backend.planner.service.PlannerCommandService;
 import org.danteplanner.backend.planner.service.PlannerPublishingService;
 import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.FilterRowsSync;
 import org.danteplanner.backend.support.PlannerSeeds;
+import org.danteplanner.backend.support.Proofs;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.support.TransactionSpans;
 import org.danteplanner.backend.support.TransactionSpans.Span;
@@ -149,9 +151,10 @@ class PlannerCatalogRemovalConcurrencyIT extends ExclusiveDatabaseSupport {
     @Test
     void remove_WhenTheRowIsAlreadyAbsent_DoesNotThrow() {
         Round round = seed();
-        catalogService.remove(round.plannerId());
+        plannerSeeds.underLock(round.plannerId(), catalogService::remove);
 
-        assertThatCode(() -> catalogService.remove(round.plannerId())).doesNotThrowAnyException();
+        assertThatCode(() -> plannerSeeds.underLock(round.plannerId(), catalogService::remove))
+                .doesNotThrowAnyException();
         assertThat(catalogRowGone(round)).isTrue();
     }
 
@@ -159,8 +162,8 @@ class PlannerCatalogRemovalConcurrencyIT extends ExclusiveDatabaseSupport {
     void remove_WhenTheCallerRollsBack_KeepsTheRow() {
         Round round = seed();
 
-        tx.executeWithoutResult(status -> {
-            catalogService.remove(round.plannerId());
+        FilterRowsSync.readCommitted(transactionManager).executeWithoutResult(status -> {
+            catalogService.remove(Proofs.lockedPlanner(round.plannerId()));
             assertThat(catalogRowGone(round)).as("removed inside the caller's transaction").isTrue();
             status.setRollbackOnly();
         });
@@ -226,7 +229,7 @@ class PlannerCatalogRemovalConcurrencyIT extends ExclusiveDatabaseSupport {
     private Round seed() {
         User owner = TestDataFactory.createTestUser(userRepository, "removal-owner@example.com");
         UUID plannerId = TestDataFactory.planner(owner)
-                .savePublished(plannerSeeds, statsRepository, catalogService)
+                .savePublished(plannerSeeds, catalogService)
                 .id();
         return new Round(owner, plannerId);
     }

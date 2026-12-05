@@ -5,6 +5,7 @@ import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
+import org.danteplanner.backend.user.api.AccountLocks;
 import org.danteplanner.backend.user.api.AuthProviderType;
 import org.danteplanner.backend.user.api.Users;
 import org.danteplanner.backend.user.entity.User;
@@ -15,9 +16,16 @@ class FakeUsersContractTest implements UsersContract, UsersRoleChangeContract {
 
     private final FakeUsers users = new FakeUsers();
 
+    private final FakeAccountLocks accountLocks = new FakeAccountLocks(users);
+
     @Override
     public Users users() {
         return users;
+    }
+
+    @Override
+    public AccountLocks accountLocks() {
+        return accountLocks;
     }
 
     @Override
@@ -46,7 +54,7 @@ class FakeUsersContractTest implements UsersContract, UsersRoleChangeContract {
 
     @Override
     public <T> T inTransaction(Supplier<T> work) {
-        return work.get();
+        return ProofScope.around(work);
     }
 
     @Test

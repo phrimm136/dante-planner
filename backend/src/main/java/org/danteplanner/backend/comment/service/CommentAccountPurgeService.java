@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.danteplanner.backend.comment.repository.PlannerCommentRepository;
 import org.danteplanner.backend.comment.repository.PlannerCommentVoteRepository;
 import org.danteplanner.backend.user.api.AccountLifecycleParticipant;
+import org.danteplanner.backend.user.api.PurgeableAccount;
 import org.danteplanner.backend.shared.util.CommentConstants;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -22,10 +23,9 @@ public class CommentAccountPurgeService implements AccountLifecycleParticipant {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void reassignToSentinel(Long userId, Long sentinelId) {
-        plannerCommentVoteRepository.deleteVotesCollidingWithSentinel(userId, sentinelId);
-        plannerCommentVoteRepository.reassignUserVotes(userId, sentinelId);
-        plannerCommentRepository.anonymizeCommentsToSentinel(
-                userId, sentinelId, CommentConstants.DELETED_CONTENT);
+    public void reassignToSentinel(PurgeableAccount account, Long sentinelId) {
+        plannerCommentVoteRepository.deleteVotesCollidingWithSentinel(account, sentinelId);
+        plannerCommentVoteRepository.reassignUserVotes(account, sentinelId);
+        plannerCommentRepository.anonymizeCommentsToSentinel(account, sentinelId, CommentConstants.DELETED_CONTENT);
     }
 }

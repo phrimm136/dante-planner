@@ -1,5 +1,8 @@
 package org.danteplanner.backend.moderation;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import org.danteplanner.backend.support.ModerationActions;
 import org.danteplanner.backend.moderation.api.ModerationActionType;
 import org.danteplanner.backend.moderation.api.ModerationTargetType;
 import org.danteplanner.backend.integration.ExclusiveDatabaseSupport;
@@ -41,6 +44,9 @@ class ModerationAuditTrailBoundIT extends ExclusiveDatabaseSupport {
     @Autowired
     private UserRepository userRepository;
 
+    @PersistenceContext
+    private EntityManager entityManager;
+
     @Autowired
     private PlatformTransactionManager transactionManager;
 
@@ -50,15 +56,17 @@ class ModerationAuditTrailBoundIT extends ExclusiveDatabaseSupport {
         // database that does not enforce it.
         Long actorId = TestDataFactory.createTestUser(userRepository, "audit-actor@example.com").getId();
 
-        for (int i = 0; i < SEEDED_RECORDS; i++) {
-            moderationActionRepository.save(ModerationAction.builder()
-                    .actorId(actorId)
-                    .targetUuid(UUID.randomUUID().toString())
-                    .actionType(ModerationActionType.TIMEOUT)
-                    .targetType(ModerationTargetType.USER)
-                    .reason("seed " + i)
-                    .build());
-        }
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            for (int i = 0; i < SEEDED_RECORDS; i++) {
+                ModerationActions.insert(entityManager, ModerationAction.builder()
+                        .actorId(actorId)
+                        .targetUuid(UUID.randomUUID().toString())
+                        .actionType(ModerationActionType.TIMEOUT)
+                        .targetType(ModerationTargetType.USER)
+                        .reason("seed " + i)
+                        .build());
+            }
+        });
     }
 
     @Test

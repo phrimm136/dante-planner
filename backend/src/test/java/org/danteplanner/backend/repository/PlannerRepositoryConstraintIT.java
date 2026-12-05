@@ -12,7 +12,6 @@ import org.danteplanner.backend.planner.entity.PlannerStats;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
 import org.danteplanner.backend.comment.entity.PlannerComment;
-import org.danteplanner.backend.comment.repository.PlannerCommentContentRepository;
 import org.danteplanner.backend.comment.repository.PlannerCommentRepository;
 
 import org.danteplanner.backend.user.api.AuthProviderType;
@@ -29,6 +28,7 @@ import org.springframework.context.annotation.Import;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.UUID;
@@ -67,7 +67,7 @@ class PlannerRepositoryConstraintIT extends SharedMySqlContainerSupport {
     private PlannerCommentRepository commentRepository;
 
     @Autowired
-    private PlannerCommentContentRepository contentRepository;
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private EntityManager entityManager;
@@ -82,6 +82,12 @@ class PlannerRepositoryConstraintIT extends SharedMySqlContainerSupport {
         testUser = TestDataFactory.createTestUser(userRepository, "test@example.com");
     }
 
+    private void insertComment(UUID plannerId, Long userId) {
+        jdbcTemplate.update("INSERT INTO planner_comments (planner_id, user_id, public_id, depth, created_at)"
+                + " VALUES (UUID_TO_BIN(?), ?, UUID_TO_BIN(?), 0, CURRENT_TIMESTAMP(6))",
+                plannerId.toString(), userId, UUID.randomUUID().toString());
+    }
+
     private void inTransaction(Runnable work) {
         transactionTemplate.executeWithoutResult(status -> work.run());
     }
@@ -92,7 +98,7 @@ class PlannerRepositoryConstraintIT extends SharedMySqlContainerSupport {
         void foreignKey_WhenInvalidPlannerId_ThrowsException() {
             assertThatThrownBy(() -> {
                 PlannerVote vote = new PlannerVote(testUser.getId(), UUID.randomUUID(), VoteType.UP);
-                voteRepository.saveAndFlush(vote);
+                plannerSeeds.persist(vote);
             }).isInstanceOf(DataIntegrityViolationException.class)
                     .hasMessageContaining("fk_vote_planner");
         }
@@ -102,38 +108,22 @@ class PlannerRepositoryConstraintIT extends SharedMySqlContainerSupport {
 
             assertThatThrownBy(() -> {
                 PlannerVote vote = new PlannerVote(99999L, planner.id(), VoteType.UP);
-                voteRepository.saveAndFlush(vote);
+                plannerSeeds.persist(vote);
             }).isInstanceOf(DataIntegrityViolationException.class)
                     .hasMessageContaining("fk_vote_user");
         }
         @Test
         void foreignKey_WhenInvalidPlannerIdInComment_ThrowsException() {
-            assertThatThrownBy(() -> inTransaction(() -> {
-                PlannerComment comment = new PlannerComment(
-                        UUID.randomUUID(),
-                        testUser.getId(),
-                        null,
-                        0
-                );
-                commentRepository.save(comment);
-                entityManager.flush();
-            })).isInstanceOf(DataIntegrityViolationException.class)
+            assertThatThrownBy(() -> insertComment(UUID.randomUUID(), testUser.getId()))
+                    .isInstanceOf(DataIntegrityViolationException.class)
                     .hasMessageContaining("fk_comment_planner");
         }
         @Test
         void foreignKey_WhenInvalidUserIdInComment_ThrowsException() {
             StoredPlanner planner = TestDataFactory.createTestPlanner(plannerSeeds, testUser, true);
 
-            assertThatThrownBy(() -> inTransaction(() -> {
-                PlannerComment comment = new PlannerComment(
-                        planner.id(),
-                        99999L,
-                        null,
-                        0
-                );
-                commentRepository.save(comment);
-                entityManager.flush();
-            })).isInstanceOf(DataIntegrityViolationException.class)
+            assertThatThrownBy(() -> insertComment(planner.id(), 99999L))
+                    .isInstanceOf(DataIntegrityViolationException.class)
                     .hasMessageContaining("fk_comment_user");
         }
         @Test
@@ -141,12 +131,12 @@ class PlannerRepositoryConstraintIT extends SharedMySqlContainerSupport {
             StoredPlanner planner = TestDataFactory.createTestPlanner(plannerSeeds, testUser, true);
 
             PlannerVote vote = new PlannerVote(testUser.getId(), planner.id(), VoteType.UP);
-            voteRepository.save(vote);
+            plannerSeeds.persist(vote);
 
             long votesBeforeDelete = countVotesFor(planner.id());
             assertThat(votesBeforeDelete).isEqualTo(1);
 
-            plannerRepository.deleteById(planner.id());
+            plannerSeeds.execute("DELETE FROM planner WHERE id = UUID_TO_BIN(?1)", planner.id().toString());
 
             long votesAfterDelete = countVotesFor(planner.id());
             assertThat(votesAfterDelete).isZero();
@@ -161,12 +151,12 @@ class PlannerRepositoryConstraintIT extends SharedMySqlContainerSupport {
                     null,
                     0
             );
-            commentRepository.save(comment);
+            inTransaction(() -> entityManager.persist(comment));
 
             long commentsBeforeDelete = countCommentsFor(planner.id());
             assertThat(commentsBeforeDelete).isEqualTo(1);
 
-            plannerRepository.deleteById(planner.id());
+            plannerSeeds.execute("DELETE FROM planner WHERE id = UUID_TO_BIN(?1)", planner.id().toString());
 
             long commentsAfterDelete = countCommentsFor(planner.id());
             assertThat(commentsAfterDelete).isZero();
@@ -193,11 +183,11 @@ class PlannerRepositoryConstraintIT extends SharedMySqlContainerSupport {
             StoredPlanner planner = TestDataFactory.createTestPlanner(plannerSeeds, testUser, true);
 
             PlannerVote vote1 = new PlannerVote(testUser.getId(), planner.id(), VoteType.UP);
-            voteRepository.save(vote1);
+            plannerSeeds.persist(vote1);
 
             assertThatThrownBy(() -> inTransaction(() -> {
                 PlannerVote vote2 = new PlannerVote(testUser.getId(), planner.id(), VoteType.UP);
-                voteRepository.save(vote2);
+                plannerSeeds.persist(vote2);
                 entityManager.flush();
             })).satisfiesAnyOf(
                     e -> assertThat(e).isInstanceOf(DataIntegrityViolationException.class),
@@ -214,8 +204,8 @@ class PlannerRepositoryConstraintIT extends SharedMySqlContainerSupport {
             PlannerVote vote2 = new PlannerVote(otherUser.getId(), planner.id(), VoteType.UP);
 
             assertThatNoException().isThrownBy(() -> inTransaction(() -> {
-                voteRepository.save(vote1);
-                voteRepository.save(vote2);
+                plannerSeeds.persist(vote1);
+                plannerSeeds.persist(vote2);
                 entityManager.flush();
             }));
         }
@@ -229,8 +219,8 @@ class PlannerRepositoryConstraintIT extends SharedMySqlContainerSupport {
             PlannerVote vote2 = new PlannerVote(testUser.getId(), planner2.id(), VoteType.UP);
 
             assertThatNoException().isThrownBy(() -> inTransaction(() -> {
-                voteRepository.save(vote1);
-                voteRepository.save(vote2);
+                plannerSeeds.persist(vote1);
+                plannerSeeds.persist(vote2);
                 entityManager.flush();
             }));
         }
@@ -324,13 +314,16 @@ class PlannerRepositoryConstraintIT extends SharedMySqlContainerSupport {
             StoredPlanner planner = TestDataFactory.createTestPlanner(plannerSeeds, testUser, true);
 
             assertThatThrownBy(() -> inTransaction(() -> {
-                PlannerComment comment = commentRepository.save(new PlannerComment(
+                PlannerComment comment = new PlannerComment(
                         planner.id(),
                         testUser.getId(),
                         null,
                         0
-                ));
-                contentRepository.insertContent(comment.getId(), null);
+                );
+                entityManager.persist(comment);
+                entityManager.flush();
+                jdbcTemplate.update("INSERT INTO planner_comment_content (comment_id, content) VALUES (?, NULL)",
+                        comment.getId());
             })).isInstanceOf(DataIntegrityViolationException.class)
                     .hasMessageContaining("Column 'content' cannot be null");
         }
@@ -402,7 +395,7 @@ class PlannerRepositoryConstraintIT extends SharedMySqlContainerSupport {
         void notNullConstraint_WhenDefaultValueApplied_UpvotesZero() {
             StoredPlanner planner = TestDataFactory.planner(testUser).build();
             PlannerRows.insert(plannerSeeds, planner);
-            statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
+            plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
 
             PlannerStats saved = statsRepository.findById(planner.id()).orElseThrow();
             assertThat(saved.getUpvotes()).isZero();

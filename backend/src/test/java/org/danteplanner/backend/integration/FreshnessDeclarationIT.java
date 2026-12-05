@@ -1,5 +1,7 @@
 package org.danteplanner.backend.integration;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
@@ -22,6 +24,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import org.springframework.boot.test.context.SpringBootTest;
@@ -36,6 +39,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import org.danteplanner.backend.support.AccountRestrictions;
 import org.danteplanner.backend.support.PlannerSeeds;
 import org.danteplanner.backend.support.StoredComments;
 import org.danteplanner.backend.auth.token.JwtTokenService;
@@ -254,38 +258,64 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
 
     static Stream<Arguments> moderationsRepeatedOnAnUnchangedTarget() {
         return Stream.of(
-                new Row("moderator takedown", published -> post("/api/moderation/planner/" + published.plannerId()
-                        + "/takedown")
+                Arguments.of("moderator takedown", (RequestFor) published -> post("/api/moderation/planner/"
+                        + published.plannerId() + "/takedown")
                         .contentType(APPLICATION_JSON)
                         .content(REASON_BODY)
-                        .cookie(published.moderator().cookies()),
-                        published -> Set.of(new FreshnessScope.Global())),
-                new Row("moderator unpublish", published -> put("/api/moderation/planner/" + published.plannerId()
-                        + "/unpublish")
-                        .cookie(published.moderator().cookies()),
-                        published -> Set.of(new FreshnessScope.Global())),
-                new Row("moderator hide from recommended", published -> post("/api/moderation/planner/"
-                        + published.plannerId() + "/hide-from-recommended")
+                        .cookie(published.moderator().cookies())),
+                Arguments.of("moderator unpublish", (RequestFor) published -> put("/api/moderation/planner/"
+                        + published.plannerId() + "/unpublish")
+                        .cookie(published.moderator().cookies())),
+                Arguments.of("moderator hide from recommended", (RequestFor) published -> post(
+                        "/api/moderation/planner/" + published.plannerId() + "/hide-from-recommended")
                         .contentType(APPLICATION_JSON)
                         .content(REASON_BODY)
-                        .cookie(published.moderator().cookies()),
-                        published -> Set.of(new FreshnessScope.Global())),
-                new Row("moderator comment delete", published -> post("/api/moderation/comments/"
-                        + published.commentId() + "/delete")
-                        .contentType(APPLICATION_JSON)
-                        .content(REASON_BODY)
-                        .cookie(published.moderator().cookies()),
-                        published -> Set.of(new FreshnessScope.Global())))
-                .map(Arguments::of);
+                        .cookie(published.moderator().cookies())));
     }
 
     @ParameterizedTest
     @MethodSource("moderationsRepeatedOnAnUnchangedTarget")
-    void moderation_WhenRepeatedOnAnUnchangedTarget_StampsOnlyGlobalForItsAuditRow(Row row) throws Exception {
+    void moderation_WhenRepeatedOnAnUnchangedTarget_AuditsNothingAndStampsNothing(String name, RequestFor request)
+            throws Exception {
         Published published = publishedPlannerWithAComment();
-        perform(row.request().build(published));
+        perform(request.build(published));
 
-        assertStampsExactly(row.request().build(published), row.scopes().apply(published), candidates(published));
+        assertRepeatAuditsNothingAndStampsNothing(request.build(published), published);
+    }
+
+    @Test
+    void unhideFromRecommended_WhenRepeatedOnAListedPlanner_AuditsNothingAndStampsNothing() throws Exception {
+        Published published = publishedPlannerWithAComment();
+        perform(post("/api/moderation/planner/" + published.plannerId() + "/hide-from-recommended")
+                .contentType(APPLICATION_JSON)
+                .content(REASON_BODY)
+                .cookie(published.moderator().cookies()));
+        perform(unhide(published));
+
+        assertRepeatAuditsNothingAndStampsNothing(unhide(published), published);
+    }
+
+    private static MockHttpServletRequestBuilder unhide(Published published) {
+        return post("/api/moderation/planner/" + published.plannerId() + "/unhide-from-recommended")
+                .cookie(published.moderator().cookies());
+    }
+
+    private void assertRepeatAuditsNothingAndStampsNothing(MockHttpServletRequestBuilder repeat, Published published)
+            throws Exception {
+        Set<FreshnessScope> candidates = candidates(published);
+        Map<String, Map<String, String>> before = markers(candidates);
+        int audited = auditRowsOn(published.plannerId());
+
+        perform(repeat);
+
+        assertThat(auditRowsOn(published.plannerId())).isEqualTo(audited);
+        assertThat(markers(candidates)).isEqualTo(before);
+        assertThat(writeCapture.taken()).isEmpty();
+    }
+
+    private int auditRowsOn(UUID plannerId) {
+        return primaryJdbcTemplate.queryForObject("SELECT COUNT(*) FROM moderation_actions WHERE target_uuid = ?",
+                Integer.class, plannerId.toString());
     }
 
     private record People(Session subject, Session moderator, Session admin, UUID notificationId) {
@@ -296,7 +326,18 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
         MockHttpServletRequestBuilder build(People people) throws Exception;
     }
 
-    private record UserRow(String name, RequestOn request, Function<People, Set<FreshnessScope>> scopes) {
+    private enum Prior {
+        NONE,
+        BANNED,
+        TIMED_OUT
+    }
+
+    private record UserRow(String name, Prior prior, RequestOn request,
+            Function<People, Set<FreshnessScope>> scopes) {
+
+        UserRow(String name, RequestOn request, Function<People, Set<FreshnessScope>> scopes) {
+            this(name, Prior.NONE, request, scopes);
+        }
 
         @Override
         public String toString() {
@@ -327,8 +368,8 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
                         .contentType(APPLICATION_JSON)
                         .content(REASON_BODY)
                         .cookie(people.admin().cookies()), subjectAndGlobal),
-                new UserRow("admin unban", people -> post("/api/moderation/user/" + people.subject().suffix()
-                        + "/unban")
+                new UserRow("admin unban", Prior.BANNED, people -> post("/api/moderation/user/"
+                        + people.subject().suffix() + "/unban")
                         .contentType(APPLICATION_JSON)
                         .content(REASON_BODY)
                         .cookie(people.admin().cookies()), subjectAndGlobal),
@@ -337,7 +378,7 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
                         .contentType(APPLICATION_JSON)
                         .content(TIMEOUT_BODY)
                         .cookie(people.moderator().cookies()), subjectAndGlobal),
-                new UserRow("moderator clear-timeout", people -> post("/api/moderation/user/"
+                new UserRow("moderator clear-timeout", Prior.TIMED_OUT, people -> post("/api/moderation/user/"
                         + people.subject().suffix() + "/clear-timeout")
                         .contentType(APPLICATION_JSON)
                         .content(REASON_BODY)
@@ -353,8 +394,18 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
     @MethodSource("writesOnAUser")
     void writeOnAUser_WhenItCommitsAndAnswers_StampsExactlyItsScopesWithItsGtid(UserRow row) throws Exception {
         People people = peopleWithANotification();
+        impose(row.prior(), people.subject().user());
 
         assertStampsExactly(row.request().build(people), row.scopes().apply(people), candidates(people));
+    }
+
+    private void impose(Prior prior, User subject) {
+        switch (prior) {
+            case NONE -> { }
+            case BANNED -> AccountRestrictions.ban(primaryJdbcTemplate, subject, Instant.now(), null);
+            case TIMED_OUT ->
+                    AccountRestrictions.timeOut(primaryJdbcTemplate, subject, Instant.now().plus(1, ChronoUnit.HOURS));
+        }
     }
 
     @Test
@@ -570,6 +621,26 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
     }
 
     @Test
+    void moderatorCommentDelete_WhenTheCommentIsAlreadyDeleted_AuditsNothingAndStampsNothing() throws Exception {
+        Published published = publishedPlannerWithAComment();
+        perform(moderatorCommentDelete(published));
+        Set<FreshnessScope> candidates = candidates(published);
+        Map<String, Map<String, String>> before = markers(candidates);
+
+        perform(moderatorCommentDelete(published));
+
+        assertThat(markers(candidates)).isEqualTo(before);
+        assertThat(writeCapture.taken()).isEmpty();
+    }
+
+    private static MockHttpServletRequestBuilder moderatorCommentDelete(Published published) {
+        return post("/api/moderation/comments/" + published.commentId() + "/delete")
+                .contentType(APPLICATION_JSON)
+                .content(REASON_BODY)
+                .cookie(published.moderator().cookies());
+    }
+
+    @Test
     void write_WhenItFailsValidation_StampsNothing() throws Exception {
         Session owner = session("freshness-invalid");
         UUID plannerId = draft(owner);
@@ -604,6 +675,7 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
         Session owner = session("freshness-rollback");
         UUID plannerId = draft(owner);
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         writeCapture.begin();
         FreshnessDeclarations.begin();
         try {

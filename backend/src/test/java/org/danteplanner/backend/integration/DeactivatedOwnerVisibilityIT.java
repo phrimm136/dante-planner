@@ -2,8 +2,17 @@ package org.danteplanner.backend.integration;
 
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.planner.entity.PlannerStats;
-import org.danteplanner.backend.planner.repository.PlannerRepository;
+import org.danteplanner.backend.moderation.repository.PlannerCommentReportRepository;
+import org.danteplanner.backend.moderation.repository.PlannerReportRepository;
+import org.danteplanner.backend.planner.repository.PlannerCatalogRepository;
+import org.danteplanner.backend.planner.repository.PlannerContentRepository;
+import org.danteplanner.backend.planner.repository.PlannerEntityFilterRepository;
+import org.danteplanner.backend.planner.repository.PlannerKeywordFilterRepository;
+import org.danteplanner.backend.planner.repository.PlannerModerationRepository;
+import org.danteplanner.backend.planner.repository.PlannerPublicationRepository;
 import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
+import org.danteplanner.backend.user.api.PurgeableAccount;
+import org.springframework.data.jpa.repository.Query;
 import org.danteplanner.backend.planner.repository.PlannerSubscriptionRepository;
 import org.danteplanner.backend.planner.service.PlannerAccessGuard;
 import org.danteplanner.backend.planner.service.PlannerCatalogService;
@@ -22,16 +31,14 @@ import org.danteplanner.backend.support.TestDataFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.jpa.repository.Query;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
-import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -96,8 +103,8 @@ class DeactivatedOwnerVisibilityIT extends ExclusiveDatabaseSupport {
     void setUp() {
         owner = TestDataFactory.createTestUser(userRepository, "deactivated-owner@example.com");
         planner = TestDataFactory.createTestPlanner(plannerSeeds, owner, true);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        TestDataFactory.addToCatalog(catalogService, planner);
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
     }
 
     private Integer filterRows(UUID plannerId) {
@@ -166,7 +173,7 @@ class DeactivatedOwnerVisibilityIT extends ExclusiveDatabaseSupport {
     @Test
     void reconcile_WhenDeactivatedOwnerKeepsCatalogRow_ReportsRowPresent() {
         lifecycleService.deleteAccount(owner.getId());
-        TestDataFactory.addToCatalog(catalogService, planner);
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
 
         List<DriftRecord> records = reconciler.reconcile();
 
@@ -196,7 +203,7 @@ class DeactivatedOwnerVisibilityIT extends ExclusiveDatabaseSupport {
 
     @Test
     void deleteAccount_WhenCommitted_ClearsTheFilterRowsAndReactivationRebuildsThem() {
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
         int built = filterRows(planner.id());
         assertThat(built).isPositive();
 
@@ -212,14 +219,11 @@ class DeactivatedOwnerVisibilityIT extends ExclusiveDatabaseSupport {
     }
 
     @Test
-    void lockContentOwnedBy_WhenExplained_ReadsTheOwnersPlannersThroughTheUserIndex() throws Exception {
+    void lockAllOwnedBy_WhenExplained_ReadsTheOwnersPlannersThroughTheUserIndex() {
         TestDataFactory.createTestPlanner(plannerSeeds, owner, false);
-        String sql = PlannerRepository.class.getMethod("lockContentOwnedBy", Long.class)
-                .getAnnotation(Query.class).value()
-                .replace(":userId", String.valueOf(owner.getId()));
 
-        List<Map<String, Object>> plan = new JdbcTemplate(dataSource).queryForList("EXPLAIN " + sql);
-        System.out.println("lockContentOwnedBy plan: " + plan);
+        List<Map<String, Object>> plan = explain("SELECT BIN_TO_UUID(c.planner_id) FROM planner p"
+                + " JOIN planner_content c ON c.planner_id = p.id WHERE p.user_id = ? ORDER BY p.id FOR UPDATE OF c");
 
         assertThat(plan).as("plan %s", plan)
                 .filteredOn(row -> "p".equals(row.get("table")))
@@ -234,6 +238,62 @@ class DeactivatedOwnerVisibilityIT extends ExclusiveDatabaseSupport {
                 .satisfies(row -> assertThat(row.get("type")).as("each content row by its key").isEqualTo("eq_ref"));
     }
 
+    @Test
+    void deleteAllOwnedBy_WhenExplained_ReachesTheOwnersRowsThroughTheUserIndexWithoutAScan() throws Exception {
+        TestDataFactory.createTestPlanner(plannerSeeds, owner, false);
+
+        for (Class<?> repository : List.of(PlannerEntityFilterRepository.class, PlannerKeywordFilterRepository.class,
+                PlannerCatalogRepository.class, PlannerStatsRepository.class, PlannerModerationRepository.class,
+                PlannerPublicationRepository.class, PlannerContentRepository.class)) {
+            String sql = Arrays.stream(repository.getMethods())
+                    .filter(method -> method.getName().equals("deleteAllOwnedBy"))
+                    .findFirst()
+                    .orElseThrow()
+                    .getAnnotation(Query.class)
+                    .value().replace(":#{#purged.userId()}", "?").replace(":#{#planners.ownerId()}", "?");
+            List<Map<String, Object>> plan = explain(sql);
+
+            assertThat(plan).as("%s plan %s", repository.getSimpleName(), plan)
+                    .filteredOn(row -> "o".equals(row.get("table")))
+                    .singleElement()
+                    .satisfies(row -> assertThat(row.get("type")).as("planner is read by user_id").isEqualTo("ref"));
+            assertThat(plan).as("%s plan %s", repository.getSimpleName(), plan)
+                    .filteredOn(row -> "t".equals(row.get("table")))
+                    .singleElement()
+                    .satisfies(row -> assertThat(row.get("type")).as("the owned rows by their planner key")
+                            .isIn("ref", "eq_ref"));
+        }
+    }
+
+    @Test
+    void deleteAllOnPlannersOf_WhenExplained_ReachesTheReportsThroughTheOwnersPlannersWithoutAScan()
+            throws Exception {
+        TestDataFactory.createTestPlanner(plannerSeeds, owner, false);
+
+        for (Class<?> repository : List.of(PlannerReportRepository.class, PlannerCommentReportRepository.class)) {
+            String sql = repository.getMethod("deleteAllOnPlannersOf", PurgeableAccount.class)
+                    .getAnnotation(Query.class).value().replace(":#{#purged.userId()}", "?");
+            List<Map<String, Object>> plan = explain(sql);
+
+            assertThat(plan).as("%s plan %s", repository.getSimpleName(), plan)
+                    .allSatisfy(row -> assertThat(row.get("type")).as("table %s", row.get("table")).isNotEqualTo("ALL"));
+            assertThat(plan).as("%s plan %s", repository.getSimpleName(), plan)
+                    .filteredOn(row -> "o".equals(row.get("table")))
+                    .singleElement()
+                    .satisfies(row -> assertThat(row.get("type")).as("planner is read by user_id").isEqualTo("ref"));
+            assertThat(plan).as("%s plan %s", repository.getSimpleName(), plan)
+                    .filteredOn(row -> "r".equals(row.get("table")))
+                    .singleElement()
+                    .satisfies(row -> assertThat(row.get("type")).as("the reports by their key").isIn("ref", "eq_ref"));
+        }
+    }
+
+    private List<Map<String, Object>> explain(String sql) {
+        List<Map<String, Object>> plan = new JdbcTemplate(dataSource).queryForList("EXPLAIN " + sql, owner.getId());
+        System.out.println("plan of " + sql + ": " + plan);
+        return plan;
+    }
+
     private boolean published(UUID plannerId) {
         return Boolean.TRUE.equals(new JdbcTemplate(dataSource).queryForObject(
                 "SELECT published FROM planner_publication WHERE planner_id = UUID_TO_BIN(?)",
@@ -242,8 +302,7 @@ class DeactivatedOwnerVisibilityIT extends ExclusiveDatabaseSupport {
 
     private void assertRaceNeverLeavesAPublishedPlannerVisible(String holderLock, Object holderKey) throws Exception {
         StoredPlanner draft = TestDataFactory.createTestPlanner(plannerSeeds, owner, false);
-        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
-                subscriptionRepository.insertIfAbsent(owner.getId(), draft.id(), Instant.now()));
+        plannerSeeds.subscribe(owner.getId(), draft.id());
         CompletableFuture<Void> deactivation;
         CompletableFuture<Void> publication;
 

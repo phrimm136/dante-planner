@@ -15,11 +15,15 @@ import org.danteplanner.backend.comment.validation.CommentStateValidator.LiveCom
 import org.danteplanner.backend.moderation.api.dto.CommentReportRequest;
 import org.danteplanner.backend.moderation.api.dto.CommentReportResponse;
 import org.danteplanner.backend.moderation.api.CommentReports;
+import org.danteplanner.backend.moderation.api.RestrictionCheck;
+import org.danteplanner.backend.moderation.api.UnrestrictedMember;
 import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
+import org.danteplanner.backend.user.api.AccountLocks;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Locale;
@@ -39,18 +43,21 @@ public class CommentEngagementService {
     private final PlannerCommentVoteRepository commentVoteRepository;
     private final CommentQueryService commentQueryService;
     private final CommentReports reportService;
+    private final AccountLocks accountLocks;
+    private final RestrictionCheck restrictionCheck;
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public CommentVoteResponse castUpvote(UUID commentPublicId, Long userId) {
+        UnrestrictedMember voter = restrictionCheck.clear(accountLocks.hold(userId));
         LiveComment live = LiveComment
                 .of(commentQueryService.requireByPublicId(commentPublicId), CommentRefusal.VOTE_DELETED)
                 .orElseThrow(CommentRefusal::toException);
         Long commentId = live.comment().id();
         UUID plannerId = live.comment().plannerId();
 
-        switch (WriteOutcome.of(commentVoteRepository.insertIgnore(commentId, userId, CommentVoteType.UP.name()))) {
+        switch (WriteOutcome.of(commentVoteRepository.insertIgnore(voter, commentId, CommentVoteType.UP.name()))) {
             case APPLIED -> {
-                statsRepository.incrementUpvoteCount(commentId);
+                statsRepository.incrementUpvoteCount(voter, commentId);
                 FreshnessDeclarations.declare(new FreshnessScope.Planner(plannerId));
             }
             case NOTHING -> throw CommentStateValidator.alreadyVoted(commentPublicId, userId);

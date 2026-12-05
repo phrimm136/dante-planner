@@ -105,9 +105,8 @@ class PlannerReconcilerIT extends ExclusiveDatabaseSupport {
                 .selectedKeywords(keywords)
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        FilterRowsSync.readCommitted(transactionManager)
-                .executeWithoutResult(status -> catalogService.onBecameVisible(planner,
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        plannerSeeds.underLock(planner.id(), locked -> catalogService.onBecameVisible(locked, planner,
                         new PlannerPublishValidator().requirePublishable(planner), (Publication.Published) planner.publication()));
         return planner;
     }
@@ -398,9 +397,8 @@ class PlannerReconcilerIT extends ExclusiveDatabaseSupport {
                 .content(SIX_FLOOR_CONTENT)
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        FilterRowsSync.readCommitted(transactionManager)
-                .executeWithoutResult(status -> catalogService.onBecameVisible(planner,
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        plannerSeeds.underLock(planner.id(), locked -> catalogService.onBecameVisible(locked, planner,
                         new PlannerPublishValidator().requirePublishable(planner), (Publication.Published) planner.publication()));
 
         assertThat(kindsFor(reconciler.reconcile(), planner.id())).doesNotContain("entity_filter");
@@ -415,9 +413,8 @@ class PlannerReconcilerIT extends ExclusiveDatabaseSupport {
                 .selectedKeywords(Set.of("Sinking"))
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        FilterRowsSync.readCommitted(transactionManager)
-                .executeWithoutResult(status -> catalogService.onBecameVisible(planner,
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        plannerSeeds.underLock(planner.id(), locked -> catalogService.onBecameVisible(locked, planner,
                         new PlannerPublishValidator().requirePublishable(planner), (Publication.Published) planner.publication()));
 
         assertThat(kindsFor(reconciler.reconcile(), planner.id()))
@@ -461,7 +458,7 @@ class PlannerReconcilerIT extends ExclusiveDatabaseSupport {
         StoredPlanner planner = publishClean("Index Follows Column", Set.of("Sinking"));
         jdbc.update("UPDATE planner_content SET selected_keywords = '[\"Burst\"]' WHERE planner_id = UUID_TO_BIN(?)",
                 planner.id().toString());
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
 
         assertThat(recordsFor(reconciler.reconcile(), planner.id(), "keyword_filter"))
                 .singleElement()

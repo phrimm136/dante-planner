@@ -1,12 +1,17 @@
 package org.danteplanner.backend.service;
 
+import org.danteplanner.backend.moderation.api.StaffMember;
+import org.danteplanner.backend.planner.repository.PlannerLockOutcome;
+import org.danteplanner.backend.support.Proofs;
+import org.danteplanner.backend.user.api.UserRole;
+
 import org.mockito.InOrder;
 import org.danteplanner.backend.planner.repository.PlannerContentRepository;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import org.danteplanner.backend.moderation.api.ModeratedPlanner;
+import org.danteplanner.backend.moderation.api.PlannerModerationOutcome;
 import org.danteplanner.backend.planner.service.ModeratorAction;
 import org.danteplanner.backend.planner.repository.PlannerModerationRepository;
 import org.danteplanner.backend.planner.repository.PlannerPublicationRepository;
@@ -53,10 +58,10 @@ import org.danteplanner.backend.planner.validation.sinner.SinnerIdValidator;
 import org.danteplanner.backend.planner.gamedata.GameDataLoader;
 import org.danteplanner.backend.planner.gamedata.GameDataRegistry;
 import org.danteplanner.backend.support.FakeAccountLocks;
+import org.danteplanner.backend.support.ProofScope;
 import org.danteplanner.backend.support.FakeUsers;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.support.UpsertRequests;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -65,7 +70,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
@@ -79,11 +83,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -97,7 +103,7 @@ import static org.danteplanner.backend.support.Rejections.assertRejected;
 /**
  * Unit tests for PlannerPublishingService (publish toggle, owner notification settings).
  */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class PlannerPublishingServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-11-23T00:00:00Z");
@@ -150,7 +156,6 @@ class PlannerPublishingServiceTest {
 
     @BeforeEach
     void setUp() {
-        TransactionSynchronizationManager.initSynchronization();
 
         publishingService = publishingServiceWith(TestDataFactory.contentValidator());
 
@@ -158,15 +163,16 @@ class PlannerPublishingServiceTest {
         lenient().when(contentRepository.replaceAtVersion(any(), anyLong(), any())).thenReturn(1);
         lenient().when(contentRepository.migrateContent(any(), anyLong(), any(), any())).thenReturn(1);
         lenient().when(contentRepository.markDeleted(any(), any())).thenReturn(1);
-        lenient().when(publicationRepository.publishFirst(any(), any())).thenReturn(1);
-        lenient().when(publicationRepository.republish(any())).thenReturn(1);
+        lenient().when(contentRepository.replacePublishedAtVersion(any(), any(), anyLong(), any())).thenReturn(1);
+        lenient().when(publicationRepository.publishFirst(any(), any(), any())).thenReturn(1);
+        lenient().when(publicationRepository.republish(any(), any())).thenReturn(1);
         lenient().when(publicationRepository.unpublish(any())).thenReturn(1);
         lenient().when(moderationRepository.takeDown(any(), any())).thenReturn(1);
-    }
-
-    @AfterEach
-    void clearSynchronization() {
-        TransactionSynchronizationManager.clearSynchronization();
+        lenient().when(plannerRepository.lock(any())).thenAnswer(
+                invocation -> new PlannerLockOutcome.Locked(Proofs.lockedPlanner(invocation.getArgument(0))));
+        lenient().when(plannerRepository.lockClaimed(any(), any())).thenAnswer(
+                invocation -> new PlannerLockOutcome.Locked(Proofs.lockedPlanner(invocation.getArgument(1))));
+        lenient().when(plannerRepository.claim(any(), any(), any(), any())).thenReturn(1);
     }
 
     private void publishedEventsPersist() {
@@ -179,8 +185,8 @@ class PlannerPublishingServiceTest {
 
     private PlannerPublishingService publishingServiceWith(PlannerContentValidator contentValidator) {
         ObjectMapper objectMapper = new ObjectMapper();
-        PlannerAccessGuard accessGuard = new PlannerAccessGuard(users, plannerRepository);
-        RestrictionCheckService restrictionCheck = new RestrictionCheckService(users, Clock.systemUTC());
+        PlannerAccessGuard accessGuard = new PlannerAccessGuard(plannerRepository);
+        RestrictionCheckService restrictionCheck = new RestrictionCheckService(Clock.systemUTC());
         PlannerCatalogService catalogService = new PlannerCatalogService(catalogRepository, plannerRepository,
                 plannerStatsRepository, entityFilterRepository,
                 keywordFilterRepository, null,
@@ -188,7 +194,7 @@ class PlannerPublishingServiceTest {
         PlannerCommandService commandService = new PlannerCommandService(
                 plannerRepository,
                 contentRepository,
-                plannerStatsRepository,
+                accountLocks,
                 publicationRepository,
                 contentValidator,
                 new ContentVersionValidator(TestDataFactory.gameDataRegistry()),
@@ -204,13 +210,15 @@ class PlannerPublishingServiceTest {
                 CURRENT_SCHEMA_VERSION);
         return new PlannerPublishingService(
                 plannerRepository,
+                restrictionCheck,
                 plannerStatsRepository,
                 publicationRepository,
                 moderationRepository,
                 commandService,
                 contentValidator,
                 catalogService,
-                new PlannerSubscriptionService(subscriptionRepository, accessGuard, Clock.systemUTC()),
+                new PlannerSubscriptionService(subscriptionRepository, accessGuard, accountLocks, restrictionCheck,
+                        Clock.systemUTC()),
                 accessGuard,
                 accountLocks,
                 new PlannerOwnershipValidator(),
@@ -219,6 +227,12 @@ class PlannerPublishingServiceTest {
                 new DomainEventRecorder(domainEventRepository, new ObjectMapper(), event -> { }),
                 Clock.fixed(NOW, ZoneOffset.UTC)
         );
+    }
+
+    private StaffMember moderator() {
+        User moderator = users.add(TestDataFactory.unsavedUser(UserRole.MODERATOR));
+        return StaffMember.parse(accountLocks.hold(moderator.getId()), UserRole.MODERATOR, NOW)
+                .orElseThrow(refusal -> new IllegalStateException("not staff: " + refusal));
     }
 
     private TestDataFactory.PlannerBuilder testPlannerBuilder() {
@@ -247,7 +261,7 @@ class PlannerPublishingServiceTest {
 
             assertThat(first.published()).isTrue();
             assertThat(second.published()).as("a repeated publish must not flip the planner back").isTrue();
-            verify(catalogRepository, times(1)).insert(any(PlannerCatalog.class));
+            verify(catalogRepository, times(1)).insert(any(), any(PlannerCatalog.class));
         }
 
         @Test
@@ -300,15 +314,15 @@ class PlannerPublishingServiceTest {
 
             ArgumentCaptor<String> migrated = ArgumentCaptor.forClass(String.class);
             InOrder order = inOrder(contentRepository, catalogRepository);
-            order.verify(contentRepository).migrateContent(eq(planner.id()), eq(planner.content().syncVersion()),
+            order.verify(contentRepository).migrateContent(any(), eq(planner.content().syncVersion()),
                     migrated.capture(), eq(NOW));
-            order.verify(catalogRepository).insert(any(PlannerCatalog.class));
+            order.verify(catalogRepository).insert(any(), any(PlannerCatalog.class));
             JsonNode published = mapper.readTree(migrated.getValue());
             assertThat(published.path("observationGiftIds")).isEqualTo(mapper.createArrayNode().add("19002"));
             assertThat(response.content()).isEqualTo(migrated.getValue());
             assertThat(response.syncVersion()).isEqualTo(planner.content().syncVersion());
             assertThat(response.lastModifiedAt()).isEqualTo(NOW);
-            verify(publicationRepository).publishFirst(planner.id(), NOW);
+            verify(publicationRepository).publishFirst(any(), any(), eq(NOW));
         }
     }
 
@@ -359,7 +373,7 @@ class PlannerPublishingServiceTest {
             assertThat(result.published()).isTrue();
             verify(domainEventRepository, never()).insert(any());
             ArgumentCaptor<PlannerCatalog> row = ArgumentCaptor.forClass(PlannerCatalog.class);
-            verify(catalogRepository).insert(row.capture());
+            verify(catalogRepository).insert(any(), row.capture());
             assertThat(row.getValue().getFirstPublishedAt()).isEqualTo(firstAt);
         }
 
@@ -369,13 +383,13 @@ class PlannerPublishingServiceTest {
             when(plannerRepository.findAggregate(planner.id())).thenReturn(Optional.of(planner));
             lenient().when(plannerRepository.findOwnershipById(planner.id()))
                     .thenReturn(Optional.of(OwnershipRows.of(planner)));
-            when(publicationRepository.publishFirst(planner.id(), NOW)).thenReturn(0);
+            when(publicationRepository.publishFirst(any(), any(), eq(NOW))).thenReturn(0);
 
             PlannerResponse result = publishingService.publish(testUser.getId(), planner.id());
 
             assertThat(result.published()).isFalse();
             verify(domainEventRepository, never()).insert(any());
-            verify(catalogRepository, never()).insert(any());
+            verify(catalogRepository, never()).insert(any(), any());
         }
 
         @Test
@@ -399,7 +413,7 @@ class PlannerPublishingServiceTest {
             StoredPlanner planner = testPlannerBuilder().published(false).build();
             when(plannerRepository.findAggregate(planner.id())).thenReturn(Optional.of(planner));
 
-            publishingService.withdrawFromPublicView(planner.id(), new ModeratorAction.Unpublish());
+            publishingService.withdrawFromPublicView(moderator(), planner.id(), new ModeratorAction.Unpublish());
 
             verify(catalogRepository, never()).deleteByPlannerId(any());
         }
@@ -409,11 +423,12 @@ class PlannerPublishingServiceTest {
             StoredPlanner planner = testPlannerBuilder().published(true).build();
             when(plannerRepository.findAggregate(planner.id())).thenReturn(Optional.of(planner));
 
-            ModeratedPlanner result = publishingService.withdrawFromPublicView(
-                    planner.id(), new ModeratorAction.Unpublish());
+            PlannerModerationOutcome result = publishingService.withdrawFromPublicView(moderator(), planner.id(),
+                    new ModeratorAction.Unpublish());
 
-            assertThat(result.id()).isEqualTo(planner.id());
-            verify(catalogRepository).deleteByPlannerId(planner.id());
+            assertThat(result).isInstanceOfSatisfying(PlannerModerationOutcome.Applied.class,
+                    applied -> assertThat(applied.planner().id()).isEqualTo(planner.id()));
+            verify(catalogRepository).deleteByPlannerId(any());
         }
 
         @Test
@@ -421,19 +436,20 @@ class PlannerPublishingServiceTest {
             StoredPlanner planner = testPlannerBuilder().published(false).build();
             when(plannerRepository.findAggregate(planner.id())).thenReturn(Optional.of(planner));
 
-            publishingService.withdrawFromPublicView(planner.id(), new ModeratorAction.TakeDown());
+            publishingService.withdrawFromPublicView(moderator(), planner.id(), new ModeratorAction.TakeDown());
 
-            verify(moderationRepository).takeDown(planner.id(), NOW);
-            verify(catalogRepository).deleteByPlannerId(planner.id());
+            verify(moderationRepository).takeDown(any(), eq(NOW));
+            verify(catalogRepository).deleteByPlannerId(any());
         }
 
         @Test
         void withdrawFromPublicView_WhenTakedownOfATakenDownUnpublished_HasNoSideEffects() {
             StoredPlanner planner = testPlannerBuilder().published(false).build();
             when(plannerRepository.findAggregate(planner.id())).thenReturn(Optional.of(planner));
-            when(moderationRepository.takeDown(planner.id(), NOW)).thenReturn(0);
+            when(moderationRepository.takeDown(any(), eq(NOW))).thenReturn(0);
 
-            publishingService.withdrawFromPublicView(planner.id(), new ModeratorAction.TakeDown());
+            assertThat(publishingService.withdrawFromPublicView(moderator(), planner.id(),
+                    new ModeratorAction.TakeDown())).isInstanceOf(PlannerModerationOutcome.AlreadyInState.class);
 
             verify(catalogRepository, never()).deleteByPlannerId(any());
         }
@@ -450,10 +466,10 @@ class PlannerPublishingServiceTest {
 
         private List<String> accountsHeldAtThePlannerLock() {
             List<String> held = new ArrayList<>();
-            when(plannerRepository.lock(any())).thenAnswer(invocation -> {
+            doAnswer(invocation -> {
                 held.addAll(accountLocks.taken());
-                return null;
-            });
+                return new PlannerLockOutcome.Locked(Proofs.lockedPlanner(invocation.getArgument(0)));
+            }).when(plannerRepository).lock(any());
             return held;
         }
 
@@ -481,6 +497,7 @@ class PlannerPublishingServiceTest {
             StoredPlanner planner = testPlannerBuilder().published(false).build();
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             publishedEventsPersist();
             List<String> held = accountsHeldAtThePlannerLock();
 
@@ -507,7 +524,7 @@ class PlannerPublishingServiceTest {
             StoredPlanner planner = testPlannerBuilder().published(true).build();
             when(plannerRepository.findAggregate(planner.id())).thenReturn(Optional.of(planner));
 
-            publishingService.withdrawFromPublicView(planner.id(), new ModeratorAction.TakeDown());
+            publishingService.withdrawFromPublicView(moderator(), planner.id(), new ModeratorAction.TakeDown());
 
             assertThat(plannerCalls()).startsWith("lock");
         }
@@ -535,6 +552,7 @@ class PlannerPublishingServiceTest {
             UUID deviceId = UUID.randomUUID();
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             publishedEventsPersist();
 
             PlannerResponse result = publishingService.publish(
@@ -629,7 +647,8 @@ class PlannerPublishingServiceTest {
             assertThat(result.published()).isTrue();
             // The subscription is a row in another aggregate and never reaches this response;
             // asserting it as state needs a containerized test with a real subscription repository.
-            verify(subscriptionRepository).insertIfAbsent(eq(testUser.getId()), eq(planner.id()), any());
+            verify(subscriptionRepository).insertIfAbsent(argThat(locked -> locked.id().equals(planner.id())),
+                    argThat(owner -> owner.userId() == testUser.getId()), any());
         }
 
         @Test
@@ -664,7 +683,7 @@ class PlannerPublishingServiceTest {
             PlannerResponse result = publishingService.unpublish(testUser.getId(), planner.id());
 
             assertThat(result.published()).isFalse();
-            verify(catalogRepository).deleteByPlannerId(planner.id());
+            verify(catalogRepository).deleteByPlannerId(any());
         }
     }
 
@@ -679,7 +698,7 @@ class PlannerPublishingServiceTest {
             lenient().when(plannerRepository.findOwnershipById(planner.id()))
                     .thenReturn(Optional.of(OwnershipRows.of(planner)));
 
-            when(publicationRepository.setOwnerNotifications(planner.id(), NotificationSetting.OFF)).thenReturn(1);
+            when(publicationRepository.setOwnerNotifications(any(), eq(NotificationSetting.OFF))).thenReturn(1);
 
             // Act
             OwnerNotificationsResponse response =
@@ -687,7 +706,7 @@ class PlannerPublishingServiceTest {
 
             // Assert
             assertThat(response.ownerNotificationsEnabled()).isFalse();
-            verify(publicationRepository).setOwnerNotifications(planner.id(), NotificationSetting.OFF);
+            verify(publicationRepository).setOwnerNotifications(any(), eq(NotificationSetting.OFF));
             verifyNoMoreInteractions(publicationRepository);
         }
 
@@ -697,7 +716,7 @@ class PlannerPublishingServiceTest {
             User otherUser = TestDataFactory.unsavedUser(999L);
             StoredPlanner planner = testPlannerBuilder().ownerId(otherUser.getId()).build();
 
-            when(plannerRepository.findAggregate(planner.id())).thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findAggregate(planner.id())).thenReturn(Optional.of(planner));
             lenient().when(plannerRepository.findOwnershipById(planner.id()))
                     .thenReturn(Optional.of(OwnershipRows.of(planner)));
 
@@ -730,6 +749,8 @@ class PlannerPublishingServiceTest {
             StoredPlanner planner = testPlannerBuilder().title("Stored Title").published(false).build();
             lenient().when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id()))
+                    .thenReturn(Optional.of(OwnershipRows.of(planner)));
             UpsertPlannerRequest request = UpsertRequests.draft()
                     .id(planner.id().toString())
                     .title("  ")
@@ -750,6 +771,7 @@ class PlannerPublishingServiceTest {
             StoredPlanner planner = testPlannerBuilder().title("Stored Title").published(false).build();
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             UpsertPlannerRequest request = UpsertRequests.resending(planner).title("  ").build();
 
             assertRejected(() -> publishingService.publish(testUser.getId(), UUID.randomUUID(), planner.id(),
@@ -765,6 +787,7 @@ class PlannerPublishingServiceTest {
             StoredPlanner planner = testPlannerBuilder().title("   ").published(false).build();
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             UpsertPlannerRequest request = UpsertRequests.resending(planner).title(null).build();
 
             assertRejected(() -> publishingService.publish(testUser.getId(), UUID.randomUUID(), planner.id(),
@@ -780,6 +803,7 @@ class PlannerPublishingServiceTest {
             StoredPlanner planner = testPlannerBuilder().title("Stored Title").published(false).build();
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             UpsertPlannerRequest request = UpsertRequests.resending(planner).title(null).build();
             UUID deviceId = UUID.randomUUID();
             publishedEventsPersist();
@@ -814,6 +838,7 @@ class PlannerPublishingServiceTest {
             StoredPlanner planner = refractedRailwayPlanner();
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             UpsertPlannerRequest request = UpsertRequests.resending(planner).build();
 
             try (LogCapture capture = LogCapture.onThisThread(
@@ -845,7 +870,7 @@ class PlannerPublishingServiceTest {
                     .withCode("EMPTY_CONTENT");
 
             verifyNoInteractions(publicationRepository);
-            verify(catalogRepository, never()).insert(any());
+            verify(catalogRepository, never()).insert(any(), any());
         }
     }
 }

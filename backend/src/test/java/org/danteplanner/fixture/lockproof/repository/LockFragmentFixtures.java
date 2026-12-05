@@ -4,19 +4,26 @@ import jakarta.persistence.EntityManager;
 
 import org.springframework.jdbc.core.JdbcOperations;
 
+import java.time.Instant;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
-import org.danteplanner.backend.planner.repository.LockedPlanner;
+import org.danteplanner.backend.planner.repository.LockedPlanners;
+import org.danteplanner.backend.planner.repository.PlannerLockOutcome;
 import org.danteplanner.backend.planner.repository.PlannerLocks;
 import org.danteplanner.backend.shared.lock.LockOrder;
 import org.danteplanner.backend.shared.lock.LockOrder.LockRequest;
 import org.danteplanner.backend.shared.lock.LockOrder.Mode;
 import org.danteplanner.backend.shared.lock.LockOrder.Witness;
 import org.danteplanner.backend.user.api.AccountLocks;
+import org.danteplanner.backend.user.api.AnyLifeOutcome;
+import org.danteplanner.backend.user.api.DeactivatedAccount;
 import org.danteplanner.backend.user.api.HeldAccount;
+import org.danteplanner.backend.user.api.HoldOutcome;
 import org.danteplanner.backend.user.api.OwnedAccount;
+import org.danteplanner.backend.user.api.PurgeableAccount;
+import org.danteplanner.backend.user.api.PurgeableOutcome;
 import org.danteplanner.backend.user.api.UserRole;
 
 public final class LockFragmentFixtures {
@@ -24,7 +31,58 @@ public final class LockFragmentFixtures {
     private LockFragmentFixtures() {
     }
 
-    public static final class UnguardedLocksImpl implements PlannerLocks {
+    abstract static class OnlyLockPlannerLocks implements PlannerLocks {
+
+        @Override
+        public PlannerLockOutcome lockClaimed(OwnedAccount owner, UUID plannerId) {
+            throw new UnsupportedOperationException("the fixture locks one planner");
+        }
+
+        @Override
+        public LockedPlanners<OwnedAccount> lockAllOwnedBy(OwnedAccount owner) {
+            throw new UnsupportedOperationException("the fixture locks one planner");
+        }
+
+        @Override
+        public LockedPlanners<DeactivatedAccount> lockAllOwnedBy(DeactivatedAccount owner) {
+            throw new UnsupportedOperationException("the fixture locks one planner");
+        }
+
+        @Override
+        public LockedPlanners<PurgeableAccount> lockAllOwnedBy(PurgeableAccount owner) {
+            throw new UnsupportedOperationException("the fixture locks one planner");
+        }
+    }
+
+    abstract static class ActiveOnlyAccountLocks implements AccountLocks {
+
+        @Override
+        public HeldAccount holdNamed(long userId) {
+            throw new UnsupportedOperationException("the fixture holds through hold");
+        }
+
+        @Override
+        public HoldOutcome holdIfActive(long userId) {
+            throw new UnsupportedOperationException("the fixture holds through hold");
+        }
+
+        @Override
+        public OwnedAccount ownNamed(long userId) {
+            throw new UnsupportedOperationException("the fixture owns through own");
+        }
+
+        @Override
+        public AnyLifeOutcome ownAnyLife(long userId) {
+            throw new UnsupportedOperationException("the fixture owns through own");
+        }
+
+        @Override
+        public PurgeableOutcome ownPurgeable(long userId, Instant cutoff) {
+            throw new UnsupportedOperationException("the fixture owns through own");
+        }
+    }
+
+    public static final class UnguardedLocksImpl extends OnlyLockPlannerLocks {
 
         private final EntityManager entityManager;
 
@@ -33,13 +91,13 @@ public final class LockFragmentFixtures {
         }
 
         @Override
-        public LockedPlanner lock(UUID plannerId) {
+        public PlannerLockOutcome lock(UUID plannerId) {
             entityManager.createNativeQuery("SELECT 1").setParameter("plannerId", plannerId).getSingleResult();
             return null;
         }
     }
 
-    public static final class GuardedLocksImpl implements PlannerLocks {
+    public static final class GuardedLocksImpl extends OnlyLockPlannerLocks {
 
         private final EntityManager entityManager;
 
@@ -48,17 +106,17 @@ public final class LockFragmentFixtures {
         }
 
         @Override
-        public LockedPlanner lock(UUID plannerId) {
+        public PlannerLockOutcome lock(UUID plannerId) {
             return LockOrder.acquire(new LockRequest.Planner(plannerId), witness -> statement(plannerId));
         }
 
-        private LockedPlanner statement(UUID plannerId) {
+        private PlannerLockOutcome statement(UUID plannerId) {
             entityManager.createNativeQuery("SELECT 1").setParameter("plannerId", plannerId).getSingleResult();
             return null;
         }
     }
 
-    public static final class JdbcLocksImpl implements AccountLocks {
+    public static final class JdbcLocksImpl extends ActiveOnlyAccountLocks {
 
         private final JdbcOperations jdbc;
 
@@ -83,7 +141,7 @@ public final class LockFragmentFixtures {
         }
     }
 
-    public static final class NoStatementLocksImpl implements AccountLocks {
+    public static final class NoStatementLocksImpl extends ActiveOnlyAccountLocks {
 
         @Override
         public HeldAccount hold(long userId) {
@@ -98,7 +156,7 @@ public final class LockFragmentFixtures {
         }
     }
 
-    public static final class ReferencedEntryLocksImpl implements AccountLocks {
+    public static final class ReferencedEntryLocksImpl extends ActiveOnlyAccountLocks {
 
         @Override
         public HeldAccount hold(long userId) {

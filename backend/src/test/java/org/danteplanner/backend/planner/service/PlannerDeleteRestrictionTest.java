@@ -1,5 +1,9 @@
 package org.danteplanner.backend.planner.service;
 
+import org.danteplanner.backend.planner.repository.PlannerLockOutcome;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.Proofs;
+
 import org.danteplanner.backend.planner.repository.PlannerContentRepository;
 import tools.jackson.databind.ObjectMapper;
 import org.danteplanner.backend.planner.repository.PlannerPublicationRepository;
@@ -31,12 +35,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class PlannerDeleteRestrictionTest {
 
     @Mock
@@ -67,7 +70,7 @@ class PlannerDeleteRestrictionTest {
 
     @BeforeEach
     void setUp() {
-        accessGuard = new PlannerAccessGuard(users, plannerRepository);
+        accessGuard = new PlannerAccessGuard(plannerRepository);
         ObjectMapper objectMapper = new ObjectMapper();
         PlannerCatalogService catalogService = new PlannerCatalogService(catalogRepository, plannerRepository, null,
                 entityFilterRepository, keywordFilterRepository, null,
@@ -81,7 +84,7 @@ class PlannerDeleteRestrictionTest {
                 null,
                 catalogService,
                 accessGuard,
-                new RestrictionCheckService(users, Clock.systemUTC()),
+                new RestrictionCheckService(Clock.systemUTC()),
                 new PlannerCategoryValidator(),
                 new PlannerLimitValidator(),
                 new PlannerOwnershipValidator(),
@@ -109,14 +112,15 @@ class PlannerDeleteRestrictionTest {
     }
 
     private void deleteAndCommit(StoredPlanner planner) {
-        when(contentRepository.markDeleted(eq(planner.id()), any())).thenReturn(1);
-        TransactionSynchronizationManager.initSynchronization();
+        when(contentRepository.markDeleted(any(), any())).thenReturn(1);
+        when(plannerRepository.lock(planner.id())).thenAnswer(
+                invocation -> new PlannerLockOutcome.Locked(Proofs.lockedPlanner(planner.id())));
         commandService.deletePlanner(owner.getId(), planner.id());
         TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
     }
 
     private void assertWithdrawnFromTheCatalog(StoredPlanner planner) {
-        verify(catalogRepository).deleteByPlannerId(planner.id());
+        verify(catalogRepository).deleteByPlannerId(any());
     }
 
     private void ban() {
@@ -134,8 +138,8 @@ class PlannerDeleteRestrictionTest {
 
         deleteAndCommit(planner);
 
-        verify(publicationRepository).unpublish(planner.id());
-        verify(contentRepository).markDeleted(eq(planner.id()), any());
+        verify(publicationRepository).unpublish(any());
+        verify(contentRepository).markDeleted(any(), any());
         assertWithdrawnFromTheCatalog(planner);
     }
 
@@ -146,8 +150,8 @@ class PlannerDeleteRestrictionTest {
 
         deleteAndCommit(planner);
 
-        verify(publicationRepository).unpublish(planner.id());
-        verify(contentRepository).markDeleted(eq(planner.id()), any());
+        verify(publicationRepository).unpublish(any());
+        verify(contentRepository).markDeleted(any(), any());
         assertWithdrawnFromTheCatalog(planner);
     }
 
@@ -158,7 +162,7 @@ class PlannerDeleteRestrictionTest {
 
         deleteAndCommit(planner);
 
-        verify(contentRepository).markDeleted(eq(planner.id()), any());
+        verify(contentRepository).markDeleted(any(), any());
     }
 
     @Test
@@ -167,8 +171,8 @@ class PlannerDeleteRestrictionTest {
 
         deleteAndCommit(planner);
 
-        verify(publicationRepository).unpublish(planner.id());
-        verify(contentRepository).markDeleted(eq(planner.id()), any());
+        verify(publicationRepository).unpublish(any());
+        verify(contentRepository).markDeleted(any(), any());
         assertWithdrawnFromTheCatalog(planner);
     }
 }

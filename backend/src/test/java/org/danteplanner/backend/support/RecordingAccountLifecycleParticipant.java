@@ -4,6 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.danteplanner.backend.user.api.AccountLifecycleParticipant;
+import org.danteplanner.backend.user.api.DeactivatedAccount;
+import org.danteplanner.backend.user.api.OwnedAccount;
+import org.danteplanner.backend.user.api.PurgeableAccount;
 
 public class RecordingAccountLifecycleParticipant implements AccountLifecycleParticipant {
 
@@ -57,23 +60,23 @@ public class RecordingAccountLifecycleParticipant implements AccountLifecyclePar
     }
 
     @Override
-    public void accountDeactivated(Long userId) {
-        record(Event.DEACTIVATED, userId, null);
+    public void accountDeactivated(OwnedAccount account) {
+        record(Event.DEACTIVATED, account.userId(), null);
     }
 
     @Override
-    public void accountReactivated(Long userId) {
-        record(Event.REACTIVATED, userId, null);
+    public void accountReactivated(DeactivatedAccount account) {
+        record(Event.REACTIVATED, account.userId(), null);
     }
 
     @Override
-    public void reassignToSentinel(Long userId, Long sentinelUserId) {
-        record(Event.REASSIGNED_TO_SENTINEL, userId, sentinelUserId);
+    public void reassignToSentinel(PurgeableAccount account, Long sentinelUserId) {
+        record(Event.REASSIGNED_TO_SENTINEL, account.userId(), sentinelUserId);
     }
 
     @Override
-    public void deleteOwnedData(Long userId) {
-        record(Event.OWNED_DATA_DELETED, userId, null);
+    public void deleteOwnedData(PurgeableAccount account) {
+        record(Event.OWNED_DATA_DELETED, account.userId(), null);
     }
 
     private void record(Event event, Long userId, Long sentinelUserId) {

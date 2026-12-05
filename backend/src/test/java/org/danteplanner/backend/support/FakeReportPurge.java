@@ -2,13 +2,13 @@ package org.danteplanner.backend.support;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 import org.danteplanner.backend.moderation.api.PlannerReportPurge;
+import org.danteplanner.backend.user.api.PurgeableAccount;
 
 public class FakeReportPurge implements PlannerReportPurge {
 
-    public record DeleteReportsFor(List<UUID> plannerIds) {
+    public record DeleteReportsFor(long userId) {
     }
 
     private final List<Object> journal;
@@ -29,7 +29,7 @@ public class FakeReportPurge implements PlannerReportPurge {
     }
 
     @Override
-    public void deleteReportsFor(List<UUID> plannerIds) {
-        journal.add(new DeleteReportsFor(List.copyOf(plannerIds)));
+    public void deleteReportsFor(PurgeableAccount purged) {
+        journal.add(new DeleteReportsFor(purged.userId()));
     }
 }

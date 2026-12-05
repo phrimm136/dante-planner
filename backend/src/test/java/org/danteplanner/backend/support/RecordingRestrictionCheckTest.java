@@ -14,16 +14,18 @@ import static org.danteplanner.backend.support.Rejections.assertRejected;
 class RecordingRestrictionCheckTest {
 
     private final FakeUsers users = new FakeUsers();
-    private final RecordingRestrictionCheck check = new RecordingRestrictionCheck(users);
+    private final RecordingRestrictionCheck check = new RecordingRestrictionCheck();
 
     @Test
-    void requireUnrestricted_WhenTheUserIsBanned_RecordsTheCheckAndRefusesAsTheRealCheckDoes() {
+    void clear_WhenTheUserIsBanned_RecordsTheCheckAndRefusesAsTheRealCheckDoes() {
         User banned = users.add(TestDataFactory.unsavedUser(1L));
         TestDataFactory.ban(banned, Instant.now(), null);
 
-        assertRejected(() -> check.requireUnrestricted(banned.getId())).withCode("USER_BANNED");
+        assertRejected(() -> ProofScope.around(() -> check.clear(Proofs.heldAccount(users.findById(banned.getId())))))
+                .withCode("USER_BANNED");
 
         assertThat(check.decisions()).containsExactly(Decision.CHECKED);
+        assertThat(check.clearances()).isEmpty();
     }
 
     @Test

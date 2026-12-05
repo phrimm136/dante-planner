@@ -15,6 +15,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.user.api.AuthProviderType;
+import org.danteplanner.backend.user.api.HeldAccount;
+import org.danteplanner.backend.user.api.OwnedAccount;
 import org.danteplanner.backend.user.api.LastAdministratorException;
 import org.danteplanner.backend.user.api.RestrictionReasonProvider;
 import org.danteplanner.backend.user.api.RoleChange;
@@ -79,6 +81,10 @@ public class FakeUsers implements Users {
                 throw new IllegalStateException("Duplicate users.uk_users_username_suffix " + user.getUsernameSuffix());
             }
         }
+    }
+
+    public Option<User> rowOf(Long userId) {
+        return Option.fromNullable(rows.get(userId));
     }
 
     @Override
@@ -160,15 +166,15 @@ public class FakeUsers implements Users {
     }
 
     @Override
-    public RoleChange changeRole(Long actorId, Long targetId, UserRole newRole) {
-        User actor = active(actorId).orElseThrow(() -> new UserNotFoundException(actorId));
+    public RoleChange changeRole(HeldAccount actor, OwnedAccount targetAccount, UserRole newRole) {
+        long targetId = targetAccount.userId();
         User target = active(targetId).orElseThrow(() -> new UserNotFoundException(targetId));
-        UserRole previousRole = target.getRole();
+        UserRole previousRole = targetAccount.role();
 
-        if (newRole.outranks(actor.getRole())) {
+        if (newRole.outranks(actor.role())) {
             throw new UserForbiddenException("Cannot grant role higher than your own");
         }
-        if (!actor.getId().equals(target.getId()) && target.getRole().hasRankAtLeast(actor.getRole())) {
+        if (actor.userId() != targetId && previousRole.hasRankAtLeast(actor.role())) {
             throw new UserForbiddenException("Cannot modify user of equal or higher rank");
         }
         if (newRole == previousRole) {

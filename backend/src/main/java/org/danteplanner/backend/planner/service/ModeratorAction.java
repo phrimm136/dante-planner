@@ -12,9 +12,9 @@ public sealed interface ModeratorAction {
 
     sealed interface Relisting extends ModeratorAction {
 
-        default Listing listingAt(Instant now) {
+        default Listing listingAt(Long moderatorId, Instant now) {
             return switch (this) {
-                case Hide(Long moderatorId, String reason) -> new Listing.Hidden(new Option.Some<>(moderatorId), reason, now);
+                case Hide(String reason) -> new Listing.Hidden(new Option.Some<>(moderatorId), reason, now);
                 case Unhide unhide -> new Listing.Listed();
             };
         }
@@ -26,7 +26,7 @@ public sealed interface ModeratorAction {
     record Unpublish() implements Withdrawal {
     }
 
-    record Hide(Long moderatorId, String reason) implements Relisting {
+    record Hide(String reason) implements Relisting {
     }
 
     record Unhide() implements Relisting {

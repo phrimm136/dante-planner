@@ -14,10 +14,16 @@ import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
 import org.danteplanner.backend.shared.outbox.repository.DomainEventRepository;
 import org.danteplanner.backend.shared.outbox.service.DomainEventRecorder;
 import org.danteplanner.backend.user.entity.User;
+import org.danteplanner.backend.user.api.OwnedAccount;
 import org.danteplanner.backend.user.api.UserRole;
 import org.danteplanner.backend.user.repository.UserRepository;
 import org.danteplanner.backend.user.service.UserService;
+import org.danteplanner.backend.support.FakeAccountLocks;
+import org.danteplanner.backend.support.FakeUsers;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.Proofs;
 import org.danteplanner.backend.support.TestDataFactory;
+import org.danteplanner.backend.moderation.api.StaffMember;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -41,7 +47,7 @@ import static org.danteplanner.backend.support.Rejections.assertRejected;
  * <p>Tests the timeout and ban safeguards: who may restrict whom, and what the restriction
  * writes to the user row.</p>
  */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class UserModerationServiceTest {
 
     @Mock
@@ -55,6 +61,9 @@ class UserModerationServiceTest {
 
     private static final Long ACTION_ID = 41L;
 
+    private final FakeUsers users = new FakeUsers();
+    private final FakeAccountLocks accountLocks = new FakeAccountLocks(users);
+
     private UserModerationService moderationService;
 
     private User adminUser;
@@ -64,21 +73,21 @@ class UserModerationServiceTest {
     @BeforeEach
     void setUp() {
         moderationService = new UserModerationService(new UserService(userRepository, null, null, null, null, null, Clock.systemUTC()),
-                new ModerationAuditService(moderationActionRepository),
+                accountLocks, new ModerationAuditService(moderationActionRepository),
                 new DomainEventRecorder(domainEventRepository, new ObjectMapper(), event -> { }),
-                new ModerationPolicy(), Clock.systemUTC());
+                new ModerationPolicy(accountLocks, Clock.systemUTC()), Clock.systemUTC());
 
-        adminUser = TestDataFactory.unsavedUser(UserRole.ADMIN);
+        adminUser = users.add(TestDataFactory.unsavedUser(UserRole.ADMIN));
 
-        moderatorUser = TestDataFactory.unsavedUser(UserRole.MODERATOR);
+        moderatorUser = users.add(TestDataFactory.unsavedUser(UserRole.MODERATOR));
 
-        normalUser = TestDataFactory.unsavedUser(UserRole.NORMAL);
+        normalUser = users.add(TestDataFactory.unsavedUser(UserRole.NORMAL));
     }
 
     @Test
     void record_WhenTimeoutIsAudited_CarriesItsMinutes() {
         givenTheActionInsertAssignsAnId();
-        new ModerationAuditService(moderationActionRepository).record(1L, "target",
+        new ModerationAuditService(moderationActionRepository).record(staff(adminUser), "target",
                 new ModerationAuditService.Suspension.Timeout(60, "spam"));
 
         assertThat(persistedAction().getDurationMinutes()).isEqualTo(60);
@@ -87,7 +96,7 @@ class UserModerationServiceTest {
     @Test
     void record_WhenBanIsAudited_CarriesNoMinutes() {
         givenTheActionInsertAssignsAnId();
-        new ModerationAuditService(moderationActionRepository).record(1L, "target",
+        new ModerationAuditService(moderationActionRepository).record(staff(adminUser), "target",
                 new ModerationAuditService.Suspension.Ban("abuse"));
 
         assertThat(persistedAction().getDurationMinutes()).isNull();
@@ -95,18 +104,21 @@ class UserModerationServiceTest {
 
     @Test
     void record_WhenTheActionKindCarriesNoReason_StoresTheEmptyString() {
-        new ModerationAuditService(moderationActionRepository).record(1L, "planner-uuid",
+        new ModerationAuditService(moderationActionRepository).record(staff(adminUser), "planner-uuid",
                 ModerationActionType.UNPUBLISH_PLANNER, ModerationTargetType.PLANNER);
 
         assertThat(persistedAction().getReason()).isEqualTo("");
     }
 
     private void givenTheActionInsertAssignsAnId() {
-        when(moderationActionRepository.insert(any(ModerationAction.class))).thenAnswer(invocation -> {
-            ModerationAction action = invocation.getArgument(0);
-            ReflectionTestUtils.setField(action, "id", ACTION_ID);
-            return action;
-        });
+        when(moderationActionRepository.insert(any(StaffMember.class), any(ModerationAction.ModerationActionBuilder.class)))
+                .thenAnswer(invocation -> {
+                    StaffMember actor = invocation.getArgument(0);
+                    ModerationAction.ModerationActionBuilder builder = invocation.getArgument(1);
+                    ModerationAction action = builder.actorId(actor.userId()).build();
+                    ReflectionTestUtils.setField(action, "id", ACTION_ID);
+                    return action;
+                });
     }
 
     private void givenTheEventInsertAssignsAnId() {
@@ -124,9 +136,19 @@ class UserModerationServiceTest {
     }
 
     private ModerationAction persistedAction() {
-        ArgumentCaptor<ModerationAction> captor = ArgumentCaptor.forClass(ModerationAction.class);
-        verify(moderationActionRepository).insert(captor.capture());
-        return captor.getValue();
+        ArgumentCaptor<StaffMember> actor = ArgumentCaptor.forClass(StaffMember.class);
+        ArgumentCaptor<ModerationAction.ModerationActionBuilder> builder =
+                ArgumentCaptor.forClass(ModerationAction.ModerationActionBuilder.class);
+        verify(moderationActionRepository).insert(actor.capture(), builder.capture());
+        return builder.getValue().actorId(actor.getValue().userId()).build();
+    }
+
+    private StaffMember staff(User user) {
+        return Proofs.staffMember(users.findById(user.getId()));
+    }
+
+    private static OwnedAccount owned(User user) {
+        return argThat(account -> account.userId() == user.getId());
     }
 
     @Nested
@@ -135,11 +157,9 @@ class UserModerationServiceTest {
         @Test
         void timeoutUser_WhenModeratorTimeoutsNormalUser_Succeeds() {
             // Arrange
-            when(userRepository.findByIdAndDeletedAtIsNull(moderatorUser.getId()))
-                    .thenReturn(Optional.of(moderatorUser));
             when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
                     .thenReturn(Optional.of(normalUser));
-            when(userRepository.timeOut(eq(normalUser.getId()), eq(normalUser.getRole()), any(), any())).thenReturn(1);
+            when(userRepository.timeOut(owned(normalUser), any(), any())).thenReturn(1);
             givenTheActionInsertAssignsAnId();
             givenTheEventInsertAssignsAnId();
 
@@ -154,13 +174,26 @@ class UserModerationServiceTest {
         }
 
         @Test
+        void timeoutUser_WhenTheLockedTargetIsBannedAndTheLoadedRowIsNot_AnswersTheBan() {
+            TestDataFactory.ban(normalUser, java.time.Instant.now(), adminUser.getId());
+            User loadedBeforeTheBan = TestDataFactory.unsavedUser(UserRole.NORMAL);
+            when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
+                    .thenReturn(Optional.of(loadedBeforeTheBan));
+            when(userRepository.timeOut(owned(normalUser), any(), any())).thenReturn(1);
+            givenTheActionInsertAssignsAnId();
+            givenTheEventInsertAssignsAnId();
+
+            RestrictedAccount result = moderationService.timeoutUser(moderatorUser.getId(), normalUser.getId(), 60, "Test timeout");
+
+            assertThat(result.restriction()).isInstanceOf(Restriction.Banned.class);
+        }
+
+        @Test
         void timeoutUser_WhenAdminTimeoutsNormalUser_Succeeds() {
             // Arrange
-            when(userRepository.findByIdAndDeletedAtIsNull(adminUser.getId()))
-                    .thenReturn(Optional.of(adminUser));
             when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
                     .thenReturn(Optional.of(normalUser));
-            when(userRepository.timeOut(eq(normalUser.getId()), eq(normalUser.getRole()), any(), any())).thenReturn(1);
+            when(userRepository.timeOut(owned(normalUser), any(), any())).thenReturn(1);
             givenTheActionInsertAssignsAnId();
             givenTheEventInsertAssignsAnId();
 
@@ -174,11 +207,9 @@ class UserModerationServiceTest {
         @Test
         void timeoutUser_WhenAdminTimeoutsModerator_Succeeds() {
             // Arrange
-            when(userRepository.findByIdAndDeletedAtIsNull(adminUser.getId()))
-                    .thenReturn(Optional.of(adminUser));
             when(userRepository.findByIdAndDeletedAtIsNull(moderatorUser.getId()))
                     .thenReturn(Optional.of(moderatorUser));
-            when(userRepository.timeOut(eq(moderatorUser.getId()), eq(moderatorUser.getRole()), any(), any())).thenReturn(1);
+            when(userRepository.timeOut(owned(moderatorUser), any(), any())).thenReturn(1);
             givenTheActionInsertAssignsAnId();
             givenTheEventInsertAssignsAnId();
 
@@ -192,30 +223,20 @@ class UserModerationServiceTest {
         @Test
         void timeoutUser_WhenTargetIsAdmin_ThrowsException() {
             // Arrange
-            User targetAdmin = TestDataFactory.unsavedUser(UserRole.ADMIN);
-
-            when(userRepository.findByIdAndDeletedAtIsNull(adminUser.getId()))
-                    .thenReturn(Optional.of(adminUser));
-            when(userRepository.findByIdAndDeletedAtIsNull(targetAdmin.getId()))
-                    .thenReturn(Optional.of(targetAdmin));
+            User targetAdmin = users.add(TestDataFactory.unsavedUser(UserRole.ADMIN));
 
             // Act & Assert
             assertRejected(() -> moderationService.timeoutUser(adminUser.getId(), targetAdmin.getId(), 60, "Test"))
                     .withCode("FORBIDDEN")
                     .satisfies(rejection -> assertThat(rejection.getMessage())
                             .contains("Cannot timeout a user of equal or higher rank"));
-            verify(userRepository, never()).timeOut(any(), any(), any(), any());
+            verify(userRepository, never()).timeOut(any(), any(), any());
         }
 
         @Test
         void timeoutUser_WhenModeratorTimeoutsModerator_ThrowsException() {
             // Arrange
-            User otherModerator = TestDataFactory.unsavedUser(UserRole.MODERATOR);
-
-            when(userRepository.findByIdAndDeletedAtIsNull(moderatorUser.getId()))
-                    .thenReturn(Optional.of(moderatorUser));
-            when(userRepository.findByIdAndDeletedAtIsNull(otherModerator.getId()))
-                    .thenReturn(Optional.of(otherModerator));
+            User otherModerator = users.add(TestDataFactory.unsavedUser(UserRole.MODERATOR));
 
             // Act & Assert
             assertRejected(() -> moderationService.timeoutUser(moderatorUser.getId(), otherModerator.getId(), 60,
@@ -223,29 +244,23 @@ class UserModerationServiceTest {
                     .withCode("FORBIDDEN")
                     .satisfies(rejection -> assertThat(rejection.getMessage())
                             .contains("Cannot timeout a user of equal or higher rank"));
-            verify(userRepository, never()).timeOut(any(), any(), any(), any());
+            verify(userRepository, never()).timeOut(any(), any(), any());
         }
 
         @Test
-        void timeoutUser_WhenNonExistentActor_ThrowsUserNotFoundException() {
+        void timeoutUser_WhenNonExistentActor_RefusesAsForbiddenLikeTheRoute() {
             // Arrange
             Long nonExistentId = 999L;
-            when(userRepository.findByIdAndDeletedAtIsNull(nonExistentId))
-                    .thenReturn(Optional.empty());
 
             // Act & Assert
             assertRejected(() -> moderationService.timeoutUser(nonExistentId, normalUser.getId(), 60, "Test"))
-                    .withCode("USER_NOT_FOUND");
+                    .withCode("FORBIDDEN");
         }
 
         @Test
         void timeoutUser_WhenNonExistentTarget_ThrowsUserNotFoundException() {
             // Arrange
             Long nonExistentId = 999L;
-            when(userRepository.findByIdAndDeletedAtIsNull(moderatorUser.getId()))
-                    .thenReturn(Optional.of(moderatorUser));
-            when(userRepository.findByIdAndDeletedAtIsNull(nonExistentId))
-                    .thenReturn(Optional.empty());
 
             // Act & Assert
             assertRejected(() -> moderationService.timeoutUser(moderatorUser.getId(), nonExistentId, 60, "Test"))
@@ -260,12 +275,9 @@ class UserModerationServiceTest {
         void removeTimeout_WhenModeratorRemovesTimeout_Succeeds() {
             // Arrange
             TestDataFactory.timeOut(normalUser, java.time.Instant.now().plusSeconds(3600));
-
-            when(userRepository.findByIdAndDeletedAtIsNull(moderatorUser.getId()))
-                    .thenReturn(Optional.of(moderatorUser));
             when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
                     .thenReturn(Optional.of(normalUser));
-            when(userRepository.clearTimeout(eq(normalUser.getId()), eq(normalUser.getRole()), any())).thenReturn(1);
+            when(userRepository.clearTimeout(owned(normalUser), any())).thenReturn(1);
             givenTheActionInsertAssignsAnId();
 
             // Act
@@ -279,11 +291,9 @@ class UserModerationServiceTest {
         @Test
         void removeTimeout_WhenApplied_RecordsNoEvent() {
             TestDataFactory.timeOut(normalUser, java.time.Instant.now().plusSeconds(3600));
-            when(userRepository.findByIdAndDeletedAtIsNull(moderatorUser.getId()))
-                    .thenReturn(Optional.of(moderatorUser));
             when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
                     .thenReturn(Optional.of(normalUser));
-            when(userRepository.clearTimeout(eq(normalUser.getId()), eq(normalUser.getRole()), any())).thenReturn(1);
+            when(userRepository.clearTimeout(owned(normalUser), any())).thenReturn(1);
             givenTheActionInsertAssignsAnId();
 
             moderationService.removeTimeout(moderatorUser.getId(), normalUser.getId(), "Test clear timeout");
@@ -292,13 +302,22 @@ class UserModerationServiceTest {
         }
 
         @Test
+        void removeTimeout_WhenTheTargetIsNotTimedOut_WritesNothingAuditsNothingAndAnswersTheClearedState() {
+            when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
+                    .thenReturn(Optional.of(normalUser));
+
+            RestrictedAccount result = moderationService.removeTimeout(moderatorUser.getId(), normalUser.getId(), "Test");
+
+            assertThat(result.timeoutUntil()).isNull();
+            assertThat(result.restriction()).isEqualTo(new Restriction.Active());
+            verify(userRepository, never()).clearTimeout(any(), any());
+            verifyNoInteractions(moderationActionRepository, domainEventRepository);
+        }
+
+        @Test
         void removeTimeout_WhenNonExistentTarget_ThrowsUserNotFoundException() {
             // Arrange
             Long nonExistentId = 999L;
-            when(userRepository.findByIdAndDeletedAtIsNull(moderatorUser.getId()))
-                    .thenReturn(Optional.of(moderatorUser));
-            when(userRepository.findByIdAndDeletedAtIsNull(nonExistentId))
-                    .thenReturn(Optional.empty());
 
             // Act & Assert
             assertRejected(() -> moderationService.removeTimeout(moderatorUser.getId(), nonExistentId, "Test"))
@@ -308,39 +327,29 @@ class UserModerationServiceTest {
         @Test
         void removeTimeout_WhenModeratorTargetsModerator_ThrowsException() {
             // Arrange
-            User otherModerator = TestDataFactory.unsavedUser(UserRole.MODERATOR);
+            User otherModerator = users.add(TestDataFactory.unsavedUser(UserRole.MODERATOR));
             TestDataFactory.timeOut(otherModerator, java.time.Instant.now().plusSeconds(3600));
-
-            when(userRepository.findByIdAndDeletedAtIsNull(moderatorUser.getId()))
-                    .thenReturn(Optional.of(moderatorUser));
-            when(userRepository.findByIdAndDeletedAtIsNull(otherModerator.getId()))
-                    .thenReturn(Optional.of(otherModerator));
 
             // Act & Assert
             assertRejected(() -> moderationService.removeTimeout(moderatorUser.getId(), otherModerator.getId(), "Test"))
                     .withCode("FORBIDDEN")
                     .satisfies(rejection -> assertThat(rejection.getMessage())
                             .contains("Cannot clear the timeout of a user of equal or higher rank"));
-            verify(userRepository, never()).clearTimeout(any(), any(), any());
+            verify(userRepository, never()).clearTimeout(any(), any());
         }
 
         @Test
         void removeTimeout_WhenActorIsNormalUser_ThrowsException() {
             // Arrange
-            User target = TestDataFactory.unsavedUser(UserRole.NORMAL);
+            User target = users.add(TestDataFactory.unsavedUser(UserRole.NORMAL));
             TestDataFactory.timeOut(target, java.time.Instant.now().plusSeconds(3600));
-
-            when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
-                    .thenReturn(Optional.of(normalUser));
-            when(userRepository.findByIdAndDeletedAtIsNull(target.getId()))
-                    .thenReturn(Optional.of(target));
 
             // Act & Assert
             assertRejected(() -> moderationService.removeTimeout(normalUser.getId(), target.getId(), "Test"))
                     .withCode("FORBIDDEN")
                     .satisfies(rejection -> assertThat(rejection.getMessage())
                             .contains("Only moderators can clear timeouts"));
-            verify(userRepository, never()).clearTimeout(any(), any(), any());
+            verify(userRepository, never()).clearTimeout(any(), any());
         }
     }
 
@@ -350,11 +359,9 @@ class UserModerationServiceTest {
         @Test
         void banUser_WhenAdminBansNormalUser_Succeeds() {
             // Arrange
-            when(userRepository.findByIdAndDeletedAtIsNull(adminUser.getId()))
-                    .thenReturn(Optional.of(adminUser));
             when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
                     .thenReturn(Optional.of(normalUser));
-            when(userRepository.ban(eq(normalUser.getId()), eq(normalUser.getRole()), eq(adminUser.getId()), any())).thenReturn(1);
+            when(userRepository.ban(owned(normalUser), any(), any())).thenReturn(1);
             givenTheActionInsertAssignsAnId();
             givenTheEventInsertAssignsAnId();
 
@@ -380,11 +387,9 @@ class UserModerationServiceTest {
         @Test
         void banUser_WhenAdminBansModerator_Succeeds() {
             // Arrange
-            when(userRepository.findByIdAndDeletedAtIsNull(adminUser.getId()))
-                    .thenReturn(Optional.of(adminUser));
             when(userRepository.findByIdAndDeletedAtIsNull(moderatorUser.getId()))
                     .thenReturn(Optional.of(moderatorUser));
-            when(userRepository.ban(eq(moderatorUser.getId()), eq(moderatorUser.getRole()), eq(adminUser.getId()), any())).thenReturn(1);
+            when(userRepository.ban(owned(moderatorUser), any(), any())).thenReturn(1);
             givenTheActionInsertAssignsAnId();
             givenTheEventInsertAssignsAnId();
 
@@ -403,35 +408,26 @@ class UserModerationServiceTest {
         @Test
         void banUser_WhenTargetIsAdmin_ThrowsException() {
             // Arrange
-            User targetAdmin = TestDataFactory.unsavedUser(UserRole.ADMIN);
-
-            when(userRepository.findByIdAndDeletedAtIsNull(adminUser.getId()))
-                    .thenReturn(Optional.of(adminUser));
-            when(userRepository.findByIdAndDeletedAtIsNull(targetAdmin.getId()))
-                    .thenReturn(Optional.of(targetAdmin));
+            User targetAdmin = users.add(TestDataFactory.unsavedUser(UserRole.ADMIN));
 
             // Act & Assert
             assertRejected(() -> moderationService.banUser(adminUser.getId(), targetAdmin.getId(), "Reason"))
                     .withCode("FORBIDDEN")
                     .satisfies(rejection -> assertThat(rejection.getMessage())
                             .contains("Cannot ban a user of equal or higher rank"));
-            verify(userRepository, never()).ban(any(), any(), any(), any());
+            verify(userRepository, never()).ban(any(), any(), any());
             verifyNoInteractions(domainEventRepository);
         }
 
         @Test
         void banUser_WhenModeratorBansUser_ThrowsException() {
             // Arrange
-            when(userRepository.findByIdAndDeletedAtIsNull(moderatorUser.getId()))
-                    .thenReturn(Optional.of(moderatorUser));
-            when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
-                    .thenReturn(Optional.of(normalUser));
 
             // Act & Assert
             assertRejected(() -> moderationService.banUser(moderatorUser.getId(), normalUser.getId(), "Reason"))
                     .withCode("FORBIDDEN")
                     .satisfies(rejection -> assertThat(rejection.getMessage()).contains("Only administrators can ban"));
-            verify(userRepository, never()).ban(any(), any(), any(), any());
+            verify(userRepository, never()).ban(any(), any(), any());
         }
     }
 
@@ -442,12 +438,9 @@ class UserModerationServiceTest {
         void unbanUser_WhenAdminUnbansUser_Succeeds() {
             // Arrange
             TestDataFactory.ban(normalUser, java.time.Instant.now(), adminUser.getId());
-
-            when(userRepository.findByIdAndDeletedAtIsNull(adminUser.getId()))
-                    .thenReturn(Optional.of(adminUser));
             when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
                     .thenReturn(Optional.of(normalUser));
-            when(userRepository.unban(eq(normalUser.getId()), eq(normalUser.getRole()), any())).thenReturn(1);
+            when(userRepository.unban(owned(normalUser), any())).thenReturn(1);
             givenTheActionInsertAssignsAnId();
 
             // Act
@@ -465,11 +458,9 @@ class UserModerationServiceTest {
         @Test
         void unbanUser_WhenApplied_RecordsNoEvent() {
             TestDataFactory.ban(normalUser, java.time.Instant.now(), adminUser.getId());
-            when(userRepository.findByIdAndDeletedAtIsNull(adminUser.getId()))
-                    .thenReturn(Optional.of(adminUser));
             when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
                     .thenReturn(Optional.of(normalUser));
-            when(userRepository.unban(eq(normalUser.getId()), eq(normalUser.getRole()), any())).thenReturn(1);
+            when(userRepository.unban(owned(normalUser), any())).thenReturn(1);
             givenTheActionInsertAssignsAnId();
 
             moderationService.unbanUser(adminUser.getId(), normalUser.getId(), "Test unban");
@@ -478,12 +469,20 @@ class UserModerationServiceTest {
         }
 
         @Test
-        void unbanUser_WhenModeratorUnbans_ThrowsException() {
-            // Arrange
-            when(userRepository.findByIdAndDeletedAtIsNull(moderatorUser.getId()))
-                    .thenReturn(Optional.of(moderatorUser));
+        void unbanUser_WhenTheTargetIsNotBanned_WritesNothingAuditsNothingAndAnswersTheLiftedState() {
             when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
                     .thenReturn(Optional.of(normalUser));
+
+            RestrictedAccount result = moderationService.unbanUser(adminUser.getId(), normalUser.getId(), "Test");
+
+            assertThat(result.restriction()).isEqualTo(new Restriction.Active());
+            verify(userRepository, never()).unban(any(), any());
+            verifyNoInteractions(moderationActionRepository, domainEventRepository);
+        }
+
+        @Test
+        void unbanUser_WhenModeratorUnbans_ThrowsException() {
+            // Arrange
 
             // Act & Assert
             assertRejected(() -> moderationService.unbanUser(moderatorUser.getId(), normalUser.getId(), "Test"))
@@ -495,20 +494,15 @@ class UserModerationServiceTest {
         @Test
         void unbanUser_WhenTargetIsAdmin_ThrowsException() {
             // Arrange
-            User targetAdmin = TestDataFactory.unsavedUser(UserRole.ADMIN);
+            User targetAdmin = users.add(TestDataFactory.unsavedUser(UserRole.ADMIN));
             TestDataFactory.ban(targetAdmin, java.time.Instant.now(), null);
-
-            when(userRepository.findByIdAndDeletedAtIsNull(adminUser.getId()))
-                    .thenReturn(Optional.of(adminUser));
-            when(userRepository.findByIdAndDeletedAtIsNull(targetAdmin.getId()))
-                    .thenReturn(Optional.of(targetAdmin));
 
             // Act & Assert
             assertRejected(() -> moderationService.unbanUser(adminUser.getId(), targetAdmin.getId(), "Test"))
                     .withCode("FORBIDDEN")
                     .satisfies(rejection -> assertThat(rejection.getMessage())
                             .contains("Cannot unban a user of equal or higher rank"));
-            verify(userRepository, never()).unban(any(), any(), any());
+            verify(userRepository, never()).unban(any(), any());
         }
     }
 }

@@ -2,6 +2,15 @@ package org.danteplanner.backend.integration;
 
 import java.util.stream.Collectors;
 import java.util.Set;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import org.springframework.beans.factory.annotation.Value;
+import org.danteplanner.backend.planner.entity.VoteType;
+import org.danteplanner.backend.planner.service.PlannerEngagementService;
+import org.danteplanner.backend.support.FilterRowsSync;
+import org.danteplanner.backend.support.LockWaits;
 import org.danteplanner.backend.support.PlannerSeeds;
 import org.danteplanner.backend.support.UpsertRequests;
 import org.danteplanner.backend.planner.sync.SyncVersionValidator.WriteMode;
@@ -18,7 +27,9 @@ import org.danteplanner.backend.planner.repository.PlannerPublicationRepository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import org.danteplanner.backend.moderation.api.Listing;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.atomic.AtomicReference;
@@ -46,6 +57,7 @@ import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
 import org.danteplanner.backend.planner.service.PlannerPublishingService;
 import org.danteplanner.backend.planner.service.PlannerSubscriptionService;
 import org.danteplanner.backend.shared.dto.NotificationSetting;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
 import org.danteplanner.backend.support.Hang;
 import org.danteplanner.backend.support.TestDataFactory;
@@ -76,8 +88,19 @@ class PlannerStateRaceIT extends SharedMySqlContainerSupport {
     @Autowired private PlannerCommandService commandService;
     @Autowired private PlannerSubscriptionService subscriptionService;
     @Autowired private PlannerModerationService moderationService;
+    @Autowired private PlannerEngagementService engagementService;
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private JdbcTemplate jdbc;
+
+    @Value("${planner.recommended-threshold}")
+    private int recommendedThreshold;
+
+    private static final String PUBLICATION_ROW =
+            "SELECT planner_id FROM planner_publication WHERE planner_id = UUID_TO_BIN(?) FOR UPDATE";
+    private static final String MODERATION_ROW =
+            "SELECT planner_id FROM planner_moderation WHERE planner_id = UUID_TO_BIN(?) FOR UPDATE";
+    private static final String CATALOG_ROW =
+            "SELECT planner_id FROM planner_catalog WHERE planner_id = UUID_TO_BIN(?) FOR UPDATE";
 
     private User owner;
     private User moderator;
@@ -210,7 +233,7 @@ class PlannerStateRaceIT extends SharedMySqlContainerSupport {
     void hide_WhenItsTransactionReadThePlannerBeforeATakedown_KeepsTheTakedown() {
         UUID id = draft();
 
-        transactionTemplate.executeWithoutResult(status -> {
+        FilterRowsSync.readCommitted(transactionTemplate.getTransactionManager()).executeWithoutResult(status -> {
             assertThat(published(id)).isFalse();
             elsewhere(() -> moderationService.deletePlanner(moderator.getId(), id, "between"));
             hide(id);
@@ -224,7 +247,7 @@ class PlannerStateRaceIT extends SharedMySqlContainerSupport {
     void setOwnerNotifications_WhenItsTransactionReadThePlannerBeforeAPublish_KeepsThePublication() {
         UUID id = draft();
 
-        transactionTemplate.executeWithoutResult(status -> {
+        FilterRowsSync.readCommitted(transactionTemplate.getTransactionManager()).executeWithoutResult(status -> {
             assertThat(published(id)).isFalse();
             elsewhere(() -> publishingService.publish(owner.getId(), id));
             publishingService.setOwnerNotifications(owner.getId(), id, NotificationSetting.OFF);
@@ -314,6 +337,151 @@ class PlannerStateRaceIT extends SharedMySqlContainerSupport {
             }
         }
         assertThat(defects).isEmpty();
+    }
+
+    @Test
+    void hide_WhenARepublishThatReadTheListingRacesIt_LeavesThePlannerHiddenAndUnrecommended() throws Exception {
+        List<String> defects = new ArrayList<>();
+        UUID republishedFirst = republishable(new Listing.Listed());
+        Race afterTheRead = held(PUBLICATION_ROW, republishedFirst,
+                () -> publishingService.publish(owner.getId(), republishedFirst), () -> hide(republishedFirst));
+        UUID hiddenFirst = republishable(new Listing.Listed());
+        Race beforeTheRead = held(MODERATION_ROW, hiddenFirst,
+                () -> hide(hiddenFirst), () -> publishingService.publish(owner.getId(), hiddenFirst));
+
+        for (Map.Entry<UUID, Race> order : Map.of(republishedFirst, afterTheRead, hiddenFirst, beforeTheRead)
+                .entrySet()) {
+            UUID id = order.getKey();
+            if (order.getValue().failed() || !moderation(id).isHiddenFromRecommended() || !catalogued(id)
+                    || recommended(id)) {
+                defects.add(id + ": " + order.getValue() + " hidden " + moderation(id).isHiddenFromRecommended()
+                        + " catalogued " + catalogued(id) + " recommended " + (catalogued(id) && recommended(id)));
+            }
+        }
+        assertThat(defects).isEmpty();
+    }
+
+    @Test
+    void unhide_WhenARepublishThatReadTheListingRacesIt_LeavesThePlannerListedAndRecommended() throws Exception {
+        List<String> defects = new ArrayList<>();
+        UUID republishedFirst = republishable(
+                new Listing.Hidden(new Option.Some<>(moderator.getId()), "off-list", Instant.now()));
+        Race afterTheRead = held(PUBLICATION_ROW, republishedFirst,
+                () -> publishingService.publish(owner.getId(), republishedFirst), () -> unhide(republishedFirst));
+        UUID unhiddenFirst = republishable(
+                new Listing.Hidden(new Option.Some<>(moderator.getId()), "off-list", Instant.now()));
+        Race beforeTheRead = held(MODERATION_ROW, unhiddenFirst,
+                () -> unhide(unhiddenFirst), () -> publishingService.publish(owner.getId(), unhiddenFirst));
+
+        for (Map.Entry<UUID, Race> order : Map.of(republishedFirst, afterTheRead, unhiddenFirst, beforeTheRead)
+                .entrySet()) {
+            UUID id = order.getKey();
+            if (order.getValue().failed() || moderation(id).isHiddenFromRecommended() || !catalogued(id)
+                    || !recommended(id)) {
+                defects.add(id + ": " + order.getValue() + " hidden " + moderation(id).isHiddenFromRecommended()
+                        + " catalogued " + catalogued(id) + " recommended " + (catalogued(id) && recommended(id)));
+            }
+        }
+        assertThat(defects).isEmpty();
+    }
+
+    @Test
+    void castVote_WhenTheCrossingVoteRacesAHide_DeadlocksNeitherAndLeavesTheHiddenPlannerUnrecommended()
+            throws Exception {
+        List<String> defects = new ArrayList<>();
+        for (boolean voteFirst : List.of(true, false)) {
+            UUID id = oneVoteBelowRecommended();
+            User voter = reader(voteFirst ? 100 : 101);
+            Runnable vote = () -> engagementService.castVote(voter.getId(), id, VoteType.UP);
+            Runnable hiding = () -> hide(id);
+            Race race = voteFirst ? held(CATALOG_ROW, id, vote, hiding) : held(CATALOG_ROW, id, hiding, vote);
+
+            if (race.failed()) {
+                defects.add((voteFirst ? "vote first: " : "hide first: ") + race);
+                continue;
+            }
+            awaitRecommendedDispatched(id);
+            if (!moderation(id).isHiddenFromRecommended() || recommended(id)) {
+                defects.add((voteFirst ? "vote first" : "hide first") + ": recommended after the dispatch");
+            }
+        }
+        assertThat(defects).isEmpty();
+    }
+
+    @Test
+    void castVote_WhenItCrossesTheThreshold_RecommendsThePlannerOnceTheEffectIsDispatched() {
+        UUID id = oneVoteBelowRecommended();
+
+        engagementService.castVote(reader(102).getId(), id, VoteType.UP);
+
+        awaitRecommendedDispatched(id);
+        assertThat(recommended(id)).isTrue();
+    }
+
+    private UUID republishable(Listing listing) {
+        UUID id = draft();
+        jdbc.update("UPDATE planner_stats SET upvotes = ? WHERE planner_id = UUID_TO_BIN(?)", recommendedThreshold,
+                id.toString());
+        publishingService.publish(owner.getId(), id);
+        switch (listing) {
+            case Listing.Listed listed -> { }
+            case Listing.Hidden hidden -> hide(id);
+        }
+        publishingService.unpublish(owner.getId(), id);
+        return id;
+    }
+
+    private UUID oneVoteBelowRecommended() {
+        UUID id = draft();
+        jdbc.update("UPDATE planner_stats SET upvotes = ? WHERE planner_id = UUID_TO_BIN(?)", recommendedThreshold - 1,
+                id.toString());
+        publishingService.publish(owner.getId(), id);
+        return id;
+    }
+
+    private void awaitRecommendedDispatched(UUID id) {
+        Hang.until(() -> Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT COUNT(*) = 1 FROM domain_events WHERE aggregate_id = UUID_TO_BIN(?) AND event_type = ?"
+                        + " AND dispatched_at IS NOT NULL",
+                Boolean.class, id.toString(), DomainEventType.PLANNER_RECOMMENDED.name())),
+                "the recommended event's dispatch");
+    }
+
+    private boolean recommended(UUID id) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT recommended FROM planner_catalog WHERE planner_id = UUID_TO_BIN(?)", Boolean.class,
+                id.toString()));
+    }
+
+    private Race held(String holderLock, UUID id, Runnable first, Runnable second) throws Exception {
+        CompletableFuture<Void> one;
+        CompletableFuture<Void> two;
+        try (Connection holder = jdbc.getDataSource().getConnection()) {
+            holder.setAutoCommit(false);
+            try (PreparedStatement lock = holder.prepareStatement(holderLock)) {
+                lock.setString(1, id.toString());
+                lock.executeQuery().close();
+            }
+            one = LockWaits.waiting(LockWaits.holding(holder), () -> {
+                first.run();
+                return null;
+            }, "the first transaction queueing on the holder's lock");
+            two = LockWaits.waiting(LockWaits.holding(holder), () -> {
+                second.run();
+                return null;
+            }, "the second transaction queueing behind the first");
+            holder.commit();
+        }
+        return new Race(failureOf(one), failureOf(two));
+    }
+
+    private static Throwable failureOf(CompletableFuture<Void> racer) {
+        try {
+            Hang.get(racer, "a racer after the holder commits");
+            return null;
+        } catch (ExecutionException e) {
+            return e.getCause();
+        }
     }
 
     private UpsertPlannerRequest keywordEdit(UUID id, String title) {
@@ -418,7 +586,7 @@ class PlannerStateRaceIT extends SharedMySqlContainerSupport {
 
     private UUID draft() {
         UUID id = TestDataFactory.createTestPlanner(plannerSeeds, owner, false).id();
-        statsRepository.save(PlannerStats.builder().plannerId(id).build());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(id).build());
         return id;
     }
 

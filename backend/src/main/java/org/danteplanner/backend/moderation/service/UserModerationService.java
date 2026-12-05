@@ -1,24 +1,28 @@
 package org.danteplanner.backend.moderation.service;
 
 import org.danteplanner.backend.moderation.service.ModerationAuditService.Suspension;
-import org.danteplanner.backend.moderation.service.ModerationPolicy.PermittedRestriction;
+import org.danteplanner.backend.moderation.api.StaffMember;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
 import org.danteplanner.backend.shared.outbox.service.DomainEventRecorder;
+import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.restriction.Restriction;
+import org.danteplanner.backend.user.api.AccountLocks;
+import org.danteplanner.backend.user.api.ActorAndTarget;
+import org.danteplanner.backend.user.api.OwnedAccount;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.api.UserNotFoundException;
 import org.danteplanner.backend.user.service.UserService;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
-import java.util.function.Consumer;
 
 /**
  * Restrictions a moderator or admin places on a user account: timeout, ban, and their removal.
@@ -29,13 +33,11 @@ import java.util.function.Consumer;
 public class UserModerationService {
 
     private final UserService userService;
+    private final AccountLocks accountLocks;
     private final ModerationAuditService auditService;
     private final DomainEventRecorder eventRecorder;
     private final ModerationPolicy moderationPolicy;
     private final Clock clock;
-
-    private record Restricted(User target, long actionId) {
-    }
 
     /** The restriction a moderation command left on an account. */
     public record RestrictedAccount(
@@ -44,89 +46,114 @@ public class UserModerationService {
             Restriction restriction) {
     }
 
-    @Transactional
+    @FunctionalInterface
+    private interface RestrictionCommand {
+
+        RestrictedAccount apply(StaffMember actor, OwnedAccount target, User row);
+    }
+
+    private enum Lift {
+        LIFT,
+        ALREADY_LIFTED;
+
+        private static Lift of(Option<Instant> restriction) {
+            return restriction.fold(imposed -> LIFT, () -> ALREADY_LIFTED);
+        }
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RestrictedAccount timeoutUser(Long actorId, Long targetId, int durationMinutes, String reason) {
         Instant until = timeoutUntil(durationMinutes);
-        Restricted restricted = restrict(actorId, targetId, new Suspension.Timeout(durationMinutes, reason),
-                target -> userService.timeOut(target, until));
-
-        recordSuspension(restricted);
-
-        log.info("User {} timed out until {} by moderator {}", targetId, until, actorId);
-        return account(restricted.target(), restricted.target().getBannedAt(), until);
+        Suspension suspension = new Suspension.Timeout(durationMinutes, reason);
+        return restrict(actorId, targetId, suspension, (actor, target, row) -> {
+            userService.timeOut(target, until);
+            recordSuspension(row, auditService.record(actor, row.getPublicId().toString(), suspension));
+            log.info("User {} timed out until {} by moderator {}", targetId, until, actorId);
+            return account(row, target.bannedAt(), new Option.Some<>(until));
+        });
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RestrictedAccount removeTimeout(Long actorId, Long targetId, String reason) {
-        User restricted = restrict(actorId, targetId, new Suspension.ClearTimeout(reason),
-                target -> userService.clearTimeout(target)).target();
-
-        log.info("Timeout removed from user {} by moderator {} with reason: {}", targetId, actorId, reason);
-        return account(restricted, restricted.getBannedAt(), null);
+        Suspension suspension = new Suspension.ClearTimeout(reason);
+        return restrict(actorId, targetId, suspension, (actor, target, row) -> {
+            switch (Lift.of(target.timeoutUntil().filter(clock.instant()::isBefore))) {
+                case LIFT -> {
+                    userService.clearTimeout(target);
+                    auditService.record(actor, row.getPublicId().toString(), suspension);
+                    log.info("Timeout removed from user {} by moderator {} with reason: {}", targetId, actorId, reason);
+                }
+                case ALREADY_LIFTED -> log.info("User {} has no timeout for moderator {} to remove", targetId, actorId);
+            }
+            return account(row, target.bannedAt(), new Option.None<>());
+        });
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RestrictedAccount banUser(Long actorId, Long targetId, String reason) {
         Instant at = clock.instant();
-        Restricted restricted = restrict(actorId, targetId, new Suspension.Ban(reason),
-                target -> userService.ban(target, actorId, at));
-
-        recordSuspension(restricted);
-
-        log.info("User {} banned by admin {} with reason: {}", targetId, actorId, reason);
-        return account(restricted.target(), at, restricted.target().getTimeoutUntil());
+        Suspension suspension = new Suspension.Ban(reason);
+        return restrict(actorId, targetId, suspension, (actor, target, row) -> {
+            userService.ban(actor.held(), target, at);
+            recordSuspension(row, auditService.record(actor, row.getPublicId().toString(), suspension));
+            log.info("User {} banned by admin {} with reason: {}", targetId, actorId, reason);
+            return account(row, new Option.Some<>(at), target.timeoutUntil());
+        });
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RestrictedAccount unbanUser(Long actorId, Long targetId, String reason) {
-        User restricted = restrict(actorId, targetId, new Suspension.Unban(reason),
-                target -> userService.unban(target)).target();
-
-        log.info("User {} unbanned by admin {} with reason: {}", targetId, actorId, reason);
-        return account(restricted, null, restricted.getTimeoutUntil());
+        Suspension suspension = new Suspension.Unban(reason);
+        return restrict(actorId, targetId, suspension, (actor, target, row) -> {
+            switch (Lift.of(target.bannedAt())) {
+                case LIFT -> {
+                    userService.unban(target);
+                    auditService.record(actor, row.getPublicId().toString(), suspension);
+                    log.info("User {} unbanned by admin {} with reason: {}", targetId, actorId, reason);
+                }
+                case ALREADY_LIFTED -> log.info("User {} has no ban for admin {} to lift", targetId, actorId);
+            }
+            return account(row, new Option.None<>(), target.timeoutUntil());
+        });
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RestrictedAccount timeoutUserBySuffix(Long actorId, String usernameSuffix, int durationMinutes, String reason) {
         return timeoutUser(actorId, targetIdBySuffix(usernameSuffix), durationMinutes, reason);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RestrictedAccount removeTimeoutBySuffix(Long actorId, String usernameSuffix, String reason) {
         return removeTimeout(actorId, targetIdBySuffix(usernameSuffix), reason);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RestrictedAccount banUserBySuffix(Long actorId, String usernameSuffix, String reason) {
         return banUser(actorId, targetIdBySuffix(usernameSuffix), reason);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RestrictedAccount unbanUserBySuffix(Long actorId, String usernameSuffix, String reason) {
         return unbanUser(actorId, targetIdBySuffix(usernameSuffix), reason);
     }
 
-    private Restricted restrict(Long actorId, Long targetId, Suspension suspension, Consumer<User> command) {
-        User actor = requireActive(actorId);
-        PermittedRestriction permitted = moderationPolicy.requireCanRestrict(
-                actor, requireActive(targetId), suspension.action());
-        User target = permitted.target();
-
-        command.accept(target);
-
-        long actionId = auditService.record(actorId, target.getPublicId().toString(), suspension);
-
-        return new Restricted(target, actionId);
+    private RestrictedAccount restrict(Long actorId, Long targetId, Suspension suspension,
+            RestrictionCommand command) {
+        ActorAndTarget locked = accountLocks.lockActorAndTarget(actorId, targetId);
+        StaffMember actor = moderationPolicy.requireActor(locked.actor(), suspension.action());
+        OwnedAccount target = moderationPolicy.requireCanRestrict(actor, locked.target(), suspension.action());
+        return command.apply(actor, target, requireActive(targetId));
     }
 
-    private void recordSuspension(Restricted restricted) {
-        eventRecorder.recordDomainEvent(DomainEventType.ACCOUNT_SUSPENDED, restricted.target().getPublicId(),
-                Map.of("userId", restricted.target().getId(), "actionId", restricted.actionId()));
+    private void recordSuspension(User target, long actionId) {
+        eventRecorder.recordDomainEvent(DomainEventType.ACCOUNT_SUSPENDED, target.getPublicId(),
+                Map.of("userId", target.getId(), "actionId", actionId));
     }
 
-    private RestrictedAccount account(User target, @Nullable Instant bannedAt, @Nullable Instant timeoutUntil) {
-        return new RestrictedAccount(target.getUsernameSuffix(), timeoutUntil,
-                Restriction.of(bannedAt, timeoutUntil, clock.instant()));
+    private RestrictedAccount account(User target, Option<Instant> bannedAt, Option<Instant> timeoutUntil) {
+        @Nullable Instant until = timeoutUntil.stream().findFirst().orElse(null);
+        return new RestrictedAccount(target.getUsernameSuffix(), until,
+                Restriction.ofFacts(bannedAt, timeoutUntil, clock.instant()));
     }
 
     private Instant timeoutUntil(int durationMinutes) {

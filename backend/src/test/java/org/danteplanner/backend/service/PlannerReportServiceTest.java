@@ -1,8 +1,13 @@
 package org.danteplanner.backend.service;
 
+import org.danteplanner.backend.moderation.service.RestrictionCheckService;
+import org.danteplanner.backend.moderation.api.UnrestrictedMember;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.FakeAccountLocks;
 import org.danteplanner.backend.moderation.api.PriorReport;
 import org.danteplanner.backend.planner.api.Visibility;
 import org.danteplanner.backend.planner.api.PlannerThread;
+import java.time.Clock;
 import java.util.Optional;
 import org.danteplanner.backend.moderation.service.PlannerReportService;
 import org.danteplanner.backend.moderation.validation.ReportUniquenessValidator;
@@ -38,7 +43,7 @@ import org.danteplanner.backend.planner.service.PlannerModerationTargetAdapter;
  *
  * <p>Tests report creation and duplicate prevention logic in isolation using Mockito mocks.</p>
  */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class PlannerReportServiceTest {
 
     private static final long PLANNER_OWNER_ID = 41L;
@@ -59,8 +64,9 @@ class PlannerReportServiceTest {
         FakeUsers users = new FakeUsers();
         reportService = new PlannerReportService(reportRepository,
                 new PlannerModerationTargetAdapter(null,
-                        new PlannerAccessGuard(users, plannerRepository)),
-                new ReportUniquenessValidator());
+                        new PlannerAccessGuard(plannerRepository)),
+                new ReportUniquenessValidator(), new FakeAccountLocks(users),
+                new RestrictionCheckService(Clock.systemUTC()));
 
         testUser = users.add(TestDataFactory.unsavedUser(1L));
 
@@ -77,17 +83,16 @@ class PlannerReportServiceTest {
                 .thenReturn(Optional.of(new PlannerThread(plannerId, PLANNER_OWNER_ID, Visibility.SHOWN)));
             when(reportRepository.existsByUserIdAndPlannerId(testUser.getId(), plannerId))
                     .thenReturn(false);
-            when(reportRepository.insert(any(PlannerReport.class)))
-                    .thenAnswer(invocation -> invocation.getArgument(0));
+            when(reportRepository.insert(any(UnrestrictedMember.class), eq(plannerId)))
+                    .thenAnswer(invocation -> new PlannerReport(testUser.getId(), plannerId));
 
             // Act
             reportService.createReport(testUser.getId(), plannerId);
 
             // Assert
-            ArgumentCaptor<PlannerReport> captor = ArgumentCaptor.forClass(PlannerReport.class);
-            verify(reportRepository).insert(captor.capture());
-            assertThat(captor.getValue().getUserId()).isEqualTo(testUser.getId());
-            assertThat(captor.getValue().getPlannerId()).isEqualTo(plannerId);
+            ArgumentCaptor<UnrestrictedMember> reporter = ArgumentCaptor.forClass(UnrestrictedMember.class);
+            verify(reportRepository).insert(reporter.capture(), eq(plannerId));
+            assertThat(reporter.getValue().userId()).isEqualTo(testUser.getId());
         }
 
         @Test
@@ -105,7 +110,7 @@ class PlannerReportServiceTest {
                         assertThat(exception.getPlannerId()).isEqualTo(plannerId);
                         assertThat(exception.getUserId()).isEqualTo(testUser.getId());
                     });
-            verify(reportRepository, never()).insert(any());
+            verify(reportRepository, never()).insert(any(), any());
         }
 
         @Test
@@ -114,7 +119,7 @@ class PlannerReportServiceTest {
                     IntegrityViolations.duplicateEntry("planner_reports.uk_planner_report_user_planner");
             when(plannerRepository.findThread(plannerId))
                 .thenReturn(Optional.of(new PlannerThread(plannerId, PLANNER_OWNER_ID, Visibility.SHOWN)));
-            when(reportRepository.insert(any(PlannerReport.class))).thenThrow(duplicate);
+            when(reportRepository.insert(any(UnrestrictedMember.class), any())).thenThrow(duplicate);
 
             assertThatThrownBy(() -> reportService.createReport(testUser.getId(), plannerId)).isSameAs(duplicate);
         }
@@ -130,7 +135,7 @@ class PlannerReportServiceTest {
                     .withCode("PLANNER_NOT_FOUND");
 
             verify(reportRepository, never()).existsByUserIdAndPlannerId(any(), any());
-            verify(reportRepository, never()).insert(any());
+            verify(reportRepository, never()).insert(any(), any());
         }
     }
 

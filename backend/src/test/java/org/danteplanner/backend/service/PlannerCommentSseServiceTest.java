@@ -81,7 +81,7 @@ class PlannerCommentSseServiceTest {
     @BeforeEach
     void setUp() {
         objectMapper = new ObjectMapper();
-        plannerAccessGuard = new PlannerAccessGuard(null, plannerRepository);
+        plannerAccessGuard = new PlannerAccessGuard(plannerRepository);
         service = new PlannerCommentSseService(objectMapper, plannerAccessGuard, SAME_THREAD, SPREAD, CLOCK);
         plannerId = UUID.randomUUID();
         lenient().when(plannerRepository.findThread(any(UUID.class)))

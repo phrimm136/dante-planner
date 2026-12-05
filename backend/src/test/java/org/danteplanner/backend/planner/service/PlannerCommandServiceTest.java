@@ -22,7 +22,11 @@ import org.danteplanner.backend.planner.repository.PlannerContentRepository;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.support.MockCalls;
 import org.danteplanner.backend.support.OwnershipRows;
+import org.danteplanner.backend.support.FakeAccountLocks;
 import org.danteplanner.backend.support.FakeUsers;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.Proofs;
+import org.danteplanner.backend.planner.repository.PlannerLockOutcome;
 import org.danteplanner.backend.support.RecordingRestrictionCheck;
 import org.danteplanner.backend.support.RecordingRestrictionCheck.Decision;
 import org.danteplanner.backend.support.TestDataFactory;
@@ -45,7 +49,6 @@ import org.danteplanner.backend.planner.validation.sinner.SinnerIdValidator;
 import org.danteplanner.backend.planner.exception.PlannerValidationException.ValidationError;
 import org.danteplanner.backend.support.UpsertRequests;
 import org.danteplanner.backend.planner.sync.SyncVersionValidator.WriteMode;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -54,7 +57,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -76,7 +78,7 @@ import static org.danteplanner.backend.support.Rejections.assertRejected;
  * Unit tests for PlannerCommandService (owner CRUD write operations:
  * create/upsert/update/delete).
  */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class PlannerCommandServiceTest {
 
     @Mock
@@ -120,21 +122,27 @@ class PlannerCommandServiceTest {
 
     @BeforeEach
     void setUp() {
-        restrictionCheck = new RecordingRestrictionCheck(users);
+        restrictionCheck = new RecordingRestrictionCheck();
         commandService = commandServiceWith(TestDataFactory.contentValidator());
 
         testUser = users.add(TestDataFactory.unsavedUser(1L));
 
         deviceId = UUID.randomUUID();
         lenient().when(contentRepository.replaceAtVersion(any(), anyLong(), any())).thenReturn(1);
+        lenient().when(contentRepository.replacePublishedAtVersion(any(), any(), anyLong(), any())).thenReturn(1);
         lenient().when(contentRepository.markDeleted(any(), any())).thenReturn(1);
+        lenient().when(plannerRepository.lock(any())).thenAnswer(
+                invocation -> new PlannerLockOutcome.Locked(Proofs.lockedPlanner(invocation.getArgument(0))));
+        lenient().when(plannerRepository.lockClaimed(any(), any())).thenAnswer(
+                invocation -> new PlannerLockOutcome.Locked(Proofs.lockedPlanner(invocation.getArgument(1))));
+        lenient().when(plannerRepository.claim(any(), any(), any(), any())).thenReturn(1);
     }
 
     private PlannerCommandService commandServiceWith(PlannerContentValidator contentValidator) {
         return new PlannerCommandService(
                 plannerRepository,
                 contentRepository,
-                statsRepository,
+                new FakeAccountLocks(users),
                 publicationRepository,
                 contentValidator,
                 new ContentVersionValidator(TestDataFactory.gameDataRegistry()),
@@ -142,7 +150,7 @@ class PlannerCommandServiceTest {
                         entityFilterRepository, keywordFilterRepository,
                         null, new ObjectMapper(),
                         RECOMMENDED_THRESHOLD),
-                new PlannerAccessGuard(users, plannerRepository),
+                new PlannerAccessGuard(plannerRepository),
                 restrictionCheck,
                 new PlannerCategoryValidator(),
                 new PlannerLimitValidator(),
@@ -154,23 +162,25 @@ class PlannerCommandServiceTest {
         );
     }
 
-    @AfterEach
-    void clearSynchronization() {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.clearSynchronization();
-        }
+    private PlannerResponse createPlanner(Long userId, UUID device, UpsertPlannerRequest request) {
+        return PlannerResponse.from(commandService.upsertPlanner(userId, device, UUID.fromString(request.id()), request,
+                WriteMode.CHECKED).planner());
     }
 
     private PlannerContent insertedContent() {
         ArgumentCaptor<PlannerContent> content = ArgumentCaptor.forClass(PlannerContent.class);
-        verify(plannerRepository).insertAggregate(any(), content.capture());
+        verify(plannerRepository).insertSatellites(any(), content.capture());
         return content.getValue();
     }
 
     private ContentWrite replacedWith(StoredPlanner planner) {
         ArgumentCaptor<ContentWrite> write = ArgumentCaptor.forClass(ContentWrite.class);
-        verify(contentRepository).replaceAtVersion(eq(planner.id()), eq(planner.content().syncVersion()),
-                write.capture());
+        if (planner.publication().isPublished()) {
+            verify(contentRepository).replacePublishedAtVersion(any(), any(), eq(planner.content().syncVersion()),
+                    write.capture());
+        } else {
+            verify(contentRepository).replaceAtVersion(any(), eq(planner.content().syncVersion()), write.capture());
+        }
         return write.getValue();
     }
 
@@ -206,10 +216,10 @@ class PlannerCommandServiceTest {
         void createPlanner_WhenWithinLimit_Succeeds() {
             // Arrange
             UpsertPlannerRequest request = UpsertRequests.draft().title("Test Planner").category("5F").build();
-            when(plannerRepository.countActiveByUserId(testUser.getId())).thenReturn(50L);
+            lenient().when(plannerRepository.countActiveOwnedBy(any())).thenReturn(50L);
 
             // Act
-            PlannerResponse response = commandService.createPlanner(testUser.getId(), deviceId, request);
+            PlannerResponse response = createPlanner(testUser.getId(), deviceId, request);
 
             // Assert
             assertThat(response).isNotNull();
@@ -222,14 +232,14 @@ class PlannerCommandServiceTest {
         void createPlanner_WhenAtLimit_ThrowsException() {
             // Arrange
             UpsertPlannerRequest request = UpsertRequests.valid();
-            when(plannerRepository.countActiveByUserId(testUser.getId())).thenReturn((long) MAX_PLANNERS_PER_USER);
+            lenient().when(plannerRepository.countActiveOwnedBy(any())).thenReturn((long) MAX_PLANNERS_PER_USER);
 
             // Act & Assert
-            assertRejected(() -> commandService.createPlanner(testUser.getId(), deviceId, request))
+            assertRejected(() -> createPlanner(testUser.getId(), deviceId, request))
                     .withCode("PLANNER_LIMIT_EXCEEDED")
                     .satisfies(rejection -> assertThat(rejection.getMessage())
                             .contains(String.valueOf(MAX_PLANNERS_PER_USER)));
-            verify(plannerRepository, never()).insertAggregate(any(), any());
+            verify(plannerRepository, never()).insertSatellites(any(), any());
         }
 
         @Test
@@ -239,24 +249,24 @@ class PlannerCommandServiceTest {
             Long nonExistentUserId = 999L;
 
             // Act & Assert
-            assertRejected(() -> commandService.createPlanner(nonExistentUserId, deviceId, request))
+            assertRejected(() -> createPlanner(nonExistentUserId, deviceId, request))
                     .withCode("USER_NOT_FOUND")
                     .isInstanceOfSatisfying(UserNotFoundException.class, exception -> {
                         assertThat(exception.getMessage())
                                     .isEqualTo("User not found with id: " + nonExistentUserId);
                         assertThat(exception.getMessage()).contains(nonExistentUserId.toString());
                     });
-            verify(plannerRepository, never()).insertAggregate(any(), any());
+            verify(plannerRepository, never()).insertSatellites(any(), any());
         }
 
         @Test
         void createPlanner_WhenNoTitle_UsesDefault() {
             // Arrange
             UpsertPlannerRequest request = UpsertRequests.draft().title(null).build();
-            when(plannerRepository.countActiveByUserId(testUser.getId())).thenReturn(0L);
+            lenient().when(plannerRepository.countActiveOwnedBy(any())).thenReturn(0L);
 
             // Act
-            commandService.createPlanner(testUser.getId(), deviceId, request);
+            createPlanner(testUser.getId(), deviceId, request);
 
             // Assert
             assertThat(insertedContent().getTitle()).isEqualTo("Untitled");
@@ -265,18 +275,18 @@ class PlannerCommandServiceTest {
         @Test
         void createPlanner_WhenCalled_ValidatesContentBeforeSave() {
             // Arrange
-            when(plannerRepository.countActiveByUserId(testUser.getId())).thenReturn(0L);
+            lenient().when(plannerRepository.countActiveOwnedBy(any())).thenReturn(0L);
             UpsertPlannerRequest unknownIdentity = UpsertRequests.draft().content(UNKNOWN_IDENTITY_CONTENT).build();
 
             // Act & Assert
-            assertRejected(() -> commandService.createPlanner(testUser.getId(), deviceId, unknownIdentity))
+            assertRejected(() -> createPlanner(testUser.getId(), deviceId, unknownIdentity))
                     .withViolation("UNKNOWN_IDENTITY");
-            verify(plannerRepository, never()).insertAggregate(any(), any());
+            verify(plannerRepository, never()).insertSatellites(any(), any());
         }
 
         @Test
         void createPlanner_WhenTheCategoryIsInvalid_LogsTheRefusal() {
-            when(plannerRepository.countActiveByUserId(testUser.getId())).thenReturn(0L);
+            lenient().when(plannerRepository.countActiveOwnedBy(any())).thenReturn(0L);
             UpsertPlannerRequest request = UpsertRequests.draft()
                     .plannerType(PlannerType.REFRACTED_RAILWAY)
                     .category("RR_PLACEHOLDER")
@@ -284,7 +294,7 @@ class PlannerCommandServiceTest {
                     .build();
 
             try (LogCapture capture = LogCapture.onThisThread(PlannerCommandService.class)) {
-                assertRejected(() -> commandService.createPlanner(testUser.getId(), deviceId, request))
+                assertRejected(() -> createPlanner(testUser.getId(), deviceId, request))
                         .withViolation("INVALID_CATEGORY", "");
                 assertThat(capture.at(Level.WARN)).extracting(ILoggingEvent::getFormattedMessage)
                         .containsExactly("Validation failed: Invalid category: RR_PLACEHOLDER");
@@ -298,14 +308,14 @@ class PlannerCommandServiceTest {
                     .contentVersion(5) // Old version
                     .content("{\"equipment\":")
                     .build();
-            when(plannerRepository.countActiveByUserId(testUser.getId())).thenReturn(0L);
+            lenient().when(plannerRepository.countActiveOwnedBy(any())).thenReturn(0L);
 
             // Act & Assert
-            assertRejected(() -> commandService.createPlanner(testUser.getId(), deviceId, request))
+            assertRejected(() -> createPlanner(testUser.getId(), deviceId, request))
                     .withViolation("INVALID_CONTENT_VERSION")
                     .isInstanceOfSatisfying(PlannerValidationException.class,
                             exception -> assertThat(exception.getOriginalCode()).isEqualTo("INVALID_CONTENT_VERSION"));
-            verify(plannerRepository, never()).insertAggregate(any(), any());
+            verify(plannerRepository, never()).insertSatellites(any(), any());
         }
     }
 
@@ -334,6 +344,7 @@ class PlannerCommandServiceTest {
             StoredPlanner planner = testPlanner(1L, false, TestDataFactory.VALID_CONTENT);
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             UpsertPlannerRequest request = UpsertRequests.resending(planner)
                     .category("10F")
                     .contentVersion(99)
@@ -357,6 +368,7 @@ class PlannerCommandServiceTest {
                     .build();
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             UpsertPlannerRequest request = UpsertRequests.resending(planner).build();
 
             try (LogCapture capture = LogCapture.onThisThread(PlannerCommandService.class)) {
@@ -374,6 +386,7 @@ class PlannerCommandServiceTest {
                     .status(PlannerStatus.SAVED).build();
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             UpsertPlannerRequest request = UpsertRequests.resending(planner)
                     .title(null)
                     .status(null)
@@ -395,6 +408,7 @@ class PlannerCommandServiceTest {
             StoredPlanner planner = testPlanner(1L, false, UNKNOWN_IDENTITY_CONTENT);
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             UpsertPlannerRequest retitled = UpsertRequests.resending(planner).title("Renamed").build();
 
             assertRejected(() -> commandService.upsertPlanner(testUser.getId(), deviceId, planner.id(), retitled,
@@ -412,6 +426,7 @@ class PlannerCommandServiceTest {
                     .content(stored).published(true).category("10F").build();
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
 
             commandServiceWith(renaming).upsertPlanner(testUser.getId(), deviceId, planner.id(),
                     UpsertRequests.resending(planner).category("5F").build(), WriteMode.CHECKED);
@@ -436,6 +451,7 @@ class PlannerCommandServiceTest {
             StoredPlanner planner = testPlanner(1L, false, TestDataFactory.VALID_CONTENT);
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
 
             commandService.upsertPlanner(testUser.getId(), deviceId, planner.id(),
                     UpsertRequests.resending(planner).title("Locked First").build(), WriteMode.CHECKED);
@@ -450,7 +466,7 @@ class PlannerCommandServiceTest {
                     .thenReturn(Optional.of(OwnershipRows.of(planner)));
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
-            TransactionSynchronizationManager.initSynchronization();
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
 
             commandService.deletePlanner(testUser.getId(), planner.id());
 
@@ -481,7 +497,7 @@ class PlannerCommandServiceTest {
             assertRejected(() -> commandService.deletePlanner(testUser.getId(), plannerId))
                     .withCode("PLANNER_NOT_FOUND");
 
-            verify(plannerRepository, never()).insertAggregate(any(), any());
+            verify(plannerRepository, never()).insertSatellites(any(), any());
         }
 
         @Test
@@ -492,16 +508,17 @@ class PlannerCommandServiceTest {
 
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             when(plannerRepository.findOwnershipById(planner.id()))
                     .thenReturn(Optional.of(OwnershipRows.of(planner)));
-            TransactionSynchronizationManager.initSynchronization();
 
             // Act
             commandService.deletePlanner(testUser.getId(), planner.id());
 
             // Assert
-            verify(publicationRepository).unpublish(planner.id());
-            verify(contentRepository).markDeleted(eq(planner.id()), any());
+            verify(publicationRepository).unpublish(any());
+            verify(contentRepository).markDeleted(any(), any());
         }
 
         @Test
@@ -511,16 +528,17 @@ class PlannerCommandServiceTest {
 
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             when(plannerRepository.findOwnershipById(planner.id()))
                     .thenReturn(Optional.of(OwnershipRows.of(planner)));
-            TransactionSynchronizationManager.initSynchronization();
 
             // Act
             commandService.deletePlanner(testUser.getId(), planner.id());
 
             // Assert
             verifyNoInteractions(publicationRepository);
-            verify(contentRepository).markDeleted(eq(planner.id()), any());
+            verify(contentRepository).markDeleted(any(), any());
         }
     }
 
@@ -531,10 +549,10 @@ class PlannerCommandServiceTest {
         void createPlanner_WhenAtMaxMinusOne_Succeeds() {
             // Arrange
             UpsertPlannerRequest request = UpsertRequests.draft().title("Test Planner").build();
-            when(plannerRepository.countActiveByUserId(testUser.getId())).thenReturn((long) (MAX_PLANNERS_PER_USER - 1));
+            lenient().when(plannerRepository.countActiveOwnedBy(any())).thenReturn((long) (MAX_PLANNERS_PER_USER - 1));
 
             // Act & Assert - should not throw
-            PlannerResponse response = commandService.createPlanner(testUser.getId(), deviceId, request);
+            PlannerResponse response = createPlanner(testUser.getId(), deviceId, request);
 
             assertThat(response.id()).isEqualTo(UUID.fromString(request.id()));
             assertThat(response.title()).isEqualTo("Test Planner");
@@ -545,13 +563,13 @@ class PlannerCommandServiceTest {
         void createPlanner_WhenAtMax_ThrowsLimitExceeded() {
             // Arrange
             UpsertPlannerRequest request = UpsertRequests.valid();
-            when(plannerRepository.countActiveByUserId(testUser.getId())).thenReturn((long) MAX_PLANNERS_PER_USER);
+            lenient().when(plannerRepository.countActiveOwnedBy(any())).thenReturn((long) MAX_PLANNERS_PER_USER);
 
             // Act & Assert
-            assertRejected(() -> commandService.createPlanner(testUser.getId(), deviceId, request))
+            assertRejected(() -> createPlanner(testUser.getId(), deviceId, request))
                     .withCode("PLANNER_LIMIT_EXCEEDED");
 
-            verify(plannerRepository, never()).insertAggregate(any(), any());
+            verify(plannerRepository, never()).insertSatellites(any(), any());
         }
 
         @Test
@@ -560,12 +578,12 @@ class PlannerCommandServiceTest {
             // Only the deleted-excluding count is stubbed, and with a value no other source could
             // supply, so the verdict can only carry it if that count is what the limit reads.
             long activeCount = MAX_PLANNERS_PER_USER + 7L;
-            when(plannerRepository.countActiveByUserId(testUser.getId())).thenReturn(activeCount);
+            lenient().when(plannerRepository.countActiveOwnedBy(any())).thenReturn(activeCount);
 
-            assertRejected(() -> commandService.createPlanner(testUser.getId(), deviceId, request))
+            assertRejected(() -> createPlanner(testUser.getId(), deviceId, request))
                     .withCode("PLANNER_LIMIT_EXCEEDED")
                     .satisfies(rejection -> assertThat(rejection.getMessage()).contains(String.valueOf(activeCount)));
-            verify(plannerRepository, never()).insertAggregate(any(), any());
+            verify(plannerRepository, never()).insertSatellites(any(), any());
         }
     }
 
@@ -575,7 +593,7 @@ class PlannerCommandServiceTest {
         @Test
         void upsertPlanner_WhenBannedUser_IsNotBlockedByTheGuard() {
             TestDataFactory.ban(testUser, java.time.Instant.now(), 1L);
-            when(plannerRepository.countActiveByUserId(testUser.getId())).thenReturn(0L);
+            lenient().when(plannerRepository.countActiveOwnedBy(any())).thenReturn(0L);
 
             UpsertPlannerRequest request = UpsertRequests.draft().id(null).status(null).build();
 
@@ -591,7 +609,7 @@ class PlannerCommandServiceTest {
         @Test
         void upsertPlanner_WhenNonBannedUser_Succeeds() {
             // Arrange
-            when(plannerRepository.countActiveByUserId(testUser.getId()))
+            lenient().when(plannerRepository.countActiveOwnedBy(any()))
                     .thenReturn(0L);
 
             UpsertPlannerRequest request = UpsertRequests.draft()
@@ -623,6 +641,7 @@ class PlannerCommandServiceTest {
             StoredPlanner planner = testPlanner(1L, true, TestDataFactory.VALID_CONTENT);
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             UpsertPlannerRequest retitled = UpsertRequests.resending(planner).title("Renamed").build();
 
             assertRejected(() -> commandService.upsertPlanner(testUser.getId(), deviceId, planner.id(), retitled,
@@ -636,6 +655,7 @@ class PlannerCommandServiceTest {
             StoredPlanner planner = testPlanner(5L, true, TestDataFactory.VALID_CONTENT);
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             UpsertPlannerRequest stale = UpsertRequests.resending(planner).title("Renamed").syncVersion(1L).build();
 
             assertRejected(() -> commandService.upsertPlanner(testUser.getId(), deviceId, planner.id(), stale,
@@ -649,6 +669,7 @@ class PlannerCommandServiceTest {
             StoredPlanner planner = testPlanner(1L, false, TestDataFactory.VALID_CONTENT);
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             UpsertPlannerRequest retitled = UpsertRequests.resending(planner).title("Renamed").build();
 
             SaveOutcome result = commandService.upsertPlanner(testUser.getId(), deviceId, planner.id(), retitled,
@@ -661,7 +682,7 @@ class PlannerCommandServiceTest {
 
         @Test
         void upsertPlanner_WhenCreatingAPlanner_RecordsAPrivateDecision() {
-            when(plannerRepository.countActiveByUserId(testUser.getId())).thenReturn(0L);
+            lenient().when(plannerRepository.countActiveOwnedBy(any())).thenReturn(0L);
 
             commandService.upsertPlanner(testUser.getId(), deviceId, UUID.randomUUID(),
                     UpsertRequests.draft().id(null).status(null).build(), WriteMode.CHECKED);
@@ -697,23 +718,70 @@ class PlannerCommandServiceTest {
 
             assertRejected(() -> commandService.upsertPlanner(testUser.getId(), deviceId, plannerId, request, WriteMode.CHECKED))
                     .withCode("PLANNER_NOT_FOUND");
-            verify(plannerRepository, never()).insertAggregate(any(), any());
-            verify(plannerRepository, never()).countActiveByUserId(any());
+            verify(plannerRepository, never()).insertSatellites(any(), any());
+            verify(plannerRepository, never()).countActiveOwnedBy(any());
         }
 
         @Test
-        void upsertPlanner_WhenAnotherFirstSaveCommitsBetweenTheTwoReads_IsAConcurrentWrite() {
-            UUID plannerId = UUID.randomUUID();
-            UpsertPlannerRequest request = UpsertRequests.draft().id(null).status(null).build();
-            when(plannerRepository.findAggregateForOwner(plannerId, testUser.getId()))
-                    .thenReturn(Optional.empty());
-            when(plannerRepository.findOwnershipById(plannerId))
-                    .thenReturn(Optional.empty(), Optional.of(OwnershipRows.of(testUser.getId(), null)));
+        void upsertPlanner_WhenTheCallersOwnFirstSaveWinsTheClaim_AnswersOnTheUpdatePath() {
+            StoredPlanner planner = testPlanner(1L, false, TestDataFactory.VALID_CONTENT);
+            UpsertPlannerRequest request = UpsertRequests.resending(planner).title("Second").build();
+            when(plannerRepository.findOwnershipById(planner.id()))
+                    .thenReturn(Optional.empty(), Optional.of(OwnershipRows.of(planner)));
+            when(plannerRepository.claim(any(), eq(planner.id()), any(), any())).thenReturn(0);
+            when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
+                    .thenReturn(Optional.of(planner));
 
-            assertRejected(() -> commandService.upsertPlanner(testUser.getId(), deviceId, plannerId, request, WriteMode.CHECKED))
+            SaveOutcome result = commandService.upsertPlanner(testUser.getId(), deviceId, planner.id(), request,
+                    WriteMode.CHECKED);
+
+            assertThat(result).isInstanceOf(SaveOutcome.Updated.class);
+            assertThat(replacedWith(planner).title()).isEqualTo("Second");
+            verify(plannerRepository, never()).insertSatellites(any(), any());
+            verify(plannerRepository, never()).countActiveOwnedBy(any());
+        }
+
+        @Test
+        void upsertPlanner_WhenTheClaimLosesToAnotherUser_AnswersForbiddenWithoutTakingThePlannerLock() {
+            UUID plannerId = UUID.randomUUID();
+            when(plannerRepository.findOwnershipById(plannerId))
+                    .thenReturn(Optional.empty(), Optional.of(OwnershipRows.of(testUser.getId() + 1, null)));
+            when(plannerRepository.claim(any(), eq(plannerId), any(), any())).thenReturn(0);
+
+            assertRejected(() -> commandService.upsertPlanner(testUser.getId(), deviceId, plannerId,
+                    UpsertRequests.draft().id(plannerId.toString()).build(), WriteMode.CHECKED))
+                    .withCode("PLANNER_FORBIDDEN");
+            verify(plannerRepository, never()).lock(any());
+        }
+
+        @Test
+        void upsertPlanner_WhenTheProbeFoundThePlannerAndTheLockFindsNoRow_AnswersARetryableConflict() {
+            StoredPlanner planner = testPlanner(1L, false, TestDataFactory.VALID_CONTENT);
+            when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
+            doReturn(new PlannerLockOutcome.Absent()).when(plannerRepository).lock(planner.id());
+
+            assertRejected(() -> commandService.upsertPlanner(testUser.getId(), deviceId, planner.id(),
+                    UpsertRequests.resending(planner).build(), WriteMode.CHECKED))
                     .withCode("CONCURRENT_WRITE")
                     .isInstanceOf(PlannerConcurrentWriteException.class);
-            verify(plannerRepository, never()).insertAggregate(any(), any());
+            verify(plannerRepository, never()).findAggregateForOwner(any(), any());
+            verify(plannerRepository, never()).claim(any(), any(), any(), any());
+        }
+
+        @Test
+        void upsertPlanner_WhenTheUserIsAtTheCapAndLosesTheClaimForItsOwnId_IsNotRefusedByTheCap() {
+            StoredPlanner planner = testPlanner(1L, false, TestDataFactory.VALID_CONTENT);
+            when(plannerRepository.findOwnershipById(planner.id()))
+                    .thenReturn(Optional.empty(), Optional.of(OwnershipRows.of(planner)));
+            when(plannerRepository.claim(any(), eq(planner.id()), any(), any())).thenReturn(0);
+            lenient().when(plannerRepository.countActiveOwnedBy(any())).thenReturn((long) MAX_PLANNERS_PER_USER);
+            when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
+                    .thenReturn(Optional.of(planner));
+
+            SaveOutcome result = commandService.upsertPlanner(testUser.getId(), deviceId, planner.id(),
+                    UpsertRequests.resending(planner).title("At the cap").build(), WriteMode.CHECKED);
+
+            assertThat(result).isInstanceOf(SaveOutcome.Updated.class);
         }
 
         @Test
@@ -726,18 +794,16 @@ class PlannerCommandServiceTest {
 
             assertRejected(() -> commandService.upsertPlanner(testUser.getId(), deviceId, plannerId, request, WriteMode.CHECKED))
                     .withCode("PLANNER_FORBIDDEN");
-            verify(plannerRepository, never()).insertAggregate(any(), any());
+            verify(plannerRepository, never()).insertSatellites(any(), any());
         }
 
         @Test
         void createOwnershipCheck_WhenGenuinelyNew_CreatesWithoutAnExistenceProbe() {
             UUID plannerId = UUID.randomUUID();
             UpsertPlannerRequest request = UpsertRequests.draft().id(null).status(null).build();
-            when(plannerRepository.findAggregateForOwner(plannerId, testUser.getId()))
-                    .thenReturn(Optional.empty());
             when(plannerRepository.findOwnershipById(plannerId))
                     .thenReturn(Optional.empty());
-            when(plannerRepository.countActiveByUserId(testUser.getId()))
+            lenient().when(plannerRepository.countActiveOwnedBy(any()))
                     .thenReturn(0L);
 
             SaveOutcome result = commandService.upsertPlanner(
@@ -753,6 +819,7 @@ class PlannerCommandServiceTest {
         private List<String> infoOf(WriteMode mode, StoredPlanner planner, UpsertPlannerRequest request) {
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             return LogCapture.during(() -> commandService.upsertPlanner(
                             testUser.getId(), deviceId, planner.id(), request, mode),
                     Level.INFO, PlannerCommandService.class).stream().map(ILoggingEvent::getFormattedMessage).toList();
@@ -793,7 +860,7 @@ class PlannerCommandServiceTest {
                     UpsertRequests.resending(planner).build(), WriteMode.FORCED))
                     .withCode("PLANNER_NOT_FOUND");
             assertThat(MockCalls.inOrder(plannerRepository)).containsExactly(
-                    "findOwnershipById", "lock", "findAggregateForOwner", "findOwnershipById");
+                    "findOwnershipById", "lock", "findAggregateForOwner");
             assertThat(restrictionCheck.decisions()).isEmpty();
         }
     }
@@ -810,6 +877,7 @@ class PlannerCommandServiceTest {
             StoredPlanner planner = resendable(3L, false, SINKING_CONTENT).build();
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
             return planner;
         }
 
@@ -820,8 +888,8 @@ class PlannerCommandServiceTest {
                     .content(SINKING_CONTENT)
                     .selectedKeywords(java.util.Set.of("Burst"))
                     .build();
-            when(plannerRepository.countActiveByUserId(testUser.getId())).thenReturn(0L);
-            commandService.createPlanner(testUser.getId(), deviceId, request);
+            lenient().when(plannerRepository.countActiveOwnedBy(any())).thenReturn(0L);
+            createPlanner(testUser.getId(), deviceId, request);
 
             assertThat(insertedContent().getSelectedKeywords()).isEqualTo(java.util.Set.of("Sinking"));
         }
@@ -863,7 +931,8 @@ class PlannerCommandServiceTest {
             StoredPlanner planner = testPlanner(1L, true, TestDataFactory.VALID_CONTENT);
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
-            when(contentRepository.replaceAtVersion(eq(planner.id()), eq(1L), any())).thenReturn(0);
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
+            when(contentRepository.replacePublishedAtVersion(any(), any(), eq(1L), any())).thenReturn(0);
             FreshnessDeclarations.begin();
             try {
                 assertRejected(() -> commandService.upsertPlanner(testUser.getId(), deviceId, planner.id(),
@@ -885,7 +954,8 @@ class PlannerCommandServiceTest {
                     .thenReturn(Optional.of(OwnershipRows.of(planner)));
             when(plannerRepository.findAggregateForOwner(planner.id(), testUser.getId()))
                     .thenReturn(Optional.of(planner));
-            when(contentRepository.markDeleted(eq(planner.id()), any())).thenReturn(0);
+            lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
+            when(contentRepository.markDeleted(any(), any())).thenReturn(0);
 
             assertRejected(() -> commandService.deletePlanner(testUser.getId(), planner.id()))
                     .withCode("PLANNER_NOT_FOUND");

@@ -1,5 +1,14 @@
 package org.danteplanner.backend.service;
 
+import org.danteplanner.backend.moderation.api.StaffMember;
+import org.danteplanner.backend.planner.repository.LockedPlanners;
+import org.danteplanner.backend.planner.repository.PlannerLockOutcome;
+import org.danteplanner.backend.user.api.DeactivatedAccount;
+import org.danteplanner.backend.user.api.OwnedAccount;
+import java.util.Comparator;
+
+import org.danteplanner.backend.user.api.UserRole;
+import org.danteplanner.backend.support.Proofs;
 import org.danteplanner.backend.planner.repository.PlannerContentRepository;
 import org.danteplanner.backend.planner.api.Visibility;
 import java.io.IOException;
@@ -13,7 +22,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -69,6 +77,7 @@ import org.danteplanner.backend.shared.outbox.repository.DomainEventRepository;
 import org.danteplanner.backend.shared.outbox.service.DomainEventRecorder;
 import org.danteplanner.backend.support.OwnershipRows;
 import org.danteplanner.backend.support.FakeAccountLocks;
+import org.danteplanner.backend.support.ProofScope;
 import org.danteplanner.backend.support.FakeUsers;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.support.UpsertRequests;
@@ -81,7 +90,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class PlannerScopeDeclarationTest {
 
     private static final long OWNER_ID = 7L;
@@ -139,8 +148,13 @@ class PlannerScopeDeclarationTest {
         lenient().when(contentRepository.replaceAtVersion(any(), anyLong(), any())).thenReturn(1);
         lenient().when(contentRepository.migrateContent(any(), anyLong(), any(), any())).thenReturn(1);
         lenient().when(contentRepository.markDeleted(any(), any())).thenReturn(1);
-        TransactionSynchronizationManager.initSynchronization();
-        lenient().when(publicationRepository.publishFirst(any(), any())).thenReturn(1);
+        lenient().when(publicationRepository.publishFirst(any(), any(), any())).thenReturn(1);
+        lenient().when(contentRepository.replacePublishedAtVersion(any(), any(), anyLong(), any())).thenReturn(1);
+        lenient().when(plannerRepository.lock(any())).thenAnswer(
+                invocation -> new PlannerLockOutcome.Locked(Proofs.lockedPlanner(invocation.getArgument(0))));
+        lenient().when(plannerRepository.lockClaimed(any(), any())).thenAnswer(
+                invocation -> new PlannerLockOutcome.Locked(Proofs.lockedPlanner(invocation.getArgument(1))));
+        lenient().when(plannerRepository.claim(any(), any(), any(), any())).thenReturn(1);
         lenient().when(publicationRepository.unpublish(any())).thenReturn(1);
         lenient().when(publicationRepository.setOwnerNotifications(any(), any())).thenReturn(1);
         lenient().when(moderationRepository.takeDown(any(), any())).thenReturn(1);
@@ -151,11 +165,19 @@ class PlannerScopeDeclarationTest {
     @AfterEach
     void tearDown() {
         FreshnessDeclarations.clear();
-        TransactionSynchronizationManager.clearSynchronization();
     }
 
     private PlannerAccessGuard accessGuard() {
-        return new PlannerAccessGuard(users, plannerRepository);
+        return new PlannerAccessGuard(plannerRepository);
+    }
+
+    private RestrictionCheckService restrictionCheck() {
+        return new RestrictionCheckService(Clock.systemUTC());
+    }
+
+    private StaffMember moderator() {
+        return StaffMember.parse(new FakeAccountLocks(users).hold(READER_ID), UserRole.NORMAL, Instant.now())
+                .orElseThrow(refusal -> new IllegalStateException("not staff: " + refusal));
     }
 
     private DomainEventRecorder recorder() {
@@ -169,18 +191,20 @@ class PlannerScopeDeclarationTest {
     }
 
     private PlannerCommandService commandService(PlannerContentValidator contentValidator) {
-        return new PlannerCommandService(plannerRepository, contentRepository, statsRepository, publicationRepository, contentValidator,
+        return new PlannerCommandService(plannerRepository, contentRepository, new FakeAccountLocks(users), publicationRepository,
+                contentValidator,
                 new ContentVersionValidator(TestDataFactory.gameDataRegistry()), catalogService(), accessGuard(),
-                new RestrictionCheckService(users, Clock.systemUTC()), new PlannerCategoryValidator(),
+                new RestrictionCheckService(Clock.systemUTC()), new PlannerCategoryValidator(),
                 new PlannerLimitValidator(), new PlannerOwnershipValidator(), new SyncVersionValidator(), mapper, Clock.systemUTC(),
                 MAX_PLANNERS, SCHEMA_VERSION);
     }
 
     private PlannerPublishingService publishingService(PlannerContentValidator contentValidator) {
         PlannerAccessGuard accessGuard = accessGuard();
-        return new PlannerPublishingService(plannerRepository, statsRepository, publicationRepository,
+        return new PlannerPublishingService(plannerRepository, restrictionCheck(), statsRepository, publicationRepository,
                 moderationRepository, commandService(contentValidator), contentValidator, catalogService(),
-                new PlannerSubscriptionService(subscriptionRepository, accessGuard, Clock.systemUTC()),
+                new PlannerSubscriptionService(subscriptionRepository, accessGuard, new FakeAccountLocks(users), restrictionCheck(),
+                        Clock.systemUTC()),
                 accessGuard, new FakeAccountLocks(users), new PlannerOwnershipValidator(), new PlannerPublishValidator(),
                 new PlannerCategoryValidator(), recorder(), Clock.fixed(Instant.parse("2026-11-23T00:00:00Z"), ZoneOffset.UTC));
     }
@@ -210,18 +234,18 @@ class PlannerScopeDeclarationTest {
     }
 
     @Test
-    void upsertAggregate_WhenThePlannerIsNew_DeclaresItsPlannerAndItsOwner() {
+    void upsertPlanner_WhenThePlannerIsNew_DeclaresItsPlannerAndItsOwner() {
         UUID id = UUID.randomUUID();
 
         commandService(TestDataFactory.contentValidator())
-                .upsertAggregate(OWNER_ID, UUID.randomUUID(), id, UpsertRequests.draft().build(), WriteMode.CHECKED);
+                .upsertPlanner(OWNER_ID, UUID.randomUUID(), id, UpsertRequests.draft().build(), WriteMode.CHECKED);
 
         assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
                 new FreshnessScope.Planner(id), new FreshnessScope.User(OWNER_ID));
     }
 
     @Test
-    void upsertAggregate_WhenAPublishedPlannerChanges_DeclaresItsPlannerItsOwnerAndGlobal() {
+    void upsertPlanner_WhenAPublishedPlannerChanges_DeclaresItsPlannerItsOwnerAndGlobal() {
         StoredPlanner planner = planner(true);
 
         edit(planner);
@@ -232,7 +256,7 @@ class PlannerScopeDeclarationTest {
     }
 
     @Test
-    void upsertAggregate_WhenADraftChanges_DeclaresItsPlannerAndItsOwnerOnly() {
+    void upsertPlanner_WhenADraftChanges_DeclaresItsPlannerAndItsOwnerOnly() {
         StoredPlanner planner = planner(false);
 
         edit(planner);
@@ -246,7 +270,7 @@ class PlannerScopeDeclarationTest {
         lenient().when(plannerRepository.findOwnershipById(planner.id()))
                 .thenReturn(Optional.of(OwnershipRows.of(planner)));
 
-        commandService(TestDataFactory.contentValidator()).upsertAggregate(OWNER_ID, UUID.randomUUID(), planner.id(),
+        commandService(TestDataFactory.contentValidator()).upsertPlanner(OWNER_ID, UUID.randomUUID(), planner.id(),
                 UpsertRequests.draft().id(planner.id().toString()).title("edited-" + UUID.randomUUID()).build(),
                 WriteMode.FORCED);
     }
@@ -304,7 +328,7 @@ class PlannerScopeDeclarationTest {
     void withdrawFromPublicView_WhenItTakesThePlannerDown_DeclaresItsPlannerAndGlobal() {
         StoredPlanner planner = stored(planner(true));
 
-        publishingService(TestDataFactory.contentValidator()).withdrawFromPublicView(planner.id(),
+        publishingService(TestDataFactory.contentValidator()).withdrawFromPublicView(moderator(), planner.id(),
                 new ModeratorAction.TakeDown());
 
         assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
@@ -315,8 +339,8 @@ class PlannerScopeDeclarationTest {
     void changeRecommendedListing_WhenItHidesThePlanner_DeclaresGlobalOnly() {
         StoredPlanner planner = stored(planner(true));
 
-        publishingService(TestDataFactory.contentValidator()).changeRecommendedListing(planner.id(),
-                new ModeratorAction.Hide(READER_ID, "freshness"));
+        publishingService(TestDataFactory.contentValidator()).changeRecommendedListing(moderator(), planner.id(),
+                new ModeratorAction.Hide("freshness"));
 
         assertThat(FreshnessDeclarations.declared()).containsExactly(new FreshnessScope.Global());
     }
@@ -338,9 +362,10 @@ class PlannerScopeDeclarationTest {
                 .thenReturn(Optional.of(new PublishedPlannerRow(planner, TestDataFactory.profileOf(owner), Visibility.SHOWN)));
         PlannerAccessGuard accessGuard = accessGuard();
         PlannerEngagementService engagement = new PlannerEngagementService(voteRepository,
-                new PlannerStatsService(statsRepository), catalogService(), recorder(), accessGuard,
+                new PlannerStatsService(statsRepository), new FakeAccountLocks(users), restrictionCheck(), recorder(),
+                accessGuard,
                 new PlannerReportService(reportRepository, new PlannerModerationTargetAdapter(null, accessGuard),
-                        new ReportUniquenessValidator()),
+                        new ReportUniquenessValidator(), new FakeAccountLocks(users), restrictionCheck()),
                 Clock.systemUTC(), RECOMMENDED_THRESHOLD);
         when(voteRepository.insertIgnore(any(), any(), any(), any())).thenReturn(1);
 
@@ -352,20 +377,22 @@ class PlannerScopeDeclarationTest {
 
     @Test
     void accountDeactivated_WhenTheOwnerHasPublishedPlanners_DeclaresGlobalOnly() {
-        when(plannerRepository.findPublishedIdsOwnedBy(OWNER_ID))
-                .thenReturn(List.of(UUID.randomUUID(), UUID.randomUUID()));
+        List<UUID> published = List.of(UUID.randomUUID(), UUID.randomUUID());
+        when(plannerRepository.findPublishedIdsOwnedBy(OWNER_ID)).thenReturn(published);
+        when(plannerRepository.lockAllOwnedBy(any(OwnedAccount.class))).thenAnswer(invocation -> locked(published));
 
-        catalogService().accountDeactivated(OWNER_ID);
+        catalogService().accountDeactivated(Proofs.ownedAccount(OWNER_ID, UserRole.NORMAL));
 
         assertThat(FreshnessDeclarations.declared()).containsExactly(new FreshnessScope.Global());
     }
 
     @Test
     void accountReactivated_WhenTheOwnerHasPublishedPlanners_DeclaresGlobalOnly() {
-        when(plannerRepository.findPublishedIdsOwnedBy(OWNER_ID))
-                .thenReturn(List.of(UUID.randomUUID(), UUID.randomUUID()));
+        List<UUID> published = List.of(UUID.randomUUID(), UUID.randomUUID());
+        when(plannerRepository.findPublishedIdsOwnedBy(OWNER_ID)).thenReturn(published);
+        when(plannerRepository.lockAllOwnedBy(any(DeactivatedAccount.class))).thenAnswer(invocation -> locked(published));
 
-        catalogService().accountReactivated(OWNER_ID);
+        catalogService().accountReactivated(Proofs.deactivatedAccount(OWNER_ID, Instant.parse("2027-01-01T00:00:00Z")));
 
         assertThat(FreshnessDeclarations.declared()).containsExactly(new FreshnessScope.Global());
     }
@@ -388,6 +415,13 @@ class PlannerScopeDeclarationTest {
         assertThat(FreshnessDeclarations.declared()).containsExactly(new FreshnessScope.Planner(plannerId));
     }
 
+    private static <L> LockedPlanners<L> locked(List<UUID> ids) {
+        return Proofs.lockedPlanners(OWNER_ID, ids.stream()
+                .sorted(Comparator.comparing(UUID::getMostSignificantBits, Long::compareUnsigned)
+                        .thenComparing(UUID::getLeastSignificantBits, Long::compareUnsigned))
+                .toList());
+    }
+
     private UUID publishedThread() {
         UUID plannerId = UUID.randomUUID();
         when(plannerRepository.findThread(plannerId))
@@ -396,6 +430,7 @@ class PlannerScopeDeclarationTest {
     }
 
     private PlannerSubscriptionService subscriptionService() {
-        return new PlannerSubscriptionService(subscriptionRepository, accessGuard(), Clock.systemUTC());
+        return new PlannerSubscriptionService(subscriptionRepository, accessGuard(), new FakeAccountLocks(users),
+                restrictionCheck(), Clock.systemUTC());
     }
 }

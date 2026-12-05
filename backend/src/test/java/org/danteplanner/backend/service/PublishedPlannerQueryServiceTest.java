@@ -91,14 +91,14 @@ class PublishedPlannerQueryServiceTest {
 
     @BeforeEach
     void setUp() {
-        PlannerAccessGuard accessGuard = new PlannerAccessGuard(null, plannerRepository);
+        PlannerAccessGuard accessGuard = new PlannerAccessGuard(plannerRepository);
 
         publishedQueryService = new PublishedPlannerQueryService(
                 plannerRepository,
                 catalogRepository,
                 plannerVoteRepository,
-                new PlannerSubscriptionService(subscriptionRepository, accessGuard, Clock.systemUTC()),
-                new PlannerReportService(reportRepository, null, null),
+                new PlannerSubscriptionService(subscriptionRepository, accessGuard, null, null, Clock.systemUTC()),
+                new PlannerReportService(reportRepository, null, null, null, null),
                 null,
                 plannerStatsRepository,
                 accessGuard,

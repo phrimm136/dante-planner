@@ -4,10 +4,11 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.danteplanner.backend.shared.failure.Parsed;
+import org.danteplanner.backend.user.api.HeldAccount;
 import org.danteplanner.backend.user.api.LastAdministratorException;
+import org.danteplanner.backend.user.api.OwnedAccount;
 import org.danteplanner.backend.user.api.RoleShift;
 import org.danteplanner.backend.user.api.UserRole;
-import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.exception.RoleUnchangedException;
 import org.danteplanner.backend.user.exception.UserForbiddenException;
 import org.danteplanner.backend.user.repository.UserRepository;
@@ -24,16 +25,15 @@ public class RoleChangeValidator {
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class AllowedRoleChange {
 
-        private final User target;
         private final UserRole newRole;
 
         private static AllowedRoleChange of(RankDecision.Allowed allowed) {
-            return new AllowedRoleChange(allowed.target(), allowed.newRole());
+            return new AllowedRoleChange(allowed.newRole());
         }
 
         private static AllowedRoleChange of(RankDecision.DemotesAdministrator demotion, long activeAdministrators) {
             refuseLastAdministrator(activeAdministrators);
-            return new AllowedRoleChange(demotion.target(), demotion.newRole());
+            return new AllowedRoleChange(demotion.newRole());
         }
     }
 
@@ -44,13 +44,13 @@ public class RoleChangeValidator {
 
         private final Long userId;
 
-        private static DeletableAccount of(User user) {
-            return new DeletableAccount(user.getId());
+        private static DeletableAccount of(OwnedAccount account) {
+            return new DeletableAccount(account.userId());
         }
 
-        private static DeletableAccount ofAdministrator(User user, long activeAdministrators) {
+        private static DeletableAccount ofAdministrator(OwnedAccount account, long activeAdministrators) {
             refuseLastAdministrator(activeAdministrators);
-            return new DeletableAccount(user.getId());
+            return new DeletableAccount(account.userId());
         }
     }
 
@@ -73,32 +73,36 @@ public class RoleChangeValidator {
         record Unchanged(UserRole role) implements RankDecision {
         }
 
-        record Allowed(User target, UserRole newRole) implements RankDecision {
+        record Allowed(UserRole newRole) implements RankDecision {
         }
 
-        record DemotesAdministrator(User target, UserRole newRole) implements RankDecision {
+        record DemotesAdministrator(UserRole newRole) implements RankDecision {
         }
 
-        static RankDecision of(User actor, User target, UserRole newRole) {
-            if (newRole.outranks(actor.getRole())) {
+        static RankDecision of(Parties parties, UserRole newRole) {
+            if (newRole.outranks(parties.actorRole())) {
                 return new Refused(RankRefusal.GRANT_ABOVE_OWN);
             }
-            boolean self = actor.getId().equals(target.getId());
-            if (!self && target.getRole().hasRankAtLeast(actor.getRole())) {
+            boolean self = parties.actorId() == parties.targetId();
+            if (!self && parties.targetRole().hasRankAtLeast(parties.actorRole())) {
                 return new Refused(RankRefusal.TARGET_NOT_BELOW);
             }
-            return switch (RoleShift.of(target.getRole(), newRole)) {
+            return switch (RoleShift.of(parties.targetRole(), newRole)) {
                 case SAME -> new Unchanged(newRole);
-                case PROMOTED -> new Allowed(target, newRole);
-                case DEMOTED -> target.getRole() == UserRole.ADMIN
-                        ? new DemotesAdministrator(target, newRole)
-                        : new Allowed(target, newRole);
+                case PROMOTED -> new Allowed(newRole);
+                case DEMOTED -> parties.targetRole() == UserRole.ADMIN
+                        ? new DemotesAdministrator(newRole)
+                        : new Allowed(newRole);
             };
         }
     }
 
-    public AllowedRoleChange requireCanChangeRole(User actor, User target, UserRole newRole) {
-        return switch (RankDecision.of(actor, target, newRole)) {
+    private record Parties(long actorId, UserRole actorRole, long targetId, UserRole targetRole) {
+    }
+
+    public AllowedRoleChange requireCanChangeRole(HeldAccount actor, OwnedAccount target, UserRole newRole) {
+        Parties parties = new Parties(actor.userId(), actor.role(), target.userId(), target.role());
+        return switch (RankDecision.of(parties, newRole)) {
             case RankDecision.Refused refused -> throw new UserForbiddenException(refused.refusal().message);
             case RankDecision.Unchanged unchanged -> throw new RoleUnchangedException(unchanged.role());
             case RankDecision.Allowed allowed -> AllowedRoleChange.of(allowed);
@@ -107,10 +111,10 @@ public class RoleChangeValidator {
         };
     }
 
-    public DeletableAccount requireDeletable(User user) {
-        return user.getRole() == UserRole.ADMIN
-                ? DeletableAccount.ofAdministrator(user, activeAdministrators())
-                : DeletableAccount.of(user);
+    public DeletableAccount requireDeletable(OwnedAccount account) {
+        return account.role() == UserRole.ADMIN
+                ? DeletableAccount.ofAdministrator(account, activeAdministrators())
+                : DeletableAccount.of(account);
     }
 
     private long activeAdministrators() {

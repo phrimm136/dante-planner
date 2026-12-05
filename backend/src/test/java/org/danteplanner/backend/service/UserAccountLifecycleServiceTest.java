@@ -1,4 +1,8 @@
 package org.danteplanner.backend.service;
+import org.danteplanner.backend.support.AccountMatchers;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.FakeUsers;
+import org.danteplanner.backend.support.FakeAccountLocks;
 import org.danteplanner.backend.user.service.UserAccountLifecycleService;
 import org.danteplanner.backend.user.service.UserAccountLifecycleService.PurgeOutcome;
 import org.danteplanner.backend.user.validation.RoleChangeValidator;
@@ -27,7 +31,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -40,7 +43,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * <p>Tests soft-delete, reactivation, and hard-delete functionality.</p>
  */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 @ExtendWith(ScriptedFailuresCheck.class)
 class UserAccountLifecycleServiceTest {
 
@@ -48,6 +51,10 @@ class UserAccountLifecycleServiceTest {
 
     @Mock
     private UserRepository userRepository;
+
+    private final FakeUsers accounts = new FakeUsers();
+
+    private final FakeAccountLocks accountLocks = new FakeAccountLocks(accounts);
 
     private final List<Object> journal = new ArrayList<>();
 
@@ -67,6 +74,7 @@ class UserAccountLifecycleServiceTest {
     void setUp() {
         lifecycleService = new UserAccountLifecycleService(
                 userRepository,
+                accountLocks,
                 List.of(firstParticipant, secondParticipant),
                 sessionEndHandler,
                 new RoleChangeValidator(userRepository), Clock.systemUTC(),
@@ -77,7 +85,7 @@ class UserAccountLifecycleServiceTest {
     }
 
     private void journalUserRowDeletion() {
-        doAnswer(invocation -> journal.add(USER_ROW_DELETED)).when(userRepository).delete(testUser);
+        doAnswer(invocation -> journal.add(USER_ROW_DELETED)).when(userRepository).purge(AccountMatchers.purgeable(testUser.getId()));
     }
 
     @Nested
@@ -86,15 +94,15 @@ class UserAccountLifecycleServiceTest {
         @Test
         void deleteAccount_WhenFirstDeletion_SetsDeletedAtAndScheduledDate() {
             // Arrange
-            when(userRepository.findWithLockById(testUser.getId())).thenReturn(Optional.of(testUser));
-            when(userRepository.softDelete(eq(testUser.getId()), any(), any())).thenReturn(1);
+            accounts.add(testUser);
+            when(userRepository.softDelete(AccountMatchers.owned(testUser.getId()), any(), any())).thenReturn(1);
 
             // Act
             Instant scheduledDate = lifecycleService.deleteAccount(testUser.getId());
 
             // Assert
             assertThat(scheduledDate).isNotNull();
-            verify(userRepository).softDelete(eq(testUser.getId()), any(Instant.class), eq(scheduledDate));
+            verify(userRepository).softDelete(AccountMatchers.owned(testUser.getId()), any(Instant.class), eq(scheduledDate));
 
             // Verify scheduled date is approximately 30 days from now
             Instant expectedScheduleMin = Instant.now().plus(Duration.ofDays(GRACE_PERIOD_DAYS - 1));
@@ -114,7 +122,7 @@ class UserAccountLifecycleServiceTest {
             Instant existingScheduledAt = Instant.now().plus(Duration.ofDays(25));
             TestDataFactory.softDelete(testUser, Instant.now(), existingScheduledAt);
 
-            when(userRepository.findWithLockById(testUser.getId())).thenReturn(Optional.of(testUser));
+            accounts.add(testUser);
 
             // Act
             Instant scheduledDate = lifecycleService.deleteAccount(testUser.getId());
@@ -127,7 +135,7 @@ class UserAccountLifecycleServiceTest {
         @Test
         void deleteAccount_WhenTheLastActiveAdminWithdraws_ThrowsLastAdministrator() {
             User admin = TestDataFactory.unsavedUser(UserRole.ADMIN);
-            when(userRepository.findWithLockById(admin.getId())).thenReturn(Optional.of(admin));
+            accounts.add(admin);
             when(userRepository.countByRoleAndDeletedAtIsNull(UserRole.ADMIN)).thenReturn(1L);
 
             assertRejected(() -> lifecycleService.deleteAccount(admin.getId())).withCode("LAST_ADMINISTRATOR");
@@ -139,13 +147,13 @@ class UserAccountLifecycleServiceTest {
         @Test
         void deleteAccount_WhenAnotherActiveAdminRemains_SoftDeletesTheAdmin() {
             User admin = TestDataFactory.unsavedUser(UserRole.ADMIN);
-            when(userRepository.findWithLockById(admin.getId())).thenReturn(Optional.of(admin));
+            accounts.add(admin);
             when(userRepository.countByRoleAndDeletedAtIsNull(UserRole.ADMIN)).thenReturn(2L);
-            when(userRepository.softDelete(eq(admin.getId()), any(), any())).thenReturn(1);
+            when(userRepository.softDelete(AccountMatchers.owned(admin.getId()), any(), any())).thenReturn(1);
 
             lifecycleService.deleteAccount(admin.getId());
 
-            verify(userRepository).softDelete(eq(admin.getId()), any(), any());
+            verify(userRepository).softDelete(AccountMatchers.owned(admin.getId()), any(), any());
             assertThat(journal).containsExactly(
                     new Call(firstParticipant, Event.DEACTIVATED, admin.getId(), null),
                     new Call(secondParticipant, Event.DEACTIVATED, admin.getId(), null),
@@ -157,7 +165,7 @@ class UserAccountLifecycleServiceTest {
             User admin = TestDataFactory.unsavedUser(UserRole.ADMIN);
             Instant existingScheduledAt = Instant.now().plus(Duration.ofDays(25));
             TestDataFactory.softDelete(admin, Instant.now(), existingScheduledAt);
-            when(userRepository.findWithLockById(admin.getId())).thenReturn(Optional.of(admin));
+            accounts.add(admin);
 
             assertThat(lifecycleService.deleteAccount(admin.getId())).isEqualTo(existingScheduledAt);
             assertThat(journal).isEmpty();
@@ -165,8 +173,8 @@ class UserAccountLifecycleServiceTest {
 
         @Test
         void deleteAccount_WhenEndingSessionsFails_Propagates() {
-            when(userRepository.findWithLockById(testUser.getId())).thenReturn(Optional.of(testUser));
-            when(userRepository.softDelete(eq(testUser.getId()), any(), any())).thenReturn(1);
+            accounts.add(testUser);
+            when(userRepository.softDelete(AccountMatchers.owned(testUser.getId()), any(), any())).thenReturn(1);
             RedisConnectionFailureException unreachable = new RedisConnectionFailureException("token store unreachable");
             sessionEndHandler.failNext(RecordingSessionEndHandler.Operation.END_ALL_SESSIONS, unreachable);
 
@@ -181,7 +189,6 @@ class UserAccountLifecycleServiceTest {
         void deleteAccount_WhenUserNotFound_ThrowsException() {
             // Arrange
             Long nonExistentId = 999L;
-            when(userRepository.findWithLockById(nonExistentId)).thenReturn(Optional.empty());
 
             // Act & Assert
             assertRejected(() -> lifecycleService.deleteAccount(nonExistentId))
@@ -201,14 +208,14 @@ class UserAccountLifecycleServiceTest {
             TestDataFactory.softDelete(testUser, Instant.now(), Instant.now().plus(Duration.ofDays(30)));
             assertThat(testUser.isDeleted()).isTrue();
 
-            when(userRepository.findWithLockById(testUser.getId())).thenReturn(Optional.of(testUser));
-            when(userRepository.reactivate(eq(testUser.getId()), any())).thenReturn(1);
+            accounts.add(testUser);
+            when(userRepository.reactivate(AccountMatchers.deactivated(testUser.getId()), any())).thenReturn(1);
 
             // Act
             lifecycleService.reactivateAccount(testUser.getId());
 
             // Assert
-            verify(userRepository).reactivate(eq(testUser.getId()), any(Instant.class));
+            verify(userRepository).reactivate(AccountMatchers.deactivated(testUser.getId()), any(Instant.class));
             assertThat(firstParticipant.calls())
                     .containsExactly(new Call(firstParticipant, Event.REACTIVATED, testUser.getId(), null));
             assertThat(secondParticipant.calls())
@@ -219,7 +226,6 @@ class UserAccountLifecycleServiceTest {
         void reactivateAccount_WhenUserNotFound_ThrowsException() {
             // Arrange
             Long nonExistentId = 999L;
-            when(userRepository.findWithLockById(nonExistentId)).thenReturn(Optional.empty());
 
             // Act & Assert
             assertRejected(() -> lifecycleService.reactivateAccount(nonExistentId))
@@ -234,7 +240,7 @@ class UserAccountLifecycleServiceTest {
             // Arrange - user is not deleted
             assertThat(testUser.isDeleted()).isFalse();
 
-            when(userRepository.findWithLockById(testUser.getId())).thenReturn(Optional.of(testUser));
+            accounts.add(testUser);
 
             // Act
             lifecycleService.reactivateAccount(testUser.getId());
@@ -250,8 +256,7 @@ class UserAccountLifecycleServiceTest {
 
         @Test
         void performHardDelete_WhenPurgeable_ReassignsEverywhereBeforeAnyDeletion() {
-            when(userRepository.findWithLockPurgeable(eq(testUser.getId()), any(Instant.class)))
-                    .thenReturn(Optional.of(testUser));
+            accounts.add(purgeable(testUser));
             journalUserRowDeletion();
 
             lifecycleService.performHardDelete(testUser.getId(), Instant.now());
@@ -269,8 +274,7 @@ class UserAccountLifecycleServiceTest {
 
         @Test
         void performHardDelete_WhenEndingSessionsFails_StillPurges() {
-            when(userRepository.findWithLockPurgeable(eq(testUser.getId()), any(Instant.class)))
-                    .thenReturn(Optional.of(testUser));
+            accounts.add(purgeable(testUser));
             RedisConnectionFailureException unreachable = new RedisConnectionFailureException("token store unreachable");
             sessionEndHandler.failNext(RecordingSessionEndHandler.Operation.END_ALL_SESSIONS, unreachable);
             journalUserRowDeletion();
@@ -288,14 +292,17 @@ class UserAccountLifecycleServiceTest {
 
         @Test
         void performHardDelete_WhenNoLongerPurgeable_SkipsWithoutDeleting() {
-            when(userRepository.findWithLockPurgeable(eq(testUser.getId()), any(Instant.class)))
-                    .thenReturn(Optional.empty());
 
             PurgeOutcome outcome = lifecycleService.performHardDelete(testUser.getId(), Instant.now());
 
             assertThat(outcome).isEqualTo(PurgeOutcome.NO_LONGER_ELIGIBLE);
-            verify(userRepository, never()).delete(any(User.class));
+            verify(userRepository, never()).purge(any());
             assertThat(journal).isEmpty();
         }
+    }
+
+    private static User purgeable(User user) {
+        TestDataFactory.softDelete(user, Instant.now().minusSeconds(172_800), Instant.now().minusSeconds(86_400));
+        return user;
     }
 }

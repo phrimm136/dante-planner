@@ -1,5 +1,9 @@
 package org.danteplanner.backend.planner.service;
 
+import org.danteplanner.backend.user.api.PurgeableAccount;
+
+import org.danteplanner.backend.support.Proofs;
+import org.danteplanner.backend.support.ProofScope;
 import org.danteplanner.backend.planner.repository.PlannerCatalogRepository;
 import org.danteplanner.backend.planner.repository.PlannerContentRepository;
 import org.danteplanner.backend.planner.repository.PlannerEntityFilterRepository;
@@ -22,12 +26,15 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class PlannerAccountPurgeServiceTest {
 
     private static final Long USER_ID = 123L;
@@ -54,17 +61,19 @@ class PlannerAccountPurgeServiceTest {
                 plannerPublicationRepository, plannerModerationRepository, plannerStatsRepository,
                 plannerCatalogRepository, plannerEntityFilterRepository, plannerKeywordFilterRepository,
                 plannerVoteRepository, plannerReportPurge);
+        lenient().when(plannerRepository.lockAllOwnedBy(any(PurgeableAccount.class)))
+                .thenAnswer(invocation -> Proofs.lockedPlanners(USER_ID, List.of()));
     }
 
     @Test
     void reassignToSentinel_WhenSentinelAlreadyVoted_DeletesCollisionsFirst() {
-        purgeService.reassignToSentinel(USER_ID, SENTINEL_ID);
+        purgeService.reassignToSentinel(Proofs.purgeableAccount(USER_ID), SENTINEL_ID);
 
         // Reassigning a vote the sentinel already cast on the same planner would duplicate the
         // composite key, so the collision has to be dropped before the reassignment runs.
         var inOrder = inOrder(plannerVoteRepository);
-        inOrder.verify(plannerVoteRepository).deleteVotesCollidingWithSentinel(USER_ID, SENTINEL_ID);
-        inOrder.verify(plannerVoteRepository).reassignUserVotes(USER_ID, SENTINEL_ID);
+        inOrder.verify(plannerVoteRepository).deleteVotesCollidingWithSentinel(any(), eq(SENTINEL_ID));
+        inOrder.verify(plannerVoteRepository).reassignUserVotes(any(), eq(SENTINEL_ID));
     }
 
     @Test
@@ -72,20 +81,21 @@ class PlannerAccountPurgeServiceTest {
         List<UUID> plannerIds = List.of(UUID.randomUUID());
         when(plannerRepository.findIdsByUserId(USER_ID)).thenReturn(plannerIds);
 
-        purgeService.deleteOwnedData(USER_ID);
+        purgeService.deleteOwnedData(Proofs.purgeableAccount(USER_ID));
 
         // None of these carry an FK to the planner core, so none is removed by the cascade; every
         // one left behind here outlives the planner it describes.
-        var inOrder = inOrder(plannerEntityFilterRepository,
+        var inOrder = inOrder(plannerRepository, plannerEntityFilterRepository,
                 plannerKeywordFilterRepository, plannerCatalogRepository, plannerStatsRepository,
                 plannerModerationRepository, plannerPublicationRepository, plannerContentRepository);
-        inOrder.verify(plannerEntityFilterRepository).deleteAllByPlannerIds(plannerIds);
-        inOrder.verify(plannerKeywordFilterRepository).deleteAllByPlannerIds(plannerIds);
-        inOrder.verify(plannerCatalogRepository).deleteAllByPlannerIds(plannerIds);
-        inOrder.verify(plannerStatsRepository).deleteAllByPlannerIds(plannerIds);
-        inOrder.verify(plannerModerationRepository).deleteAllByPlannerIds(plannerIds);
-        inOrder.verify(plannerPublicationRepository).deleteAllByPlannerIds(plannerIds);
-        inOrder.verify(plannerContentRepository).deleteAllByPlannerIds(plannerIds);
+        inOrder.verify(plannerRepository).lockAllOwnedBy(any(PurgeableAccount.class));
+        inOrder.verify(plannerEntityFilterRepository).deleteAllOwnedBy(any());
+        inOrder.verify(plannerKeywordFilterRepository).deleteAllOwnedBy(any());
+        inOrder.verify(plannerCatalogRepository).deleteAllOwnedBy(any());
+        inOrder.verify(plannerStatsRepository).deleteAllOwnedBy(any());
+        inOrder.verify(plannerModerationRepository).deleteAllOwnedBy(any());
+        inOrder.verify(plannerPublicationRepository).deleteAllOwnedBy(any());
+        inOrder.verify(plannerContentRepository).deleteAllOwnedBy(any());
     }
 
     @Test
@@ -94,25 +104,25 @@ class PlannerAccountPurgeServiceTest {
         when(plannerRepository.findIdsByUserId(USER_ID)).thenReturn(owned);
         doAnswer(invocation -> {
             journal.add("entity filters deleted");
-            return null;
-        }).when(plannerEntityFilterRepository).deleteAllByPlannerIds(owned);
+            return 0;
+        }).when(plannerEntityFilterRepository).deleteAllOwnedBy(any());
         doAnswer(invocation -> {
             journal.add("content deleted");
-            return null;
-        }).when(plannerContentRepository).deleteAllByPlannerIds(owned);
+            return 0;
+        }).when(plannerContentRepository).deleteAllOwnedBy(any());
 
-        purgeService.deleteOwnedData(USER_ID);
+        purgeService.deleteOwnedData(Proofs.purgeableAccount(USER_ID));
 
         // Reports hold no-action FKs to the rows the sweep and the cascade remove, so they go first.
         assertThat(journal).containsExactly(
-                new FakeReportPurge.DeleteReportsFor(owned), "entity filters deleted", "content deleted");
+                new FakeReportPurge.DeleteReportsFor(USER_ID), "entity filters deleted", "content deleted");
     }
 
     @Test
     void deleteOwnedData_WhenTheOwnerHasNoPlanners_DeletesNothing() {
         when(plannerRepository.findIdsByUserId(USER_ID)).thenReturn(List.of());
 
-        purgeService.deleteOwnedData(USER_ID);
+        purgeService.deleteOwnedData(Proofs.purgeableAccount(USER_ID));
 
         assertThat(plannerReportPurge.calls()).isEmpty();
         verifyNoInteractions(plannerEntityFilterRepository, plannerContentRepository);
@@ -122,24 +132,24 @@ class PlannerAccountPurgeServiceTest {
     void deleteOwnedData_WhenPlannersAreOwned_DeletesProjectionsWithoutAViewDelete() {
         List<UUID> owned = List.of(UUID.randomUUID(), UUID.randomUUID());
         when(plannerRepository.findIdsByUserId(USER_ID)).thenReturn(owned);
-        doAnswer(journals("entity filter")).when(plannerEntityFilterRepository).deleteAllByPlannerIds(owned);
-        doAnswer(journals("keyword filter")).when(plannerKeywordFilterRepository).deleteAllByPlannerIds(owned);
-        doAnswer(journals("catalog")).when(plannerCatalogRepository).deleteAllByPlannerIds(owned);
-        doAnswer(journals("stats")).when(plannerStatsRepository).deleteAllByPlannerIds(owned);
-        doAnswer(journals("moderation")).when(plannerModerationRepository).deleteAllByPlannerIds(owned);
-        doAnswer(journals("publication")).when(plannerPublicationRepository).deleteAllByPlannerIds(owned);
-        doAnswer(journals("content")).when(plannerContentRepository).deleteAllByPlannerIds(owned);
+        doAnswer(journals("entity filter")).when(plannerEntityFilterRepository).deleteAllOwnedBy(any());
+        doAnswer(journals("keyword filter")).when(plannerKeywordFilterRepository).deleteAllOwnedBy(any());
+        doAnswer(journals("catalog")).when(plannerCatalogRepository).deleteAllOwnedBy(any());
+        doAnswer(journals("stats")).when(plannerStatsRepository).deleteAllOwnedBy(any());
+        doAnswer(journals("moderation")).when(plannerModerationRepository).deleteAllOwnedBy(any());
+        doAnswer(journals("publication")).when(plannerPublicationRepository).deleteAllOwnedBy(any());
+        doAnswer(journals("content")).when(plannerContentRepository).deleteAllOwnedBy(any());
 
-        purgeService.deleteOwnedData(USER_ID);
+        purgeService.deleteOwnedData(Proofs.purgeableAccount(USER_ID));
 
-        assertThat(journal).containsExactly(new FakeReportPurge.DeleteReportsFor(owned), "entity filter",
+        assertThat(journal).containsExactly(new FakeReportPurge.DeleteReportsFor(USER_ID), "entity filter",
                 "keyword filter", "catalog", "stats", "moderation", "publication", "content");
     }
 
-    private Answer<Void> journals(String entry) {
+    private Answer<Integer> journals(String entry) {
         return invocation -> {
             journal.add(entry);
-            return null;
+            return 0;
         };
     }
 }

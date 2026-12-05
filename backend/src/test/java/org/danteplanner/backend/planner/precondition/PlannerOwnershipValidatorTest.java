@@ -42,8 +42,10 @@ class PlannerOwnershipValidatorTest {
 
     private static final String CONCURRENT_WRITE = "CONCURRENT_WRITE";
 
-    private static final String CONCURRENT_FIRST_SAVE_WARNING =
-            "Planner " + ID + " is already live for user 1 - a concurrent first save created it";
+    private static final String UUID_COLLISION = "UUID_COLLISION";
+
+    private static final String VANISHED_WARNING =
+            "Planner " + ID + " was neither claimed nor found for user 1";
 
     private static final String SOFT_DELETED_WARNING =
             "Planner " + ID + " is soft-deleted for user 1 - cannot recreate";
@@ -99,27 +101,15 @@ class PlannerOwnershipValidatorTest {
     }
 
     @Test
-    void requireIdAvailable_WhenARowExists_RefusesTheCallersOwnAndForeignLiveOnes() {
-        assertThat(validator.requireIdAvailable(ID, CALLER, VACANT).plannerId()).isEqualTo(ID);
-        assertThat(validator.requireIdAvailable(ID, CALLER, FOREIGN_DELETED).plannerId()).isEqualTo(ID);
-        assertRefusedWarning(NOT_FOUND, SOFT_DELETED_WARNING,
-                () -> validator.requireIdAvailable(ID, CALLER, MINE_DELETED));
-        assertRefusedWarning(FORBIDDEN, COLLISION_WARNING, () -> validator.requireIdAvailable(ID, CALLER, FOREIGN));
+    void requireOwnLive_WhenTheRowIsTheCallersLiveOne_Passes() {
+        assertThat(validator.requireOwnLive(ID, CALLER, MINE).plannerId()).isEqualTo(ID);
     }
 
     @Test
-    void requireIdAvailable_WhenTheCallersLivePlannerAppeared_IsAConcurrentWrite() {
-        assertRefusedWarning(CONCURRENT_WRITE, CONCURRENT_FIRST_SAVE_WARNING,
-                () -> validator.requireIdAvailable(ID, CALLER, MINE));
-    }
-
-    @Test
-    void requireUpsertableId_WhenTheRowIsTheCallersLiveOneOrTheIdIsAvailable_Passes() {
-        assertThat(validator.requireUpsertableId(ID, CALLER, MINE).plannerId()).isEqualTo(ID);
-        assertThat(validator.requireUpsertableId(ID, CALLER, VACANT).plannerId()).isEqualTo(ID);
-        assertThat(validator.requireUpsertableId(ID, CALLER, FOREIGN_DELETED).plannerId()).isEqualTo(ID);
-        assertRefusedWarning(NOT_FOUND, SOFT_DELETED_WARNING,
-                () -> validator.requireUpsertableId(ID, CALLER, MINE_DELETED));
-        assertRefusedWarning(FORBIDDEN, COLLISION_WARNING, () -> validator.requireUpsertableId(ID, CALLER, FOREIGN));
+    void requireOwnLive_WhenTheRowIsNotTheCallersLiveOne_AnswersAsTheSaveAnswersToday() {
+        assertRefusedWarning(NOT_FOUND, SOFT_DELETED_WARNING, () -> validator.requireOwnLive(ID, CALLER, MINE_DELETED));
+        assertRefusedWarning(FORBIDDEN, COLLISION_WARNING, () -> validator.requireOwnLive(ID, CALLER, FOREIGN));
+        assertRefusedSilently(UUID_COLLISION, () -> validator.requireOwnLive(ID, CALLER, FOREIGN_DELETED));
+        assertRefusedWarning(CONCURRENT_WRITE, VANISHED_WARNING, () -> validator.requireOwnLive(ID, CALLER, VACANT));
     }
 }

@@ -55,7 +55,17 @@ class LockProofRuleTest {
     private static final Set<String> PROOFS = Set.of(
             "org.danteplanner.backend.user.api.HeldAccount",
             "org.danteplanner.backend.user.api.OwnedAccount",
+            "org.danteplanner.backend.user.api.DeactivatedAccount",
+            "org.danteplanner.backend.user.api.PurgeableAccount",
+            "org.danteplanner.backend.user.api.AnyLifeOutcome",
+            "org.danteplanner.backend.user.api.HoldOutcome",
+            "org.danteplanner.backend.user.api.PurgeableOutcome",
+            "org.danteplanner.backend.user.api.ActorAndTarget",
             "org.danteplanner.backend.planner.repository.LockedPlanner",
+            "org.danteplanner.backend.planner.repository.LockedPlanners",
+            "org.danteplanner.backend.planner.repository.PlannerLockOutcome",
+            "org.danteplanner.backend.moderation.api.UnrestrictedMember",
+            "org.danteplanner.backend.moderation.api.StaffMember",
             "org.danteplanner.backend.shared.lock.LockOrder$Witness");
 
     private static final JavaClasses FIXTURE_CLASSES =
@@ -89,8 +99,8 @@ class LockProofRuleTest {
     static final ArchRule NO_FIELD_HOLDS_A_PROOF =
             classes()
                     .should(declareNoProofField())
-                    .as("no field has a type involving a lock proof or a lock witness, as itself, a type argument or"
-                            + " an array component");
+                    .as("no field outside a proof type has a type involving a lock proof or a lock witness, as"
+                            + " itself, a type argument or an array component");
 
     static final ArchRule NO_CONTROLLER_HANDLES_A_PROOF =
             classes()
@@ -355,6 +365,9 @@ class LockProofRuleTest {
         return new ArchCondition<>("declare no field whose type involves a proof") {
             @Override
             public void check(JavaClass origin, ConditionEvents events) {
+                if (isProof(origin)) {
+                    return;
+                }
                 origin.getFields().stream()
                         .filter(field -> involvesProof(field.getType()))
                         .forEach(field -> events.add(SimpleConditionEvent.violated(field,
@@ -422,6 +435,7 @@ class LockProofRuleTest {
     }
 
     private static boolean isProof(JavaClass type) {
-        return PROOFS.contains(type.getName());
+        return PROOFS.contains(type.getName())
+                || type.getAllRawInterfaces().stream().anyMatch(inherited -> PROOFS.contains(inherited.getName()));
     }
 }

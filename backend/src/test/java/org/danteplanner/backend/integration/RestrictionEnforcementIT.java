@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -30,6 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.request.RequestAttributes;
@@ -40,6 +42,9 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 
 import tools.jackson.databind.ObjectMapper;
 
+import org.danteplanner.backend.support.AccountRestrictions;
+import org.danteplanner.backend.moderation.api.RestrictionCheck;
+import org.danteplanner.backend.moderation.api.UnrestrictedMember;
 import org.danteplanner.backend.support.PlannerSeeds;
 import org.danteplanner.backend.support.StoredComments;
 import org.danteplanner.backend.auth.token.JwtTokenService;
@@ -54,12 +59,12 @@ import org.danteplanner.backend.shared.restriction.RestrictionDutyInterceptor;
 import org.danteplanner.backend.support.AuthCookies;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.support.UpsertRequests;
+import org.danteplanner.backend.user.api.AccountLocks;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
-import static org.danteplanner.backend.support.Rejections.assertRejected;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -108,6 +113,15 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
 
     @Autowired
     private RestrictionDutyInterceptor restrictionDutyInterceptor;
+
+    @Autowired
+    private AccountLocks accountLocks;
+
+    @Autowired
+    private RestrictionCheck restrictionCheck;
+
+    @Value("${planner.max-per-user}")
+    private int maxPlannersPerUser;
 
     private User author;
     private StoredPlanner publishedPlanner;
@@ -389,6 +403,77 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
     }
 
     @Test
+    void publishWithContent_WhenBannedWithAStaleSyncVersion_Returns403NotTheConflict() throws Exception {
+        User owner = reader();
+        StoredPlanner draft = TestDataFactory.planner(owner).published(false).syncVersion(3L).save(plannerSeeds);
+        String stale = json(UpsertRequests.resending(draft).title("Renamed").syncVersion(1L).build());
+
+        perform(post("/api/planner/md/{id}/publish", draft.id()).content(stale), owner)
+                .andExpect(status().isConflict());
+        banned(owner);
+
+        perform(post("/api/planner/md/{id}/publish", draft.id()).content(stale), owner)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(BANNED_CODE));
+    }
+
+    @Test
+    void publishWithContent_WhenTimedOutWithAStaleSyncVersion_Returns403WithTheTimeoutCode() throws Exception {
+        User owner = reader();
+        StoredPlanner draft = TestDataFactory.planner(owner).published(false).syncVersion(3L).save(plannerSeeds);
+        timedOut(owner);
+
+        perform(post("/api/planner/md/{id}/publish", draft.id())
+                .content(json(UpsertRequests.resending(draft).title("Renamed").syncVersion(1L).build())), owner)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(TIMED_OUT_CODE));
+    }
+
+    @Test
+    void publishWithContent_WhenBannedWithAnInvalidCategory_Returns403NotTheValidationError() throws Exception {
+        User owner = reader();
+        StoredPlanner draft = TestDataFactory.createTestPlanner(plannerSeeds, owner, false);
+        String invalid = json(UpsertRequests.resending(draft).category("INVALID_CATEGORY").build());
+
+        perform(post("/api/planner/md/{id}/publish", draft.id()).content(invalid), owner)
+                .andExpect(status().isBadRequest());
+        banned(owner);
+
+        perform(post("/api/planner/md/{id}/publish", draft.id()).content(invalid), owner)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(BANNED_CODE));
+    }
+
+    @Test
+    void publishWithContent_WhenBannedWithANewIdOverThePlannerLimit_Returns403NotTheLimitRefusal() throws Exception {
+        User owner = reader();
+        for (int planner = 0; planner < maxPlannersPerUser; planner++) {
+            TestDataFactory.createTestPlanner(plannerSeeds, owner, false);
+        }
+        UUID fresh = UUID.randomUUID();
+        String content = json(UpsertRequests.draft().id(fresh.toString()).status(null).build());
+
+        perform(post("/api/planner/md/{id}/publish", fresh).content(content), owner)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PLANNER_LIMIT_EXCEEDED"));
+        banned(owner);
+
+        perform(post("/api/planner/md/{id}/publish", fresh).content(content), owner)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(BANNED_CODE));
+    }
+
+    @Test
+    void publishWithContent_WhenBannedOnAnotherOwnersPlanner_Returns403WithTheBanCode() throws Exception {
+        User other = banned(reader());
+
+        perform(post("/api/planner/md/{id}/publish", publishedPlanner.id())
+                .content(json(UpsertRequests.resending(publishedPlanner).build())), other)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(BANNED_CODE));
+    }
+
+    @Test
     void upsertPrivatePlanner_WhenBanned_Saves() throws Exception {
         User owner = reader();
         StoredPlanner planner = TestDataFactory.createTestPlanner(plannerSeeds, owner, false);
@@ -405,8 +490,7 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
         User reader = reader();
 
         Throwable undecided = withinRequest("upsertPlanner", reader, () -> new TransactionTemplate(
-                transactionManager).executeWithoutResult(status -> subscriptionRepository.insertIfAbsent(
-                        reader.getId(), publishedPlanner.id(), Instant.now())));
+                transactionManager).executeWithoutResult(status -> subscribe(reader.getId(), publishedPlanner.id())));
 
         assertThat(undecided)
                 .isInstanceOf(IllegalStateException.class)
@@ -416,17 +500,17 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void restrictedRequest_WhenItRunsTwoWriteTransactions_ChecksOnlyTheFirst() {
+    void restrictedRequest_WhenItsFirstTransactionClearedTheMember_CommitsASecondWriteWithoutAnotherClearance() {
         User reader = reader();
         StoredPlanner second = TestDataFactory.createTestPlanner(plannerSeeds, author, true);
-        TransactionTemplate writes = new TransactionTemplate(transactionManager);
+        TransactionTemplate writes = readCommitted();
 
         Throwable failure = withinRequest("createComment", reader, () -> {
-            writes.executeWithoutResult(status -> subscriptionRepository.insertIfAbsent(
-                        reader.getId(), publishedPlanner.id(), Instant.now()));
-            banned(reader);
-            writes.executeWithoutResult(status -> subscriptionRepository.insertIfAbsent(
-                        reader.getId(), second.id(), Instant.now()));
+            writes.executeWithoutResult(status -> {
+                UnrestrictedMember _ = restrictionCheck.clear(accountLocks.hold(reader.getId()));
+                subscribe(reader.getId(), publishedPlanner.id());
+            });
+            writes.executeWithoutResult(status -> subscribe(reader.getId(), second.id()));
         });
 
         assertThat(failure).isNull();
@@ -434,22 +518,73 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void restrictedRequest_WhenTheFirstWriteTransactionIsRefused_RollsItBackAndUnbindsIt() {
-        User reader = banned(reader());
+    void restrictedRequest_WhenItCommitsAWriteWithoutClearingItsMember_ThrowsRollsBackAndUnbindsIt() {
+        User reader = reader();
 
-        Throwable refused = withinRequest("createComment", reader, () -> new TransactionTemplate(transactionManager)
-                .executeWithoutResult(status -> subscriptionRepository.insertIfAbsent(
-                        reader.getId(), publishedPlanner.id(), Instant.now())));
+        Throwable uncleared = withinRequest("createComment", reader, () -> new TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> subscribe(reader.getId(), publishedPlanner.id())));
 
-        assertRejected(() -> {
-            if (refused != null) {
-                throw refused;
-            }
-        }).withCode(BANNED_CODE);
+        assertThat(uncleared)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("CommentController.createComment is @Restricted")
+                .hasMessageContaining("member " + reader.getId());
         assertThat(TransactionSynchronizationManager.isSynchronizationActive()).isFalse();
         assertThat(TransactionSynchronizationManager.getResourceMap()).isEmpty();
-        assertThat(enabledOf(reader.getId(), publishedPlanner.id()))
-                .isEmpty();
+        assertThat(enabledOf(reader.getId(), publishedPlanner.id())).isEmpty();
+    }
+
+    @Test
+    void restrictedRequest_WhenItClearsAnotherMember_ThrowsAtCommit() {
+        User reader = reader();
+
+        Throwable uncleared = withinRequest("createComment", reader, () -> readCommitted().executeWithoutResult(status -> {
+            UnrestrictedMember _ = restrictionCheck.clear(accountLocks.hold(author.getId()));
+            subscribe(reader.getId(), publishedPlanner.id());
+        }));
+
+        assertThat(uncleared)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("CommentController.createComment is @Restricted");
+        assertThat(enabledOf(reader.getId(), publishedPlanner.id())).isEmpty();
+    }
+
+    @Test
+    void commentRoutes_WhenSentByABannedUser_Return403WithTheBanCodeAndWriteNothing() throws Exception {
+        User reader = reader();
+        PlannerComment own = StoredComments.save(commentRepository, new JdbcTemplate(dataSource), new PlannerComment(
+                publishedPlanner.id(), reader.getId(), null, 0), "written before the ban");
+        banned(reader);
+
+        List<MockHttpServletRequestBuilder> requests = List.of(
+                post("/api/planner/{id}/comments", publishedPlanner.id()).content("{\"content\":\"a comment\"}"),
+                post("/api/comments/{id}/replies", comment.getPublicId()).content("{\"content\":\"a reply\"}"),
+                put("/api/comments/{id}", own.getPublicId()).content("{\"content\":\"edited\"}"),
+                post("/api/comments/{id}/upvote", comment.getPublicId()),
+                post("/api/comments/{id}/report", comment.getPublicId()).content("{\"reason\":\"spam\"}"),
+                post("/api/planner/md/{id}/report", publishedPlanner.id()));
+        for (MockHttpServletRequestBuilder request : requests) {
+            perform(request, reader)
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value(BANNED_CODE));
+        }
+
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM planner_comments WHERE user_id = ?",
+                Integer.class, reader.getId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT content FROM planner_comment_content WHERE comment_id = ?",
+                String.class, own.getId())).isEqualTo("written before the ban");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM planner_comment_votes WHERE user_id = ?",
+                Integer.class, reader.getId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM planner_comment_reports WHERE reporter_id = ?",
+                Integer.class, reader.getId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM planner_reports WHERE user_id = ?",
+                Integer.class, reader.getId())).isZero();
+    }
+
+    private TransactionTemplate readCommitted() {
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return template;
     }
 
     private User reader() {
@@ -457,15 +592,12 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
     }
 
     private User timedOut(User user) {
-        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
-                userRepository.timeOut(
-                        user.getId(), user.getRole(), Instant.now().plus(Duration.ofHours(1)), Instant.now()));
+        AccountRestrictions.timeOut(new JdbcTemplate(dataSource), user, Instant.now().plus(Duration.ofHours(1)));
         return user;
     }
 
     private User banned(User user) {
-        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
-                userRepository.ban(user.getId(), user.getRole(), null, Instant.now()));
+        AccountRestrictions.ban(new JdbcTemplate(dataSource), user, Instant.now(), null);
         return user;
     }
 
@@ -501,6 +633,11 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
         return mockMvc.perform(request.with(withCsrf())
                 .cookie(cookieOf(principal))
                 .contentType(MediaType.APPLICATION_JSON));
+    }
+
+    private void subscribe(Long userId, UUID plannerId) {
+        new JdbcTemplate(dataSource).update("INSERT IGNORE INTO planner_subscriptions (user_id, planner_id, enabled,"
+                + " created_at) VALUES (?, UUID_TO_BIN(?), TRUE, CURRENT_TIMESTAMP(6))", userId, plannerId.toString());
     }
 
     private Optional<Boolean> enabledOf(Long userId, UUID plannerId) {

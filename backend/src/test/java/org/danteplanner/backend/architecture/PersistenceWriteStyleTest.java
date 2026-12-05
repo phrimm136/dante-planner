@@ -2,7 +2,7 @@ package org.danteplanner.backend.architecture;
 
 import java.util.Set;
 
-import org.springframework.data.repository.CrudRepository;
+import org.springframework.data.repository.Repository;
 
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
@@ -41,7 +41,7 @@ class PersistenceWriteStyleTest {
             @Override
             public boolean test(JavaMethodCall call) {
                 return WRITE_METHODS.contains(call.getTarget().getName())
-                        && call.getTargetOwner().isAssignableTo(CrudRepository.class);
+                        && call.getTargetOwner().isAssignableTo(Repository.class);
             }
         };
     }

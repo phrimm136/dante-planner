@@ -39,7 +39,7 @@ public final class CommentRows {
 
     public static Answer<PlannerComment> insertedAs(Long id) {
         return invocation -> {
-            PlannerComment inserted = invocation.getArgument(0);
+            PlannerComment inserted = invocation.getArgument(1);
             ReflectionTestUtils.setField(inserted, "id", id);
             ReflectionTestUtils.setField(inserted, "publicId", UUID.randomUUID());
             ReflectionTestUtils.setField(inserted, "createdAt", CREATED_AT);

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Tag;
 import org.danteplanner.backend.moderation.dto.ModeratedUserResponse;
 import org.danteplanner.backend.moderation.service.ModerationQueryService;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
+import org.danteplanner.backend.support.AccountRows;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
@@ -53,9 +54,8 @@ class ModerationRosterIT extends SharedMySqlContainerSupport {
     void roster_WhenAccountSoftDeleted_OmitsIt() {
         User active = TestDataFactory.createTestUser(userRepository, "active@example.com");
         User removed = TestDataFactory.createTestUser(userRepository, "removed@example.com");
-        transactionTemplate.executeWithoutResult(status ->
-                userRepository.softDelete(
-                        removed.getId(), Instant.now(), Instant.now().plus(30, ChronoUnit.DAYS)));
+        AccountRows.softDelete(transactionTemplate, userRepository,
+                removed.getId(), Instant.now(), Instant.now().plus(30, ChronoUnit.DAYS));
 
         List<String> roster = moderationQueryService.getAllUsers().value().stream()
                 .map(ModeratedUserResponse::usernameSuffix)

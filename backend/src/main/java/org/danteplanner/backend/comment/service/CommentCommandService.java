@@ -16,6 +16,8 @@ import org.danteplanner.backend.comment.validation.CommentAuthorshipValidator.Au
 import org.danteplanner.backend.comment.validation.CommentRefusal;
 import org.danteplanner.backend.comment.validation.CommentStateValidator;
 import org.danteplanner.backend.comment.validation.CommentStateValidator.ReplyableParent;
+import org.danteplanner.backend.moderation.api.RestrictionCheck;
+import org.danteplanner.backend.moderation.api.UnrestrictedMember;
 import org.danteplanner.backend.planner.api.PlannerAccess;
 import org.danteplanner.backend.planner.api.PlannerCommentCounts;
 import org.danteplanner.backend.shared.failure.WriteOutcome;
@@ -24,8 +26,10 @@ import org.danteplanner.backend.shared.freshness.FreshnessScope;
 import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
 import org.danteplanner.backend.shared.outbox.service.DomainEventRecorder;
 import org.danteplanner.backend.shared.util.CommentConstants;
+import org.danteplanner.backend.user.api.AccountLocks;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -49,10 +53,13 @@ public class CommentCommandService {
     private final DomainEventRecorder domainEventRecorder;
     private final PlannerAccess plannerAccess;
     private final PlannerCommentCounts plannerCommentCounts;
+    private final AccountLocks accountLocks;
+    private final RestrictionCheck restrictionCheck;
     private final Clock clock;
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public CreateCommentResponse createComment(UUID plannerId, Long userId, UUID deviceId, CreateCommentRequest request) {
+        UnrestrictedMember author = restrictionCheck.clear(accountLocks.hold(userId));
         plannerAccess.checkPublished(plannerId);
 
         Placement placement = switch (Addressee.of(request.parentCommentId())) {
@@ -63,15 +70,16 @@ public class CommentCommandService {
         };
 
         PlannerComment saved = insert(
-                placement.row(plannerId, userId), request.content(), placement.announcement());
+                author, placement.row(plannerId, author.userId()), request.content(), placement.announcement());
 
         log.info("User {} created comment {} on planner {}", userId, saved.getId(), plannerId);
 
         return new CreateCommentResponse(saved.getPublicId(), saved.getCreatedAt());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public CreateCommentResponse createReply(UUID parentPublicId, Long userId, UUID deviceId, String content) {
+        UnrestrictedMember author = restrictionCheck.clear(accountLocks.hold(userId));
         CommentRow parent = commentQueryService.requireByPublicId(parentPublicId);
 
         UUID plannerId = parent.plannerId();
@@ -81,17 +89,18 @@ public class CommentCommandService {
         Placement placement = Placement.under(CommentStateValidator.replyableIn(parent, plannerId)
                 .orElseThrow(CommentRefusal::toException));
 
-        PlannerComment saved = insert(placement.row(plannerId, userId), content, Announcement.REPLY);
+        PlannerComment saved = insert(author, placement.row(plannerId, author.userId()), content, Announcement.REPLY);
 
         log.info("User {} created reply {} to comment {} on planner {}", userId, saved.getId(), parent.id(), plannerId);
 
         return new CreateCommentResponse(saved.getPublicId(), saved.getCreatedAt());
     }
 
-    private PlannerComment insert(PlannerComment row, String content, Announcement announcement) {
-        PlannerComment saved = commentRepository.insert(row);
-        contentRepository.insertContent(saved.getId(), content);
-        statsRepository.insertStats(saved.getId());
+    private PlannerComment insert(UnrestrictedMember author, PlannerComment row, String content,
+            Announcement announcement) {
+        PlannerComment saved = commentRepository.insert(author, row);
+        contentRepository.insertContent(author, saved.getId(), content);
+        statsRepository.insertStats(author, saved.getId());
         plannerCommentCounts.incrementCommentCount(row.getPlannerId());
         declareCountChanged(row.getPlannerId());
         domainEventRecorder.recordDomainEvent(announcement.event, row.getPlannerId(),
@@ -158,14 +167,15 @@ public class CommentCommandService {
         }
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public UpdateCommentResponse updateComment(UUID commentPublicId, Long userId, UpdateCommentRequest request) {
+        UnrestrictedMember author = restrictionCheck.clear(accountLocks.hold(userId));
         AuthoredComment authored = CommentAuthorshipValidator
                 .editableBy(commentQueryService.requireByPublicId(commentPublicId), userId)
                 .orElseThrow(CommentRefusal::toException);
         Instant editedAt = clock.instant();
 
-        switch (WriteOutcome.of(contentRepository.edit(authored.comment().id(), request.content(), editedAt))) {
+        switch (WriteOutcome.of(contentRepository.edit(author, authored.comment().id(), request.content(), editedAt))) {
             case APPLIED -> {
                 FreshnessDeclarations.declare(new FreshnessScope.Planner(authored.comment().plannerId()));
                 log.info("User {} edited comment {}", userId, commentPublicId);

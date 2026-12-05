@@ -70,8 +70,7 @@ class PlannerVoteRaceIT extends SharedMySqlContainerSupport {
     @Test
     void castVote_WhenOneUserVotesTwiceAtOnce_StoresOneVoteCountsOneAndRefusesTheOther() throws Exception {
         for (int round = 0; round < ROUNDS; round++) {
-            UUID planner = TestDataFactory.planner(author).savePublished(plannerSeeds, statsRepository,
-                    catalogService).id();
+            UUID planner = TestDataFactory.planner(author).savePublished(plannerSeeds, catalogService).id();
 
             assertThat(twiceAtOnce(planner)).singleElement().isInstanceOf(VoteAlreadyExistsException.class);
 

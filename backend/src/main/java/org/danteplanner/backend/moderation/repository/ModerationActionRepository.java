@@ -1,20 +1,22 @@
 package org.danteplanner.backend.moderation.repository;
 
+import org.springframework.data.repository.Repository;
 import org.danteplanner.backend.moderation.api.ModerationActionType;
 import org.danteplanner.backend.moderation.entity.ModerationAction;
+import org.danteplanner.backend.user.api.PurgeableAccount;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.stereotype.Repository;
-import org.springframework.util.Assert;
 
 import java.util.List;
 import java.util.Optional;
 
-@Repository
-public interface ModerationActionRepository extends JpaRepository<ModerationAction, Long> {
+public interface ModerationActionRepository extends Repository<ModerationAction, Long>, ModerationActionInserts {
+
+    List<ModerationAction> findAll();
+
+    Optional<ModerationAction> findById(Long id);
 
     /**
      * <p>Ties on {@code createdAt} break by insertion order so the page is stable across reads
@@ -34,11 +36,6 @@ public interface ModerationActionRepository extends JpaRepository<ModerationActi
      * outlive the account.</p>
      */
     @Modifying
-    @Query("UPDATE ModerationAction a SET a.actorId = :sentinelId WHERE a.actorId = :userId")
-    int reassignActorToSentinel(@Param("userId") Long userId, @Param("sentinelId") Long sentinelId);
-
-    default ModerationAction insert(ModerationAction action) {
-        Assert.isNull(action.getId(), "insert() takes new rows only");
-        return save(action);
-    }
+    @Query("UPDATE ModerationAction a SET a.actorId = :sentinelId WHERE a.actorId = :#{#purged.userId()}")
+    int reassignActorToSentinel(@Param("purged") PurgeableAccount purged, @Param("sentinelId") Long sentinelId);
 }

@@ -195,11 +195,13 @@ body's `published` flag to one of the two handlers above and is charged against 
 ```
 1. RateLimitInterceptor charges CRUD:publish              rate-limit Redis (LOCAL, never cross-region)
 2. body carries a document?
-   ├─ yes → PlannerPublishingService.publish(userId, id, content)
-   │         └─ plannerCommandService.upsertAggregate(...) ONE aggregate load, reused below
+   ├─ yes → PlannerPublishingService.publish(userId, deviceId, id, content)
+   │         └─ plannerCommandService.save(...)            account lock, planner lock, then ONE
+   │                                                        aggregate load, reused below
    │                                                        → PRIMARY (write tx), cross-region
    └─ no  → PlannerPublishingService.publish(userId, id)
-             └─ accessGuard.requireExisting(id)            → PRIMARY (write tx), cross-region
+             └─ account lock, restriction check, then the planner lock (ADR 593)
+                                                            → PRIMARY (write tx), cross-region
 3. applyPublish(userId, planner)
      ├─ title and content validated                        ← before any mutation; a refusal writes nothing
      ├─ planner.publish() reports NONE → return, NO write   ← idempotent; raises no marker
@@ -221,8 +223,8 @@ subscription calls. It publishes no event, so step 5 does not run.
 
 Three design points that are load-bearing:
 
-- **The aggregate is loaded once.** `upsertAggregate` returns the persisted entity so `applyPublish`
-  reuses it. Reading it back by id would be three cross-region round trips for one publish.
+- **The aggregate is loaded once.** `save` hands the stored planner and both lock proofs to
+  `applyPublish`, which reuses them. Reading it back by id would be three cross-region round trips for one publish.
 - **Publishability is decided before the aggregate moves.** A planner that fails validation is
   refused without a write, so a rejected publish raises no marker. The rollback is not
   what keeps the stored state intact.

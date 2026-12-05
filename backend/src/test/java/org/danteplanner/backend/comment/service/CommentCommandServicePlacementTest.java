@@ -22,7 +22,12 @@ import org.danteplanner.backend.shared.outbox.repository.DomainEventRepository;
 import org.danteplanner.backend.shared.outbox.service.DomainEventRecorder;
 import org.danteplanner.backend.shared.security.Viewer;
 import org.danteplanner.backend.shared.util.CommentConstants;
+import org.danteplanner.backend.support.FakeAccountLocks;
 import org.danteplanner.backend.support.FakeUsers;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.TestDataFactory;
+import org.danteplanner.backend.moderation.api.UnrestrictedMember;
+import org.danteplanner.backend.moderation.service.RestrictionCheckService;
 import org.danteplanner.backend.support.LogCapture;
 import org.danteplanner.backend.support.Rejections.RejectionAssert;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,11 +51,12 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.danteplanner.backend.support.Rejections.assertRejected;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class CommentCommandServicePlacementTest {
 
     private static final UUID PLANNER_ID = UUID.randomUUID();
@@ -89,13 +95,14 @@ class CommentCommandServicePlacementTest {
     @BeforeEach
     void setUp() {
         FakeUsers users = new FakeUsers();
-        PlannerAccessGuard accessGuard = new PlannerAccessGuard(users, plannerRepository);
+        users.add(TestDataFactory.unsavedUser(USER_ID));
+        PlannerAccessGuard accessGuard = new PlannerAccessGuard(plannerRepository);
         queryService = new CommentQueryService(commentRepository, commentVoteRepository, users, accessGuard,
                 new CommentAccessValidator());
         service = new CommentCommandService(commentRepository, contentRepository, statsRepository, queryService,
                 new DomainEventRecorder(domainEventRepository, new ObjectMapper(), event -> { }),
                 accessGuard, new PlannerStatsService(plannerStatsRepository),
-                Clock.systemUTC());
+                new FakeAccountLocks(users), new RestrictionCheckService(Clock.systemUTC()), Clock.systemUTC());
     }
 
     @Test
@@ -318,7 +325,8 @@ class CommentCommandServicePlacementTest {
     }
 
     private void givenRowsAreStored() {
-        when(commentRepository.insert(any(PlannerComment.class))).thenAnswer(CommentRows.insertedAs(SAVED_ID));
+        when(commentRepository.insert(any(UnrestrictedMember.class), any(PlannerComment.class)))
+                .thenAnswer(CommentRows.insertedAs(SAVED_ID));
         when(domainEventRepository.insert(any(DomainEvent.class))).thenAnswer(invocation -> {
             DomainEvent row = invocation.getArgument(0);
             ReflectionTestUtils.setField(row, "id", 1L);
@@ -328,13 +336,13 @@ class CommentCommandServicePlacementTest {
 
     private void assertStored(Long parentCommentId, int depth) {
         ArgumentCaptor<PlannerComment> stored = ArgumentCaptor.forClass(PlannerComment.class);
-        verify(commentRepository).insert(stored.capture());
+        verify(commentRepository).insert(any(UnrestrictedMember.class), stored.capture());
         assertThat(stored.getValue().getPlannerId()).isEqualTo(PLANNER_ID);
         assertThat(stored.getValue().getUserId()).isEqualTo(USER_ID);
         assertThat(stored.getValue().getParentCommentId()).isEqualTo(parentCommentId);
         assertThat(stored.getValue().getDepth()).isEqualTo(depth);
-        verify(contentRepository).insertContent(SAVED_ID, "text");
-        verify(statsRepository).insertStats(SAVED_ID);
+        verify(contentRepository).insertContent(any(UnrestrictedMember.class), eq(SAVED_ID), eq("text"));
+        verify(statsRepository).insertStats(any(UnrestrictedMember.class), eq(SAVED_ID));
     }
 
     private void assertRecorded(DomainEventType type, String payload) {

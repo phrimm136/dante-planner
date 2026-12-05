@@ -2,11 +2,13 @@ package org.danteplanner.backend.repository;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -84,42 +86,41 @@ class CompositeIdIT extends SharedMySqlContainerSupport {
 
     @Test
     void vote_WhenAddressedByItsCompositeId_LoadsAndDeletes() {
-        assertLoadsAndDeletes(voteRepository, new PlannerVote(userId, plannerId, VoteType.UP),
+        assertLoadsAndDeletes(voteRepository::findById, voteRepository::existsById, new PlannerVote(userId, plannerId, VoteType.UP),
                 new PlannerVoteId(userId, plannerId));
     }
 
     @Test
     void subscription_WhenAddressedByItsCompositeId_LoadsAndDeletes() {
-        transactionTemplate.executeWithoutResult(status ->
-                subscriptionRepository.insertIfAbsent(userId, plannerId, Instant.now()));
+        plannerSeeds.subscribe(userId, plannerId);
 
-        assertLoadsAndDeletes(subscriptionRepository, new PlannerSubscriptionId(userId, plannerId));
+        assertLoadsAndDeletes(subscriptionRepository::findById, subscriptionRepository::existsById,
+                new PlannerSubscriptionId(userId, plannerId));
     }
 
     @Test
     void entityFilter_WhenAddressedByItsCompositeId_LoadsAndDeletes() {
-        assertLoadsAndDeletes(entityFilterRepository,
+        assertLoadsAndDeletes(entityFilterRepository::findById, entityFilterRepository::existsById,
                 new PlannerEntityFilter(ContentEntityType.EGO_GIFT, 9001, firstPublishedAt, plannerId),
                 new PlannerEntityFilterId(ContentEntityType.EGO_GIFT, 9001, firstPublishedAt, plannerId));
     }
 
     @Test
     void keywordFilter_WhenAddressedByItsCompositeId_LoadsAndDeletes() {
-        assertLoadsAndDeletes(keywordFilterRepository,
+        assertLoadsAndDeletes(keywordFilterRepository::findById, keywordFilterRepository::existsById,
                 new PlannerKeywordFilter("Burst", firstPublishedAt, plannerId),
                 new PlannerKeywordFilterId("Burst", firstPublishedAt, plannerId));
     }
 
-    private <T, I> void assertLoadsAndDeletes(JpaRepository<T, I> repository, T row, I id) {
+    private <T, I> void assertLoadsAndDeletes(Function<I, Optional<T>> find, Predicate<I> exists, T row, I id) {
         transactionTemplate.executeWithoutResult(status -> entityManager.persist(row));
 
-        assertLoadsAndDeletes(repository, id);
+        assertLoadsAndDeletes(find, exists, id);
     }
 
-    private <T, I> void assertLoadsAndDeletes(JpaRepository<T, I> repository, I id) {
-        assertThat(repository.findById(id)).isPresent();
-        transactionTemplate.executeWithoutResult(status ->
-                entityManager.remove(repository.findById(id).orElseThrow()));
-        assertThat(repository.existsById(id)).isFalse();
+    private <T, I> void assertLoadsAndDeletes(Function<I, Optional<T>> find, Predicate<I> exists, I id) {
+        assertThat(find.apply(id)).isPresent();
+        transactionTemplate.executeWithoutResult(status -> entityManager.remove(find.apply(id).orElseThrow()));
+        assertThat(exists.test(id)).isFalse();
     }
 }

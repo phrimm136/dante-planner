@@ -32,5 +32,5 @@ public interface Users {
 
     void reactivateAccount(Long userId);
 
-    RoleChange changeRole(Long actorId, Long targetId, UserRole newRole);
+    RoleChange changeRole(HeldAccount actor, OwnedAccount target, UserRole newRole);
 }

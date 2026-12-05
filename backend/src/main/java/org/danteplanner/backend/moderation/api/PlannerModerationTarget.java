@@ -6,13 +6,13 @@ public interface PlannerModerationTarget {
 
     VisiblePlanner requirePublished(UUID plannerId);
 
-    ModeratedPlanner takeDown(UUID plannerId);
+    PlannerModerationOutcome takeDown(StaffMember moderator, UUID plannerId);
 
-    ModeratedPlanner unpublish(UUID plannerId);
+    PlannerModerationOutcome unpublish(StaffMember moderator, UUID plannerId);
 
-    ModeratedPlanner hideFromRecommended(UUID plannerId, Long moderatorId, String reason);
+    PlannerModerationOutcome hideFromRecommended(StaffMember moderator, UUID plannerId, String reason);
 
-    ModeratedPlanner unhideFromRecommended(UUID plannerId);
+    PlannerModerationOutcome unhideFromRecommended(StaffMember moderator, UUID plannerId);
 
     int upvoteCount(UUID plannerId);
 }
