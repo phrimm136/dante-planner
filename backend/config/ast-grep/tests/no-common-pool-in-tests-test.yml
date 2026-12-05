@@ -224,6 +224,27 @@ valid:
         List<Row> found = rows.search(query);
       }
     }
+  - |
+    class A {
+      @Test
+      void m() {
+        List<Row> found = searchIndex.search(0, "kim");
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Stream<Row> rows = source.stream(spliterator, true);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Stream<Row> rows = source.stream(supplier, Spliterator.ORDERED, true);
+      }
+    }
 invalid:
   - |
     class A {
@@ -524,5 +545,19 @@ invalid:
       @Test
       void m() {
         long total = map.reduceValuesToLong(1, value -> value, 0L, Long::sum);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Stream<Row> rows = java.util.stream.StreamSupport.stream(spliterator, true);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        map.forEach(1, this::record);
       }
     }
