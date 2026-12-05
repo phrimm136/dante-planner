@@ -30,3 +30,26 @@ rule:
     - pattern: $OWNER.commonPool()
     - pattern: $SOURCE.parallelStream()
     - pattern: $STREAM.parallel()
+    - pattern: $OWNER.stream($SPLITERATOR, true)
+    - pattern: $OWNER.stream($SUPPLIER, $CHARACTERISTICS, true)
+    - pattern: $OWNER.intStream($SPLITERATOR, true)
+    - pattern: $OWNER.intStream($SUPPLIER, $CHARACTERISTICS, true)
+    - pattern: $OWNER.longStream($SPLITERATOR, true)
+    - pattern: $OWNER.longStream($SUPPLIER, $CHARACTERISTICS, true)
+    - pattern: $OWNER.doubleStream($SPLITERATOR, true)
+    - pattern: $OWNER.doubleStream($SUPPLIER, $CHARACTERISTICS, true)
+    - pattern: $OWNER.parallelSort($$$ARGUMENTS)
+    - pattern: $OWNER.parallelSetAll($$$ARGUMENTS)
+    - pattern: $OWNER.parallelPrefix($$$ARGUMENTS)
+    - pattern: new SubmissionPublisher<$$$TYPE>()
+    - pattern: new SubmissionPublisher()
+    - kind: method_invocation
+      all:
+        - has:
+            field: name
+            regex: ^(forEach(Key|Value|Entry)?|search(Keys|Values|Entries)?|reduce(Keys|Values|Entries)(To(Long|Int|Double))?|reduceTo(Long|Int|Double))$
+        - has:
+            field: arguments
+            has:
+              nthChild: 1
+              kind: decimal_integer_literal

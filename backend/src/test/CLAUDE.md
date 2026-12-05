@@ -75,9 +75,13 @@ what keeps the suite passing. Breaking one costs a debugging session in somebody
   pool: the pool has one worker fewer than the cores, so on CI's four cores the fourth blocked waiter never
   starts, and every other test that hands work to the common pool stalls with it. `support/OwnThread` runs a
   task on a daemon platform thread of its own (`LockWaits.waiting` starts its waiters there), and ast-grep
-  `no-common-pool-in-tests` refuses every form that reaches the pool: each `CompletableFuture` `…Async` method
-  and `delayedExecutor` called without an executor, `defaultExecutor()`, `ForkJoinPool.commonPool()`,
-  `parallelStream()` and `.parallel()`, with no exceptions list. Pin a new race test to CI's cores with `taskset -c 0-3` before pushing; two
+  `no-common-pool-in-tests`, which has no exceptions list, refuses each `CompletableFuture` `…Async` method and
+  `delayedExecutor` called without an executor, `defaultExecutor()`, `commonPool()`, `parallelStream()`,
+  `.parallel()`, `StreamSupport` streams built with a literal `true`, `Arrays.parallelSort`, `parallelSetAll` and
+  `parallelPrefix`, `new SubmissionPublisher()` without arguments, and the `ConcurrentHashMap` bulk operations
+  whose parallelism threshold is an integer literal. It cannot see a parallel flag or a threshold passed as a
+  variable, `ForkJoinTask.fork()` or `invoke()` called outside a pool, or a library that hands work to the pool
+  on its own. Pin a new race test to CI's cores with `taskset -c 0-3` before pushing; two
   cores hide this, because a common pool of one worker starts a thread per task.
 - `support/ProofScope` fakes an active transaction around a unit test body so proofs can be made. It never wraps a real repository or JDBC call: the fake leaks the resources those calls bind into later tests. A test that touches the database takes its proofs inside a real READ COMMITTED transaction.
 - Gradle does not capture application stdout in this project's test output — localize a failing integration test by assertion-based bisection, not log statements.

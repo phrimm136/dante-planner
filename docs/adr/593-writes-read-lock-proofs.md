@@ -23,9 +23,10 @@ epic: none · pr: none · supersedes: 590 @locks @proof, 001 @users @role-change
   proof read only outside the selection, a write to a planner aggregate table without a planner
   proof, and a marker with a blank reason or on an aggregate table all fail —
   `GatedRepositoryRuleTest`. The rule reads the proof's key accessor, not the column it is
-  compared with. A hand-written fragment has no query text: there the key must reach a
-  statement parameter, an entity's constructor, factory, builder or setter, or a check that
-  throws, and a key read only into a log call fails.
+  compared with. A hand-written fragment has no query text: there the method's body passes its
+  proof's key into a statement parameter, an entity's constructor, factory, builder or setter,
+  or compares it with another value and throws on the branch where the two are unequal; a key
+  read only into a log call, a null check or an assertion that compares nothing fails.
   INVARIANT: a statement that names a lock clause outside a lock fragment fails at run time in
   tests — `LockClauseCheck`; ast-grep `row-locks-live-in-lock-fragments` holds it in source.
   NON-GOAL: gating reads — a count taken before the account lock compiles; the creation limit is

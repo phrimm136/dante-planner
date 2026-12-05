@@ -154,6 +154,76 @@ valid:
         rows.stream().map(row -> row.id()).toList();
       }
     }
+  - |
+    class A {
+      @Test
+      void m() {
+        Stream<Row> rows = StreamSupport.stream(spliterator, false);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Stream<Row> rows = StreamSupport.stream(supplier, Spliterator.ORDERED, false);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        IntStream ids = StreamSupport.intStream(spliterator, false);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Arrays.sort(values);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        SubmissionPublisher<String> publisher = new SubmissionPublisher<>(racer, Flow.defaultBufferSize());
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        rows.forEach(row -> record(row));
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        map.forEach((key, value) -> record(key));
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        map.forEach(Long.MAX_VALUE, (key, value) -> record(key));
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        int total = values.stream().reduce(0, Integer::sum);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        List<Row> found = rows.search(query);
+      }
+    }
 invalid:
   - |
     class A {
@@ -335,5 +405,124 @@ invalid:
       @Test
       void m() {
         java.util.concurrent.ForkJoinPool.commonPool().submit(() -> write());
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Stream<Row> rows = StreamSupport.stream(spliterator, true);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Stream<Row> rows = StreamSupport.stream(supplier, Spliterator.ORDERED, true);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        IntStream ids = StreamSupport.intStream(spliterator, true);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        IntStream ids = StreamSupport.intStream(supplier, Spliterator.ORDERED, true);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        LongStream ids = StreamSupport.longStream(spliterator, true);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        LongStream ids = StreamSupport.longStream(supplier, Spliterator.ORDERED, true);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        DoubleStream ids = StreamSupport.doubleStream(spliterator, true);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        DoubleStream ids = StreamSupport.doubleStream(supplier, Spliterator.ORDERED, true);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Arrays.parallelSort(values);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Arrays.parallelSetAll(values, index -> index);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Arrays.parallelPrefix(values, Integer::sum);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        SubmissionPublisher<String> publisher = new SubmissionPublisher<>();
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        SubmissionPublisher publisher = new SubmissionPublisher();
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        map.forEach(1, (key, value) -> record(key));
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        map.forEachValue(1L, value -> record(value));
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Row found = map.searchValues(1, value -> value);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        long total = map.reduceValuesToLong(1, value -> value, 0L, Long::sum);
       }
     }
