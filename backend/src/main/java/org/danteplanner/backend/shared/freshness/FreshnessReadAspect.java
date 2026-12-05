@@ -8,8 +8,8 @@ import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 
-import org.danteplanner.backend.shared.config.ReadBoundary;
 import org.danteplanner.backend.shared.config.ReadSourceSelector;
+import org.danteplanner.backend.shared.security.SpringContextAdapter;
 
 @Aspect
 @Order(Ordered.LOWEST_PRECEDENCE - 1)
@@ -23,7 +23,7 @@ public class FreshnessReadAspect {
 
     @Around("execution(org.danteplanner.backend.shared.freshness.ScopedRead *(..)) && @annotation(transactional)")
     public Object read(ProceedingJoinPoint joinPoint, Transactional transactional) throws Throwable {
-        return switch (ReadBoundary.current(transactional)) {
+        return switch (SpringContextAdapter.readBoundary(transactional)) {
             case JOINS_OR_WRITES -> joinPoint.proceed();
             case OPENS_READ -> {
                 try {

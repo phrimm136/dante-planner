@@ -1,5 +1,5 @@
 diff --git a/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java b/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java
-index c0f4355..8bdc2e2 100644
+index cd0d541..63f38c4 100644
 --- a/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java
 +++ b/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java
 @@ -27,7 +27,7 @@ public class FreshnessReadAspect {

@@ -3,6 +3,7 @@ package org.danteplanner.backend.shared.security;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -23,8 +24,8 @@ public final class SpringContextAdapter {
                 TransactionSynchronizationManager.isActualTransactionActive());
     }
 
-    public static boolean transactionActive() {
-        return TransactionSynchronizationManager.isActualTransactionActive();
+    public static ReadBoundary readBoundary(Transactional transactional) {
+        return ReadBoundary.of(transactional.readOnly(), TransactionSynchronizationManager.isActualTransactionActive());
     }
 
     public static void signIn(Authentication authentication) {

@@ -1,9 +1,9 @@
 diff --git a/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java b/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java
-index c0f4355..c7f8200 100644
+index cd0d541..76fa3dc 100644
 --- a/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java
 +++ b/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java
-@@ -12,7 +12,7 @@ import org.danteplanner.backend.shared.config.ReadBoundary;
- import org.danteplanner.backend.shared.config.ReadSourceSelector;
+@@ -12,7 +12,7 @@ import org.danteplanner.backend.shared.config.ReadSourceSelector;
+ import org.danteplanner.backend.shared.security.SpringContextAdapter;
  
  @Aspect
 -@Order(Ordered.LOWEST_PRECEDENCE - 1)
