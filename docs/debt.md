@@ -1758,13 +1758,13 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   import has landed in both prod and staging: delete the `import` block and the lookup, after which
   a fresh account creates the container itself.
   re-check: `rg -q 'data "aws_secretsmanager_secret" "master_password"' terraform/rds/main.tf`
-- The everyday SSO profiles still map to AdministratorAccess: `terraform/organization` defines the
-  `Operator` set but no assignment names it yet, so the apply profiles add a step without removing a
-  right. Worth doing after the first green scheduled drift run, which proves read-only rights plan
-  every checked stack: assign `Operator` to the prod and staging accounts (the management account
-  last), switch the everyday profiles' `sso_role_name`, and drop the AdministratorAccess role from
-  the iam-bootstrap trust list.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent terraform/organization/account.tfvars.example '= "Operator"'`
+- The management account's everyday SSO profile still maps to AdministratorAccess: prod and
+  staging moved to the `Operator` set once the first green drift run proved read-only rights plan
+  their stacks, and the management account was left for later, because losing access there leaves
+  only its root user. Worth doing once the `mgmt-apply` profile has carried the organization and
+  state-backend applies for a while: assign `Operator` to the management account, switch the `mgmt`
+  profile's `sso_role_name`, and plan the management stacks with it first.
+  re-check: `rg -qF '"REPLACE_WITH_MANAGEMENT_ACCOUNT_NAME" = "AdministratorAccess"' terraform/organization/account.tfvars.example`
 - The backend answers a steady 12.8 requests/s per region on `/actuator/health/**` (Mimir,
   2026-11-22 onward), about 97% of its requests, while the kubelet probes account for about 0.17/s
   and the load balancer monitor runs every 60 s. The pools set no probe regions, and the account's

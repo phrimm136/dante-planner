@@ -140,7 +140,7 @@ class FleetNodesTest(FakeFleetCase):
         self.assertTrue(out_lines[0].startswith("NOT JOINED  app  i-0a  InService"))
         self.assertTrue(out_lines[0].endswith("no node  surge"))
         self.assertEqual(out_lines[1:], [
-            "! AWS_PROFILE=prod aws autoscaling terminate-instance-in-auto-scaling-group --region us-west-2 "
+            "! AWS_PROFILE=prod-apply aws autoscaling terminate-instance-in-auto-scaling-group --region us-west-2 "
             "--instance-id i-0a --no-should-decrement-desired-capacity"])
         self.assertNotIn("terminate", (self.work_dir / "aws-calls").read_text())
 

@@ -82,9 +82,9 @@ variable "assignments" {
   validation {
     condition = alltrue([
       for ps in values(var.assignments) :
-      contains(["AdministratorAccess", "PowerUserAccess", "ReadOnlyAccess"], ps)
+      contains(keys(local.permission_sets), ps) && ps != "TerraformApply"
     ])
-    error_message = "each assignment must name one of AdministratorAccess, PowerUserAccess, ReadOnlyAccess."
+    error_message = "each assignment must name a permission set of this stack other than TerraformApply, which only apply_assignments grants."
   }
 }
 
@@ -96,9 +96,9 @@ variable "apply_assignments" {
   validation {
     condition = alltrue([
       for ps in values(var.apply_assignments) :
-      contains(["AdministratorAccess", "PowerUserAccess", "ReadOnlyAccess", "TerraformApply", "Operator"], ps)
+      contains(keys(local.permission_sets), ps)
     ])
-    error_message = "each apply_assignments value must name one of AdministratorAccess, PowerUserAccess, ReadOnlyAccess, TerraformApply, Operator."
+    error_message = "each apply_assignments value must name a permission set of this stack."
   }
 }
 

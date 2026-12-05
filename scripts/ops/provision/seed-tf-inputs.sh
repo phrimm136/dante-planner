@@ -2,6 +2,8 @@
 set -euo pipefail
 
 repo_root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+# shellcheck source=../lib/constants.sh
+source "$repo_root/scripts/ops/lib/constants.sh"
 region=us-west-2
 stacks=(oregon seoul)
 
@@ -90,8 +92,8 @@ if ! $apply; then
 fi
 
 caller=$(aws sts get-caller-identity --query Account --output text) ||
-  die "the profile's account is unreadable; run aws sso login for the $env profile and run again"
-[ "$caller" = "$account" ] || die "the profile's account is not the one the $env tfvars name; set AWS_PROFILE to the $env profile"
+  die "the profile's account is unreadable; run aws sso login --sso-session $AWS_APPLY_SSO_SESSION and run again"
+[ "$caller" = "$account" ] || die "the profile's account is not the one the $env tfvars name; set AWS_PROFILE to the $env-apply profile"
 
 for i in "${!names[@]}"; do
   aws ssm put-parameter --region "$region" --name "${names[$i]}" --type StringList \

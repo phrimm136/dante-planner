@@ -9,7 +9,7 @@ import type { BrowserContext, APIRequestContext } from '@playwright/test'
 // (deploy/chart/templates/external-secret.yaml). Fetching it needs an AWS session the runner already holds.
 const JWT_SECRET_ID = process.env.E2E_JWT_SECRET_ID ?? 'danteplanner/jwt/material'
 const PRIVATE_KEY_PROPERTY = 'rs256_private_key'
-const AWS_PROFILE = process.env.E2E_AWS_PROFILE ?? 'staging'
+const AWS_PROFILE = process.env.E2E_AWS_PROFILE ?? 'staging-apply'
 const AWS_REGION = process.env.E2E_AWS_REGION ?? 'us-west-2'
 
 let cachedPrivateKey: string | undefined

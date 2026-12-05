@@ -137,11 +137,11 @@ staging rehearsal takes it as a dispatch input, defaulting to the ref it runs fr
 Moving to this layout takes these user-run steps, once, in this order:
 
 ```bash
-AWS_PROFILE=prod    scripts/ops/provision/seed-tf-inputs.sh --env prod --apply
-AWS_PROFILE=staging scripts/ops/provision/seed-tf-inputs.sh --env staging --apply
+AWS_PROFILE=prod-apply    scripts/ops/provision/seed-tf-inputs.sh --env prod --apply
+AWS_PROFILE=staging-apply scripts/ops/provision/seed-tf-inputs.sh --env staging --apply
 .claude/skills/ops/bin/ops tf plan rds       # expect only the new rds_vpc_id output
 .claude/skills/ops/bin/ops tf apply <plan file printed above>
-AWS_PROFILE=staging aws ssm delete-parameters --region us-west-2 \
+AWS_PROFILE=staging-apply aws ssm delete-parameters --region us-west-2 \
   --names /danteplanner/staging/tfvars/secrets /danteplanner/staging/tfvars/oregon /danteplanner/staging/tfvars/seoul
 ```
 

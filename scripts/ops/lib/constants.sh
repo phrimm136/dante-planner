@@ -18,6 +18,7 @@ SECRET_MYSQLD_EXPORTER_BUNDLE="danteplanner/mysqld-exporter/dsn"
 SECRET_RDS_READONLY_BUNDLE="danteplanner/rds/readonly"
 
 AWS_SSO_SESSION="danteplanner"
+AWS_APPLY_SSO_SESSION="${AWS_SSO_SESSION}-apply"
 
 require_aws_session() {
   aws sts get-caller-identity --query Account --output text >/dev/null 2>&1 && return 0
