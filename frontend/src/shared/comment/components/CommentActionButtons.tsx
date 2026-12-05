@@ -81,8 +81,7 @@ export function CommentActionButtons({
       },
       {
         key: 'notifications',
-        onSelect: () =>
-          actions.onToggleNotifications(comment.id, !comment.authorNotificationsEnabled),
+        onSelect: () => actions.onSetNotifications(comment.id, !comment.authorNotificationsEnabled),
         inlineIcon: comment.authorNotificationsEnabled ? (
           <Bell className="size-3.5 fill-current text-primary" />
         ) : (

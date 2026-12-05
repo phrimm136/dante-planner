@@ -8,8 +8,8 @@ import org.danteplanner.backend.shared.config.DeviceId;
 import org.danteplanner.backend.shared.ratelimit.RateLimitPolicy;
 import org.danteplanner.backend.planner.dto.PlannerResponse;
 import org.danteplanner.backend.planner.dto.UpsertPlannerRequest;
-import org.danteplanner.backend.shared.dto.ToggleNotificationRequest;
-import org.danteplanner.backend.planner.dto.ToggleOwnerNotificationsResponse;
+import org.danteplanner.backend.shared.dto.NotificationsRequest;
+import org.danteplanner.backend.planner.dto.OwnerNotificationsResponse;
 import org.danteplanner.backend.planner.service.PlannerPublishingService;
 import org.danteplanner.backend.shared.ratelimit.RateLimited;
 import org.danteplanner.backend.shared.security.Viewer;
@@ -73,12 +73,12 @@ public class PlannerPublishingController {
     @RateLimited(value = RateLimitPolicy.CRUD, endpoint = "notifications-toggle")
     @RestrictionExempt(reason = "own setting")
     @PatchMapping("/{id}/notifications")
-    public ResponseEntity<ToggleOwnerNotificationsResponse> toggleOwnerNotifications(
+    public ResponseEntity<OwnerNotificationsResponse> setOwnerNotifications(
             Viewer.Member member,
             @PathVariable UUID id,
-            @Valid @RequestBody ToggleNotificationRequest request) {
+            @Valid @RequestBody NotificationsRequest request) {
 
-        ToggleOwnerNotificationsResponse response = plannerPublishingService.toggleOwnerNotifications(member.userId(), id, request.setting());
+        OwnerNotificationsResponse response = plannerPublishingService.setOwnerNotifications(member.userId(), id, request.setting());
         return ResponseEntity.ok(response);
     }
 }

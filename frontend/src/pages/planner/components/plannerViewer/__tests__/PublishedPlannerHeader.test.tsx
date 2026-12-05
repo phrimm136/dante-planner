@@ -89,7 +89,7 @@ vi.mock('../../../hooks/useModeratorPlannerDelete', () => ({
   useModeratorPlannerDelete: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 vi.mock('../../../hooks/usePlannerOwnerNotifications', () => ({
-  useToggleOwnerNotifications: () => ({ mutate: vi.fn(), isPending: false }),
+  useSetOwnerNotifications: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 vi.mock('@/shared/assets', () => ({
   getKeywordIconPath: (keyword: string) => `/icons/${keyword}.webp`,

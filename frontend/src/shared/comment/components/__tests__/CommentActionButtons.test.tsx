@@ -59,7 +59,7 @@ describe('CommentActionButtons wiring', () => {
       onDelete: vi.fn(),
       onModeratorDelete: vi.fn(),
       onUpvote: vi.fn(),
-      onToggleNotifications: vi.fn(),
+      onSetNotifications: vi.fn(),
     }
     const { container } = render(
       <CommentActionButtons
@@ -79,12 +79,7 @@ describe('CommentActionButtons wiring', () => {
     }
   }
 
-  const AUTHOR_ACTIONS = [
-    'onStartReply',
-    'onStartEdit',
-    'onDelete',
-    'onToggleNotifications',
-  ] as const
+  const AUTHOR_ACTIONS = ['onStartReply', 'onStartEdit', 'onDelete', 'onSetNotifications'] as const
 
   it('fires the author actions in order on both surfaces', async () => {
     const user = userEvent.setup()
@@ -112,7 +107,7 @@ describe('CommentActionButtons wiring', () => {
     expect(spies.onDelete).toHaveBeenCalledWith(comment.id)
 
     await user.click(nth(inline, 3))
-    expect(spies.onToggleNotifications).toHaveBeenCalledWith(comment.id, false)
+    expect(spies.onSetNotifications).toHaveBeenCalledWith(comment.id, false)
   })
 
   it('fires the moderator delete on both surfaces', async () => {

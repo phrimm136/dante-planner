@@ -6,8 +6,11 @@ epic: none · pr: none
   REJECTED: disabling the button while a request is in flight — it covers one tab and no retry.
   REJECTED: an idempotency key on the flip — storage and expiry for a problem the request shape removes.
   INVARIANT: no `@Query` assigns a column from its own negation except the lines of `backend/config/self-flip-queries.txt`, which only shrink — `SelfFlipQueryTest`.
+  INVARIANT: no production class, method or field name begins with `toggle`/`Toggle` — `ToggleNameRuleTest`.
   NON-GOAL: an increment, which is not a setting — `count = count + 1` is not matched.
-- @api @rollout — `POST /api/planner/md/{id}/subscribe` stays beside the new routes until the frontend no longer calls it: the frontend and the backend deploy separately, and an open tab keeps the old script. Removal condition: the frontend release that uses the new routes is live, and the old route then has no call for 24 h in `http_server_requests_seconds_count`.
+
+## Superseded
+- @api @rollout → fulfilled — `POST /api/planner/md/{id}/subscribe` stays beside the new routes until the frontend no longer calls it: the frontend and the backend deploy separately, and an open tab keeps the old script. Removal condition: the frontend release that uses the new routes is live, and the old route then has no call for 24 h in `http_server_requests_seconds_count`.
   REJECTED: removing it with the new routes — the subscribe button fails in every open tab.
 
 ## Takeaway

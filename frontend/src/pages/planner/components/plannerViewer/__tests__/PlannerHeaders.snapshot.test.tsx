@@ -70,7 +70,7 @@ vi.mock('../../../hooks/usePlannerPublish', () => ({
   usePlannerPublish: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 vi.mock('../../../hooks/usePlannerOwnerNotifications', () => ({
-  useToggleOwnerNotifications: () => ({ mutate: vi.fn(), isPending: false }),
+  useSetOwnerNotifications: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 vi.mock('@/shared/egoGift/hooks/useEGOGiftListData', () => ({
   useEGOGiftListSpec: () => ({ spec: {}, i18n: {} }).spec,

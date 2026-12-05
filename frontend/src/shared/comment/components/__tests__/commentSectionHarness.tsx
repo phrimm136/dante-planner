@@ -75,7 +75,7 @@ export function mutationsModule(): {
   useDeleteComment: UseMutationStub
   useUpvoteComment: UseMutationStub
   useReportComment: UseMutationStub
-  useToggleCommentNotifications: UseMutationStub
+  useSetCommentNotifications: UseMutationStub
 } {
   const mutation: UseMutationStub = () => ({ mutate: vi.fn(), isPending: false })
   return {
@@ -84,7 +84,7 @@ export function mutationsModule(): {
     useDeleteComment: mutation,
     useUpvoteComment: mutation,
     useReportComment: mutation,
-    useToggleCommentNotifications: mutation,
+    useSetCommentNotifications: mutation,
   }
 }
 

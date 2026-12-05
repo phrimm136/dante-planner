@@ -80,8 +80,8 @@ class CommentCheckChainTest {
     void authoredComment_WhenByAStranger_CarriesTheGivenRefusal() {
         assertThat(AuthoredComment.of(live(0), STRANGER_ID, CommentRefusal.DELETE_NOT_AUTHOR))
                 .isEqualTo(Result.err(CommentRefusal.DELETE_NOT_AUTHOR));
-        assertThat(AuthoredComment.of(live(0), STRANGER_ID, CommentRefusal.TOGGLE_NOT_AUTHOR))
-                .isEqualTo(Result.err(CommentRefusal.TOGGLE_NOT_AUTHOR));
+        assertThat(AuthoredComment.of(live(0), STRANGER_ID, CommentRefusal.NOTIFICATIONS_NOT_AUTHOR))
+                .isEqualTo(Result.err(CommentRefusal.NOTIFICATIONS_NOT_AUTHOR));
     }
 
     @ParameterizedTest
@@ -91,7 +91,7 @@ class CommentCheckChainTest {
             "REPORT_DELETED, Cannot report a deleted comment",
             "EDIT_NOT_AUTHOR, Only the author can edit this comment",
             "DELETE_NOT_AUTHOR, Only the author can delete this comment",
-            "TOGGLE_NOT_AUTHOR, Only the author can toggle notification settings",
+            "NOTIFICATIONS_NOT_AUTHOR, Only the author can change notification settings",
             "OTHER_PLANNER, Parent comment belongs to a different planner",
             "REPLY_DELETED, Cannot reply to deleted top-level comment"})
     void toException_WhenRefused_IsForbiddenWithTheMessage(CommentRefusal refusal, String message) {

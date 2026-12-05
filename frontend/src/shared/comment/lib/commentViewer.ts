@@ -9,7 +9,7 @@ export interface CommentActions {
   onDelete: (commentId: string) => void
   onModeratorDelete: (commentId: string) => void
   onUpvote: (commentId: string) => void
-  onToggleNotifications: (commentId: string, enabled: boolean) => void
+  onSetNotifications: (commentId: string, enabled: boolean) => void
   onReport: (commentId: string, reason: CommentReportReason) => void
 }
 

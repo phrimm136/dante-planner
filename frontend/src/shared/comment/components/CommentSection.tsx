@@ -11,7 +11,7 @@ import {
   useDeleteComment,
   useUpvoteComment,
   useReportComment,
-  useToggleCommentNotifications,
+  useSetCommentNotifications,
 } from '../hooks/useCommentMutations'
 import { useModeratorCommentDelete } from '../hooks/useModeratorCommentDelete'
 import { countComments } from '../lib/commentTree'
@@ -98,7 +98,7 @@ function CommentSectionContent({ plannerId, isPublished, isAuthenticated }: Comm
   const deleteComment = useDeleteComment()
   const upvoteComment = useUpvoteComment()
   const reportComment = useReportComment()
-  const toggleNotifications = useToggleCommentNotifications()
+  const setNotifications = useSetCommentNotifications()
   const moderatorDeleteComment = useModeratorCommentDelete()
 
   const handleCreateComment = (content: string) => {
@@ -128,8 +128,8 @@ function CommentSectionContent({ plannerId, isPublished, isAuthenticated }: Comm
     upvoteComment.mutate({ commentId, plannerId })
   }
 
-  const handleToggleNotifications = (commentId: string, enabled: boolean) => {
-    toggleNotifications.mutate({ commentId, enabled, plannerId })
+  const handleSetNotifications = (commentId: string, enabled: boolean) => {
+    setNotifications.mutate({ commentId, enabled, plannerId })
   }
 
   const handleReport = (commentId: string, reason: CommentReportReason) => {
@@ -157,7 +157,7 @@ function CommentSectionContent({ plannerId, isPublished, isAuthenticated }: Comm
     onDelete: handleDelete,
     onModeratorDelete: handleModeratorDelete,
     onUpvote: handleUpvote,
-    onToggleNotifications: handleToggleNotifications,
+    onSetNotifications: handleSetNotifications,
     onReport: handleReport,
   }
 

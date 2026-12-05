@@ -14,8 +14,8 @@ import org.danteplanner.backend.comment.dto.CommentTreeNode;
 import org.danteplanner.backend.comment.dto.CommentVoteResponse;
 import org.danteplanner.backend.comment.dto.CreateCommentRequest;
 import org.danteplanner.backend.comment.dto.CreateCommentResponse;
-import org.danteplanner.backend.shared.dto.ToggleNotificationRequest;
-import org.danteplanner.backend.comment.dto.ToggleNotificationResponse;
+import org.danteplanner.backend.shared.dto.NotificationsRequest;
+import org.danteplanner.backend.comment.dto.CommentNotificationsResponse;
 import org.danteplanner.backend.comment.dto.UpdateCommentRequest;
 import org.danteplanner.backend.comment.dto.UpdateCommentResponse;
 import org.danteplanner.backend.comment.service.CommentCommandService;
@@ -103,11 +103,11 @@ public class CommentController {
 
     @Restricted
     @PostMapping("/comments/{commentId}/upvote")
-    public ResponseEntity<CommentVoteResponse> toggleUpvote(
+    public ResponseEntity<CommentVoteResponse> castUpvote(
             Viewer.Member member,
             @PathVariable UUID commentId) {
 
-        CommentVoteResponse response = commentEngagementService.toggleUpvote(commentId, member.userId());
+        CommentVoteResponse response = commentEngagementService.castUpvote(commentId, member.userId());
         return ResponseEntity.ok(response);
     }
 
@@ -125,12 +125,12 @@ public class CommentController {
 
     @RestrictionExempt(reason = "own setting")
     @PatchMapping("/comments/{commentId}/notifications")
-    public ResponseEntity<ToggleNotificationResponse> toggleNotification(
+    public ResponseEntity<CommentNotificationsResponse> setNotifications(
             Viewer.Member member,
             @PathVariable UUID commentId,
-            @Valid @RequestBody ToggleNotificationRequest request) {
+            @Valid @RequestBody NotificationsRequest request) {
 
-        ToggleNotificationResponse response = commentEngagementService.toggleNotification(commentId, member.userId(), request.setting());
+        CommentNotificationsResponse response = commentEngagementService.setNotifications(commentId, member.userId(), request.setting());
         return ResponseEntity.ok(response);
     }
 }

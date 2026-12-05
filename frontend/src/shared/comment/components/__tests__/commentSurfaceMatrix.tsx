@@ -52,7 +52,7 @@ export const NOOP_ACTIONS: CommentActions = {
   onDelete: noop,
   onModeratorDelete: noop,
   onUpvote: noop,
-  onToggleNotifications: noop,
+  onSetNotifications: noop,
   onReport: noop,
 }
 

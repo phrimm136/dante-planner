@@ -27,7 +27,7 @@ import org.danteplanner.backend.planner.precondition.PlannerPublishValidator;
 
 
 import org.danteplanner.backend.planner.dto.PlannerResponse;
-import org.danteplanner.backend.planner.dto.ToggleOwnerNotificationsResponse;
+import org.danteplanner.backend.planner.dto.OwnerNotificationsResponse;
 import org.danteplanner.backend.planner.dto.UpsertPlannerRequest;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.planner.entity.PlannerType;
@@ -669,10 +669,10 @@ class PlannerPublishingServiceTest {
     }
 
     @Nested
-    class ToggleOwnerNotificationsTests {
+    class SetOwnerNotificationsTests {
 
         @Test
-        void toggleOwnerNotifications_WhenOwner_UpdatesSetting() {
+        void setOwnerNotifications_WhenOwner_UpdatesSetting() {
             // Arrange
             StoredPlanner planner = createTestPlanner();
             when(plannerRepository.findAggregate(planner.id())).thenReturn(Optional.of(planner));
@@ -682,8 +682,8 @@ class PlannerPublishingServiceTest {
             when(publicationRepository.setOwnerNotifications(planner.id(), false)).thenReturn(1);
 
             // Act
-            ToggleOwnerNotificationsResponse response =
-                    publishingService.toggleOwnerNotifications(testUser.getId(), planner.id(), NotificationSetting.OFF);
+            OwnerNotificationsResponse response =
+                    publishingService.setOwnerNotifications(testUser.getId(), planner.id(), NotificationSetting.OFF);
 
             // Assert
             assertThat(response.ownerNotificationsEnabled()).isFalse();
@@ -692,7 +692,7 @@ class PlannerPublishingServiceTest {
         }
 
         @Test
-        void toggleOwnerNotifications_WhenNotOwner_ThrowsException() {
+        void setOwnerNotifications_WhenNotOwner_ThrowsException() {
             // Arrange
             User otherUser = TestDataFactory.unsavedUser(999L);
             StoredPlanner planner = testPlannerBuilder().ownerId(otherUser.getId()).build();
@@ -702,7 +702,7 @@ class PlannerPublishingServiceTest {
                     .thenReturn(Optional.of(OwnershipRows.of(planner)));
 
             // Act & Assert
-            assertRejected(() -> publishingService.toggleOwnerNotifications(testUser.getId(), planner.id(), NotificationSetting.ON))
+            assertRejected(() -> publishingService.setOwnerNotifications(testUser.getId(), planner.id(), NotificationSetting.ON))
                     .withCode("PLANNER_FORBIDDEN");
             verifyNoInteractions(publicationRepository);
         }

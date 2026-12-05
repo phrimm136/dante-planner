@@ -102,7 +102,7 @@ class CommentVoteRaceIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void toggleUpvote_WhenTwoUsersVoteAtOnce_StoresBothVotesAndCountsTwo() throws Exception {
+    void castUpvote_WhenTwoUsersVoteAtOnce_StoresBothVotesAndCountsTwo() throws Exception {
         for (int round = 0; round < ROUNDS; round++) {
             UUID comment = comment();
 
@@ -114,7 +114,7 @@ class CommentVoteRaceIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void toggleUpvote_WhenOneUserVotesTwiceAtOnce_StoresOneVoteAndRefusesTheOther() throws Exception {
+    void castUpvote_WhenOneUserVotesTwiceAtOnce_StoresOneVoteAndRefusesTheOther() throws Exception {
         for (int round = 0; round < ROUNDS; round++) {
             UUID comment = comment();
 
@@ -127,7 +127,7 @@ class CommentVoteRaceIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void toggleUpvote_WhenOneUserVotesTwiceInSequence_AnswersTheVoteConflictAndLogsNothingUnexpected()
+    void castUpvote_WhenOneUserVotesTwiceInSequence_AnswersTheVoteConflictAndLogsNothingUnexpected()
             throws Exception {
         UUID comment = comment();
         upvoteByFirst(comment);
@@ -152,17 +152,17 @@ class CommentVoteRaceIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void toggleUpvote_WhenTheThreadIsReadNext_ShowsTheVoteToItsCasterOnly() {
+    void castUpvote_WhenTheThreadIsReadNext_ShowsTheVoteToItsCasterOnly() {
         UUID comment = comment();
 
-        assertThat(engagementService.toggleUpvote(comment, first.getId()).upvoteCount()).isEqualTo(1);
+        assertThat(engagementService.castUpvote(comment, first.getId()).upvoteCount()).isEqualTo(1);
 
         assertThat(shown(comment, first).hasUpvoted()).isTrue();
         assertThat(shown(comment, second).hasUpvoted()).isFalse();
     }
 
     @Test
-    void toggleUpvote_WhenTheVoteIsStored_StampsItFromTheDatabaseClock() {
+    void castUpvote_WhenTheVoteIsStored_StampsItFromTheDatabaseClock() {
         UUID comment = comment();
 
         long before = databaseSecond();
@@ -241,7 +241,7 @@ class CommentVoteRaceIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void toggleNotification_WhenItWasReadBeforeAVoteCommitted_KeepsTheVoteCount() {
+    void setNotifications_WhenItWasReadBeforeAVoteCommitted_KeepsTheVoteCount() {
         UUID comment = comment();
 
         afterReading(comment, this::upvoteByFirst, this::silence);
@@ -251,7 +251,7 @@ class CommentVoteRaceIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void toggleNotification_WhenItWasReadBeforeADeleteCommitted_StoresTheChoiceAndTheCommentStaysDeleted() {
+    void setNotifications_WhenItWasReadBeforeADeleteCommitted_StoresTheChoiceAndTheCommentStaysDeleted() {
         UUID root = comment();
         commandService.createReply(root, second.getId(), UUID.randomUUID(), "a live reply");
 
@@ -329,11 +329,11 @@ class CommentVoteRaceIT extends SharedMySqlContainerSupport {
     }
 
     private void upvoteByFirst(UUID comment) {
-        engagementService.toggleUpvote(comment, first.getId());
+        engagementService.castUpvote(comment, first.getId());
     }
 
     private void upvoteBySecond(UUID comment) {
-        engagementService.toggleUpvote(comment, second.getId());
+        engagementService.castUpvote(comment, second.getId());
     }
 
     private void deleteByAuthor(UUID comment) {
@@ -349,7 +349,7 @@ class CommentVoteRaceIT extends SharedMySqlContainerSupport {
     }
 
     private void silence(UUID comment) {
-        engagementService.toggleNotification(comment, author.getId(), NotificationSetting.OFF);
+        engagementService.setNotifications(comment, author.getId(), NotificationSetting.OFF);
     }
 
     private CommentTreeNode shown(UUID comment, User viewer) {
