@@ -1,4 +1,4 @@
-package org.danteplanner.backend.shared.config;
+package org.danteplanner.backend.shared.security;
 
 import org.junit.jupiter.api.Test;
 

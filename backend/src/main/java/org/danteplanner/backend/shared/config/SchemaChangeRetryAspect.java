@@ -23,6 +23,8 @@ import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.jspecify.annotations.Nullable;
 
+import org.danteplanner.backend.shared.security.SpringContextAdapter;
+
 @Aspect
 @Component
 @Order(SchemaChangeRetryAspect.ORDER)
@@ -68,7 +70,7 @@ public class SchemaChangeRetryAspect {
 
     @Around("@annotation(transactional)")
     public Object read(ProceedingJoinPoint joinPoint, Transactional transactional) throws Throwable {
-        return switch (ReadBoundary.current(transactional)) {
+        return switch (SpringContextAdapter.readBoundary(transactional)) {
             case JOINS_OR_WRITES -> joinPoint.proceed();
             case OPENS_READ -> {
                 try {

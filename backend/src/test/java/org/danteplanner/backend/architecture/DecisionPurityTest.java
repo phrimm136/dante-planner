@@ -59,7 +59,7 @@ class DecisionPurityTest {
 
     private static final String OUTCOME_SUFFIX = "Outcome";
 
-    private static final Set<String> CONTEXT_READS = Set.of("viewer", "requestValue", "transactionScope", "transactionActive");
+    private static final Set<String> CONTEXT_READS = Set.of("viewer", "requestValue", "transactionScope", "readBoundary");
 
     private static final String PROOF_LIVENESS_READ = "live";
 
