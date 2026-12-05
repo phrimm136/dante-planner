@@ -141,8 +141,8 @@ public class UserModerationService {
             RestrictionCommand command) {
         ActorAndTarget locked = accountLocks.lockActorAndTarget(actorId, targetId);
         StaffMember actor = moderationPolicy.requireActor(locked.actor(), suspension.action());
-        OwnedAccount target = moderationPolicy.requireCanRestrict(actor,
-                locked.target().orElseThrow(() -> new UserNotFoundException(targetId)), suspension.action());
+        OwnedAccount found = locked.target().orElseThrow(() -> new UserNotFoundException(targetId));
+        OwnedAccount target = moderationPolicy.requireCanRestrict(actor, found, suspension.action());
         return command.apply(actor, target, requireActive(targetId));
     }
 
