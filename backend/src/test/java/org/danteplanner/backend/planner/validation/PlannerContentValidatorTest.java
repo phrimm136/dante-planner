@@ -82,7 +82,8 @@ class PlannerContentValidatorTest {
     }
 
     private String validate(String content, String category, Stage stage) {
-        return validator.parse(content, MDCategory.fromValue(category), validator.season(VERSION), stage).json();
+        return validator.parse(content, MDCategory.fromValue(category), validator.season(VERSION), stage)
+                .orElseThrow(PlannerContentValidator::refused).json();
     }
 
     private PlannerContentValidator validatorOverDataWith(Path dataDir, String editedFile, Consumer<ObjectNode> edit)
@@ -785,7 +786,7 @@ class PlannerContentValidatorTest {
             );
 
             assertThatCode(() -> knowingBuff110.parse(content, MDCategory.F5, knowingBuff110.season(VERSION),
-                    Stage.DRAFT)).doesNotThrowAnyException();
+                    Stage.DRAFT).orElseThrow(PlannerContentValidator::refused)).doesNotThrowAnyException();
         }
     }
 
@@ -1138,7 +1139,7 @@ class PlannerContentValidatorTest {
                     egos -> ((ObjectNode) egos.get("20101")).remove("maxThreadspin"));
 
             assertRejected(() -> withoutCeiling.parse(createValidContent(), MDCategory.F5,
-                    withoutCeiling.season(VERSION), Stage.DRAFT))
+                    withoutCeiling.season(VERSION), Stage.DRAFT).orElseThrow(PlannerContentValidator::refused))
                     .withViolation("MISSING_EGO_THREADSPIN_CEILING", "equipment[1].egos.ZAYIN.threadspin");
         }
     }
@@ -1444,7 +1445,7 @@ class PlannerContentValidatorTest {
                     "{\"themePackId\":\"9999\",\"difficulty\":0,\"giftIds\":[\"9212\"]}");
 
             assertRejected(() -> realValidator.parse(content, MDCategory.F5, realValidator.season(VERSION),
-                    Stage.PUBLISH))
+                    Stage.PUBLISH).orElseThrow(PlannerContentValidator::refused))
                     .withViolation("UNAFFORDABLE_EGOGIFT", "floorSelections[0].giftIds[0]")
                     .isInstanceOfSatisfying(PlannerValidationException.class, ex -> {
                         assertThat(ex.getSubErrors()).containsExactly(

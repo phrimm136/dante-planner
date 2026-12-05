@@ -197,7 +197,7 @@ class PlannerPublishingServiceTest {
                 accountLocks,
                 publicationRepository,
                 contentValidator,
-                new ContentVersionValidator(TestDataFactory.gameDataRegistry()),
+                new ContentVersionValidator(),
                 catalogService,
                 accessGuard,
                 restrictionCheck,

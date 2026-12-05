@@ -193,7 +193,7 @@ class PlannerScopeDeclarationTest {
     private PlannerCommandService commandService(PlannerContentValidator contentValidator) {
         return new PlannerCommandService(plannerRepository, contentRepository, new FakeAccountLocks(users), publicationRepository,
                 contentValidator,
-                new ContentVersionValidator(TestDataFactory.gameDataRegistry()), catalogService(), accessGuard(),
+                new ContentVersionValidator(), catalogService(), accessGuard(),
                 new RestrictionCheckService(Clock.systemUTC()), new PlannerCategoryValidator(),
                 new PlannerLimitValidator(), new PlannerOwnershipValidator(), new SyncVersionValidator(), mapper, Clock.systemUTC(),
                 MAX_PLANNERS, SCHEMA_VERSION);

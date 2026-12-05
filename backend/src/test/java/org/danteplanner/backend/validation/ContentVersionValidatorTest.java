@@ -4,6 +4,7 @@ import org.danteplanner.backend.support.LogCapture;
 import org.danteplanner.backend.support.TestDataFactory;
 
 import org.danteplanner.backend.planner.entity.PlannerType;
+import org.danteplanner.backend.planner.gamedata.PlannerVersions;
 import org.danteplanner.backend.planner.exception.PlannerValidationException;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -20,72 +21,83 @@ import static org.danteplanner.backend.support.Rejections.assertRejected;
  */
 class ContentVersionValidatorTest {
 
+    private static final PlannerVersions VERSIONS = TestDataFactory.gameDataRegistry().plannerVersions();
+
     private ContentVersionValidator validator;
 
     @BeforeEach
     void setUp() {
-        validator = new ContentVersionValidator(TestDataFactory.gameDataRegistry());
+        validator = new ContentVersionValidator();
     }
 
     @Nested
     class ValidateVersionForCreateTests {
 
         @Test
-        void requireCreatableVersion_WhenMdCurrentVersion_Succeeds() {
-            assertThatCode(() -> validator.requireCreatableVersion(PlannerType.MIRROR_DUNGEON, 8))
+        void creatableVersion_WhenMdCurrentVersion_Succeeds() {
+            assertThatCode(() -> validator.creatableVersion(PlannerType.MIRROR_DUNGEON, 8, VERSIONS)
+                    .orElseThrow(ContentVersionValidator::refused))
                     .doesNotThrowAnyException();
         }
 
         @Test
-        void requireCreatableVersion_WhenMdOldVersion_Throws() {
-            assertRejected(() -> validator.requireCreatableVersion(PlannerType.MIRROR_DUNGEON, 5))
+        void creatableVersion_WhenMdOldVersion_Throws() {
+            assertRejected(() -> validator.creatableVersion(PlannerType.MIRROR_DUNGEON, 5, VERSIONS)
+                    .orElseThrow(ContentVersionValidator::refused))
                     .withViolation("INVALID_CONTENT_VERSION")
                     .isInstanceOfSatisfying(PlannerValidationException.class,
                             ex -> assertThat(ex.getOriginalCode()).isEqualTo("INVALID_CONTENT_VERSION"));
         }
 
         @Test
-        void requireCreatableVersion_WhenMdFutureVersion_Throws() {
-            assertRejected(() -> validator.requireCreatableVersion(PlannerType.MIRROR_DUNGEON, 99))
+        void creatableVersion_WhenMdFutureVersion_Throws() {
+            assertRejected(() -> validator.creatableVersion(PlannerType.MIRROR_DUNGEON, 99, VERSIONS)
+                    .orElseThrow(ContentVersionValidator::refused))
                     .withViolation("INVALID_CONTENT_VERSION")
                     .isInstanceOfSatisfying(PlannerValidationException.class,
                             ex -> assertThat(ex.getOriginalCode()).isEqualTo("INVALID_CONTENT_VERSION"));
         }
 
         @Test
-        void requireCreatableVersion_WhenRrVersion1_Succeeds() {
-            assertThatCode(() -> validator.requireCreatableVersion(PlannerType.REFRACTED_RAILWAY, 1))
+        void creatableVersion_WhenRrVersion1_Succeeds() {
+            assertThatCode(() -> validator.creatableVersion(PlannerType.REFRACTED_RAILWAY, 1, VERSIONS)
+                    .orElseThrow(ContentVersionValidator::refused))
                     .doesNotThrowAnyException();
         }
 
         @Test
-        void requireCreatableVersion_WhenRrVersion5_Succeeds() {
-            assertThatCode(() -> validator.requireCreatableVersion(PlannerType.REFRACTED_RAILWAY, 5))
+        void creatableVersion_WhenRrVersion5_Succeeds() {
+            assertThatCode(() -> validator.creatableVersion(PlannerType.REFRACTED_RAILWAY, 5, VERSIONS)
+                    .orElseThrow(ContentVersionValidator::refused))
                     .doesNotThrowAnyException();
         }
 
         @Test
-        void requireCreatableVersion_WhenRrVersionNotInList_Throws() {
-            assertRejected(() -> validator.requireCreatableVersion(PlannerType.REFRACTED_RAILWAY, 3))
+        void creatableVersion_WhenRrVersionNotInList_Throws() {
+            assertRejected(() -> validator.creatableVersion(PlannerType.REFRACTED_RAILWAY, 3, VERSIONS)
+                    .orElseThrow(ContentVersionValidator::refused))
                     .withViolation("INVALID_CONTENT_VERSION")
                     .isInstanceOfSatisfying(PlannerValidationException.class,
                             ex -> assertThat(ex.getOriginalCode()).isEqualTo("INVALID_CONTENT_VERSION"));
         }
 
         @Test
-        void requireCreatableVersion_WhenAccepted_CarriesTheTypeAndTheVersion() {
-            var version = validator.requireCreatableVersion(PlannerType.REFRACTED_RAILWAY, 5);
+        void creatableVersion_WhenAccepted_CarriesTheTypeAndTheVersion() {
+            var version = validator.creatableVersion(PlannerType.REFRACTED_RAILWAY, 5, VERSIONS)
+                    .orElseThrow(ContentVersionValidator::refused);
 
             assertThat(version.plannerType()).isEqualTo(PlannerType.REFRACTED_RAILWAY);
             assertThat(version.value()).isEqualTo(5);
         }
 
         @Test
-        void requireCreatableVersion_WhenRefused_LogsTheRefusal() {
+        void creatableVersion_WhenRefused_LogsTheRefusal() {
             try (LogCapture capture = LogCapture.onThisThread(ContentVersionValidator.class)) {
-                assertRejected(() -> validator.requireCreatableVersion(PlannerType.MIRROR_DUNGEON, null))
+                assertRejected(() -> validator.creatableVersion(PlannerType.MIRROR_DUNGEON, null, VERSIONS)
+                    .orElseThrow(ContentVersionValidator::refused))
                         .withViolation("CONTENT_VERSION_REQUIRED");
-                assertRejected(() -> validator.requireCreatableVersion(PlannerType.MIRROR_DUNGEON, 5))
+                assertRejected(() -> validator.creatableVersion(PlannerType.MIRROR_DUNGEON, 5, VERSIONS)
+                    .orElseThrow(ContentVersionValidator::refused))
                         .withViolation("INVALID_CONTENT_VERSION");
                 assertThat(capture.at(Level.WARN)).extracting(ILoggingEvent::getFormattedMessage)
                         .containsExactly("Validation failed: content version is null",
@@ -94,8 +106,9 @@ class ContentVersionValidatorTest {
         }
 
         @Test
-        void requireCreatableVersion_WhenNullVersion_Throws() {
-            assertRejected(() -> validator.requireCreatableVersion(PlannerType.MIRROR_DUNGEON, null))
+        void creatableVersion_WhenNullVersion_Throws() {
+            assertRejected(() -> validator.creatableVersion(PlannerType.MIRROR_DUNGEON, null, VERSIONS)
+                    .orElseThrow(ContentVersionValidator::refused))
                     .withViolation("CONTENT_VERSION_REQUIRED")
                     .isInstanceOfSatisfying(PlannerValidationException.class,
                             ex -> assertThat(ex.getOriginalCode()).isEqualTo("CONTENT_VERSION_REQUIRED"));
@@ -106,16 +119,18 @@ class ContentVersionValidatorTest {
     class PlannerVersionsFileTests {
 
         @Test
-        void requireCreatableVersion_WhenMdVersionIsAnEarlierListedSeason_ThrowsInvalidContentVersion() {
-            assertRejected(() -> validator.requireCreatableVersion(PlannerType.MIRROR_DUNGEON, 6))
+        void creatableVersion_WhenMdVersionIsAnEarlierListedSeason_ThrowsInvalidContentVersion() {
+            assertRejected(() -> validator.creatableVersion(PlannerType.MIRROR_DUNGEON, 6, VERSIONS)
+                    .orElseThrow(ContentVersionValidator::refused))
                     .withViolation("INVALID_CONTENT_VERSION")
                     .isInstanceOfSatisfying(PlannerValidationException.class,
                             ex -> assertThat(ex.getOriginalCode()).isEqualTo("INVALID_CONTENT_VERSION"));
         }
 
         @Test
-        void requireCreatableVersion_WhenRrVersionIsNotListed_ThrowsInvalidContentVersion() {
-            assertRejected(() -> validator.requireCreatableVersion(PlannerType.REFRACTED_RAILWAY, 2))
+        void creatableVersion_WhenRrVersionIsNotListed_ThrowsInvalidContentVersion() {
+            assertRejected(() -> validator.creatableVersion(PlannerType.REFRACTED_RAILWAY, 2, VERSIONS)
+                    .orElseThrow(ContentVersionValidator::refused))
                     .withViolation("INVALID_CONTENT_VERSION")
                     .isInstanceOfSatisfying(PlannerValidationException.class,
                             ex -> assertThat(ex.getOriginalCode()).isEqualTo("INVALID_CONTENT_VERSION"));

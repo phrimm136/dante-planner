@@ -81,7 +81,8 @@ class IdentityLevelCapTest {
     }
 
     private PlannerDocument parse(String content, int version) {
-        return validator.parse(content, MDCategory.F5, validator.season(version), Stage.DRAFT);
+        return validator.parse(content, MDCategory.F5, validator.season(version), Stage.DRAFT)
+                .orElseThrow(PlannerContentValidator::refused);
     }
 
     private ListAssert<ValidationError> assertSubErrors(String content, int version) {

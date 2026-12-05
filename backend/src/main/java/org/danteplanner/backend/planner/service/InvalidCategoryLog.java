@@ -1,7 +1,8 @@
 package org.danteplanner.backend.planner.service;
 
 import org.danteplanner.backend.planner.exception.PlannerValidationException;
-import org.danteplanner.backend.planner.validation.ErrorCode;
+import org.danteplanner.backend.planner.precondition.PlannerCategoryValidator;
+import org.danteplanner.backend.planner.precondition.PlannerCategoryValidator.CategoryRefusal;
 import org.slf4j.Logger;
 
 final class InvalidCategoryLog {
@@ -9,9 +10,12 @@ final class InvalidCategoryLog {
     private InvalidCategoryLog() {
     }
 
-    static void warn(Logger log, PlannerValidationException refusal) {
-        if (ErrorCode.INVALID_CATEGORY.getCode().equals(refusal.getOriginalCode())) {
-            log.warn("Validation failed: {}", refusal.getOriginalMessage());
+    static PlannerValidationException refused(Logger log, CategoryRefusal refusal) {
+        PlannerValidationException exception = PlannerCategoryValidator.refused(refusal);
+        switch (refusal) {
+            case CategoryRefusal.Invalid invalid -> log.warn("Validation failed: {}", exception.getOriginalMessage());
+            case CategoryRefusal.Mismatched mismatched -> { }
         }
+        return exception;
     }
 }

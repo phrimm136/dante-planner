@@ -2,6 +2,7 @@ package org.danteplanner.backend.planner.validation;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import com.google.errorprone.annotations.CheckReturnValue;
 import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.planner.entity.MDCategory;
 import org.danteplanner.backend.planner.entity.Publication;
@@ -23,6 +24,7 @@ import org.danteplanner.backend.planner.validation.skill.SkillRules;
 import org.danteplanner.backend.planner.validation.startbuff.StartBuffRules;
 import org.danteplanner.backend.planner.validation.startgift.StartGiftRules;
 import org.danteplanner.backend.shared.failure.Option;
+import org.danteplanner.backend.shared.failure.Result;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -32,6 +34,7 @@ import java.util.stream.Stream;
 
 @Component
 @Slf4j
+@CheckReturnValue
 public class PlannerContentValidator {
 
     private record Normalized(String content, JsonNode parsed, JsonNode root) {
@@ -64,19 +67,27 @@ public class PlannerContentValidator {
         this.floorRules = floorRules;
     }
 
-    public PlannerDocument parse(String raw, MDCategory category, Season season, Stage stage) {
-        return accepted(check(raw, category, season, stage, gameDataRegistry.snapshot()));
+    public Result<PlannerDocument, ContentRefusal> parse(String raw, MDCategory category, Season season, Stage stage) {
+        return outcome(check(raw, category, season, stage, season.data()));
     }
 
     public PlannerDocument reparseForCategory(String stored, MDCategory category, Stage stage) {
-        return accepted(checkFloorRules(stored, category, stage, gameDataRegistry.snapshot()));
+        return outcome(checkFloorRules(stored, category, stage, gameDataRegistry.snapshot()))
+                .orElseThrow(PlannerContentValidator::refused);
+    }
+
+    public GameDataRegistry.Snapshot gameData() {
+        return gameDataRegistry.snapshot();
     }
 
     public Season season(int version) {
-        if (!gameDataRegistry.hasSeason(version)) {
-            throw refusal(new ContentVerdict.Refused(unknownVersion(version)));
-        }
-        return new Season(gameDataRegistry.snapshot(), version);
+        return seasonIn(gameDataRegistry.snapshot(), version).orElseThrow(PlannerContentValidator::refused);
+    }
+
+    public static Result<Season, ContentRefusal> seasonIn(GameDataRegistry.Snapshot data, int version) {
+        return data.hasSeason(version)
+                ? Result.ok(new Season(data, version))
+                : Result.err(new ContentVerdict.Refused(unknownVersion(version)));
     }
 
     public Stage stageOf(Publication publication) {
@@ -87,21 +98,26 @@ public class PlannerContentValidator {
         };
     }
 
-    private static PlannerDocument accepted(ContentVerdict verdict) {
-        return switch (verdict) {
-            case ContentVerdict.Accepted accepted -> accepted.document();
-            case ContentVerdict.Refused refused -> throw refusal(refused);
+    public static PlannerValidationException refused(ContentRefusal refusal) {
+        return switch (refusal) {
+            case ContentVerdict.Refused refused -> {
+                log.warn("Validation failed: {}", refused.violation().message());
+                yield PlannerValidationException.refusing(refused);
+            }
             case ContentVerdict.Rejected rejected -> {
                 rejected.violations().forEach(violation ->
                         log.warn("Validation failed at {}: {}", violation.path().render(), violation.message()));
-                throw PlannerValidationException.rejecting(rejected);
+                yield PlannerValidationException.rejecting(rejected);
             }
         };
     }
 
-    private static PlannerValidationException refusal(ContentVerdict.Refused refused) {
-        log.warn("Validation failed: {}", refused.violation().message());
-        return PlannerValidationException.refusing(refused);
+    private static Result<PlannerDocument, ContentRefusal> outcome(ContentVerdict verdict) {
+        return switch (verdict) {
+            case ContentVerdict.Accepted accepted -> Result.ok(accepted.document());
+            case ContentVerdict.Refused refused -> Result.err(refused);
+            case ContentVerdict.Rejected rejected -> Result.err(rejected);
+        };
     }
 
     private ContentVerdict check(String content, MDCategory category, Season season, Stage stage,

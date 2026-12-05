@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
@@ -71,15 +72,16 @@ class ValidatorGoldenCorpusTest {
     private ObjectMapper objectMapper;
     private PlannerContentValidator contentValidator;
     private ContentVersionValidator versionValidator;
+    private GameDataRegistry registry;
 
     @BeforeEach
     void setUp() {
         objectMapper = new ObjectMapper();
-        GameDataRegistry registry = fixedRegistry(objectMapper);
+        registry = fixedRegistry(objectMapper);
         contentValidator = new PlannerContentValidator(objectMapper,
                 ValidatorGoldenCorpus.MAX_CONTENT_SIZE_BYTES, ValidatorGoldenCorpus.MAX_NOTE_SIZE_BYTES,
                 registry, new SinnerIdValidator(), new FloorRules(registry));
-        versionValidator = new ContentVersionValidator(registry);
+        versionValidator = new ContentVersionValidator();
     }
 
     @ParameterizedTest(name = "{0}")
@@ -89,7 +91,8 @@ class ValidatorGoldenCorpusTest {
 
         assertThat(outcomeOf(() -> contentValidator.parse(
                 entry.content(), MDCategory.fromValue(entry.category()),
-                contentValidator.season(ValidatorGoldenCorpus.MD_CURRENT_VERSION), entry.stage())))
+                contentValidator.season(ValidatorGoldenCorpus.MD_CURRENT_VERSION), entry.stage())
+                        .orElseThrow(PlannerContentValidator::refused)))
                 .as(OUTPUT_CHANGED, name)
                 .isEqualTo(snapshot().get(name));
     }
@@ -99,8 +102,9 @@ class ValidatorGoldenCorpusTest {
     void contentVersion_WhenCorpusEntryReplayed_MatchesSnapshot(String name) {
         ValidatorGoldenCorpus.VersionEntry entry = VERSION_ENTRIES.get(name);
 
-        assertThat(outcomeOf(() -> versionValidator.requireCreatableVersion(
-                entry.plannerType(), entry.contentVersion())))
+        assertThat(outcomeOf(() -> versionValidator.creatableVersion(
+                entry.plannerType(), entry.contentVersion(), registry.plannerVersions())
+                .orElseThrow(ContentVersionValidator::refused)))
                 .as(OUTPUT_CHANGED, name)
                 .isEqualTo(snapshot().get(name));
     }
@@ -119,7 +123,8 @@ class ValidatorGoldenCorpusTest {
 
         assertThat(codesOf(() -> contentValidator.parse(content.toString(),
                 MDCategory.fromValue(corpusCase.path("category").asString()),
-                contentValidator.season(ValidatorGoldenCorpus.MD_CURRENT_VERSION), stage)))
+                contentValidator.season(ValidatorGoldenCorpus.MD_CURRENT_VERSION), stage)
+                        .orElseThrow(PlannerContentValidator::refused)))
                 .isEqualTo(expected);
     }
 
@@ -133,9 +138,9 @@ class ValidatorGoldenCorpusTest {
         return new ObjectMapper().readTree(SHARED_FLOOR_CORPUS.toFile());
     }
 
-    private static List<String> codesOf(Runnable invocation) {
+    private static List<String> codesOf(Supplier<?> invocation) {
         try {
-            invocation.run();
+            Object _ = invocation.get();
             return List.of();
         } catch (PlannerValidationException ex) {
             if (ex.getSubErrors().isEmpty()) {
@@ -165,11 +170,13 @@ class ValidatorGoldenCorpusTest {
         for (ValidatorGoldenCorpus.ContentEntry entry : ValidatorGoldenCorpus.contentEntries()) {
             appendSection(file, entry.name(), outcomeOf(() -> contentValidator.parse(
                     entry.content(), MDCategory.fromValue(entry.category()),
-                    contentValidator.season(ValidatorGoldenCorpus.MD_CURRENT_VERSION), entry.stage())));
+                    contentValidator.season(ValidatorGoldenCorpus.MD_CURRENT_VERSION), entry.stage())
+                            .orElseThrow(PlannerContentValidator::refused)));
         }
         for (ValidatorGoldenCorpus.VersionEntry entry : ValidatorGoldenCorpus.versionEntries()) {
-            appendSection(file, entry.name(), outcomeOf(() -> versionValidator.requireCreatableVersion(
-                    entry.plannerType(), entry.contentVersion())));
+            appendSection(file, entry.name(), outcomeOf(() -> versionValidator.creatableVersion(
+                    entry.plannerType(), entry.contentVersion(), registry.plannerVersions())
+                    .orElseThrow(ContentVersionValidator::refused)));
         }
 
         Files.createDirectories(REWRITE_TARGET.getParent());
@@ -213,9 +220,9 @@ class ValidatorGoldenCorpusTest {
      * One entry's outcome, rendered so that every part of the contract is visible as text: the
      * code the client receives, the combined message, and each sub-error in accumulation order.
      */
-    private static String outcomeOf(Runnable invocation) {
+    private static String outcomeOf(Supplier<?> invocation) {
         try {
-            invocation.run();
+            Object _ = invocation.get();
             return ACCEPTED;
         } catch (PlannerValidationException ex) {
             StringBuilder block = new StringBuilder()

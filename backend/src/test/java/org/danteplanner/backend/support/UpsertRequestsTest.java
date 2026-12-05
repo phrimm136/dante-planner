@@ -25,8 +25,9 @@ class UpsertRequestsTest {
         registry.init();
         UpsertPlannerRequest request = UpsertRequests.valid();
 
-        assertThatCode(() -> new ContentVersionValidator(registry)
-                .requireCreatableVersion(request.plannerType(), request.contentVersion()))
+        assertThatCode(() -> new ContentVersionValidator()
+                .creatableVersion(request.plannerType(), request.contentVersion(), registry.plannerVersions())
+                .orElseThrow(ContentVersionValidator::refused))
                 .doesNotThrowAnyException();
     }
 
