@@ -23,10 +23,6 @@ module "fleet" {
   rds_peer_region         = var.rds_region
   rds_peering_auto_accept = false
 
-  # Was hardcoded true while Oregon read a variable defaulting false, so the entry-plane
-  # retirement reached one region's config and not the other.
-  enable_global_accelerator = var.enable_global_accelerator
-
   instance_type                   = var.instance_type
   ami_ssm_parameter               = var.ami_ssm_parameter
   ssh_key_name                    = var.ssh_key_name
@@ -36,7 +32,6 @@ module "fleet" {
   backend_image_repo              = var.backend_image_repo
   gitops_repo_url                 = var.gitops_repo_url
   argocd_version                  = var.argocd_version
-  gateway_api_version             = var.gateway_api_version
   external_secrets_chart_version  = var.external_secrets_chart_version
   ecr_credential_provider_version = var.ecr_credential_provider_version
   alarm_sns_topic_arn             = var.alarm_sns_topic_arn

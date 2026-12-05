@@ -23,10 +23,8 @@ BUILTIN_GROUPS = {
 OUTSIDE_GROUPS = {
     # ArgoCD's own install (core-install.yaml, applied by the CP boot script)
     "argoproj.io",
-    # the CP boot script, from the Gateway API release
+    # the gateway-api-crds Application, a git path source render-charts.sh skips
     "gateway.networking.k8s.io",
-    # the CP boot script, from the Traefik repository
-    "traefik.io",
 }
 
 

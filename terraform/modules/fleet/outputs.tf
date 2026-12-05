@@ -24,12 +24,12 @@ output "cluster_security_group_id" {
 }
 
 output "ingress_public_ip" {
-  description = "Ingress node public IP — the Global Accelerator endpoint target in Phase 14."
+  description = "Ingress node public IP."
   value       = aws_instance.ingress.public_ip
 }
 
 output "ingress_instance_id" {
-  description = "Ingress EC2 instance id — the Global Accelerator endpoint (EC2 endpoints preserve the client IP)."
+  description = "Ingress EC2 instance id."
   value       = aws_instance.ingress.id
 }
 

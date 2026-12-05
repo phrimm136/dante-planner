@@ -35,7 +35,7 @@ SAMPLE_VARS = {
     "token_param": "/p/oregon/k3s-join-token", "kubeconfig_param": "/p/oregon/kubeconfig",
     "s3_bucket": "p-oregon-etcd-snapshots-bucket", "snapshot_retention": 5,
     "gitops_repo_url": "https://example.invalid/repo.git", "gitops_revision": "main",
-    "argocd_version": "v3.0.0", "gateway_api_version": "v1.3.0", "traefik_version": "v3.1.0",
+    "argocd_version": "v3.0.0",
     "eso_chart_version": "0.10.4", "image_repository": "registry.invalid/backend",
     "install_scrape_annotate": "echo scrape-annotate",
     "server_url": "https://10.0.0.1:6443", "node_label": "role=app", "cred_provider_version": "v1.31.0",

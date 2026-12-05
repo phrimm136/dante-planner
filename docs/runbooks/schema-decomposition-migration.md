@@ -60,8 +60,8 @@ it is the cheapest thing to be holding when something else goes wrong.
 
 4. **Keep the tunnel's origin.** The tunnel's origin *is* the ingress node's Traefik listener:
    removing the `origin-tls` secret, the `role=ingress` instances, or Traefik itself takes the
-   front door down. Traefik's TLSOption must stay `VerifyClientCertIfGiven` — hardening it to
-   require a client certificate bricks the tunnel, which presents none.
+   front door down. cloudflared presents no client certificate, so the Gateway listener must not
+   require one: that would bring down the tunnel.
 
 5. **Apply the RDS parameter that makes read-your-writes precise.** `session_track_gtids = OWN_GTID`
    is declared in `terraform/rds/main.tf`'s `aws_db_parameter_group`; apply that stack. Do **not**

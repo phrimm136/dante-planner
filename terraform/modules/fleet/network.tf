@@ -2,7 +2,8 @@
 # Dedicated VPC so the region rebuilds from scratch (Done-When: unattended
 # bootstrap). Public subnets with no NAT gateway is a deliberate cost choice
 # (a NAT gateway is ~$32/mo/AZ against a ~$145-190/mo budget); node security
-# groups are the boundary and Cloudflare mTLS is the real origin gate.
+# groups are the boundary, and public traffic reaches the origin only through the
+# Cloudflare tunnel.
 
 resource "aws_vpc" "this" {
   cidr_block           = var.vpc_cidr
@@ -87,8 +88,6 @@ resource "aws_vpc_security_group_egress_rule" "cluster_all" {
   ip_protocol       = "-1"
 }
 
-# Ingress SG: only the ingress node carries it (it is the Global Accelerator
-# endpoint in Phase 14). 443 from Cloudflare + GA-health ranges only.
 resource "aws_security_group" "ingress" {
   name        = "${var.name_prefix}-${var.region_name_suffix}-ingress"
   description = "Public 443 to the Traefik ingress node (GA endpoint)"
@@ -101,29 +100,6 @@ resource "aws_vpc_security_group_ingress_rule" "ingress_https" {
   security_group_id = aws_security_group.ingress.id
   description       = "HTTPS from Cloudflare edge ranges"
   cidr_ipv4         = each.value
-  from_port         = 443
-  to_port           = 443
-  ip_protocol       = "tcp"
-}
-
-# GA health-checks the ingress DIRECTLY on 443, and with client-IP preservation
-# those checks originate from Route 53's health-checker ranges (GA offloads health
-# checking to Route 53), NOT the GLOBALACCELERATOR anycast ranges — with client-IP
-# preservation the endpoint sees the real client IP (Cloudflare), so the GA
-# front-door ranges never reach the SG. AWS publishes these as the managed prefix
-# list com.amazonaws.<region>.route53-healthchecks (31 entries, fits the SG quota;
-# the 131 GLOBALACCELERATOR ranges would not). Gated on enable_global_accelerator
-# so the single-region default leaves the SG surface unchanged.
-data "aws_ec2_managed_prefix_list" "ga_health" {
-  count = var.enable_global_accelerator ? 1 : 0
-  name  = "com.amazonaws.${var.region}.route53-healthchecks"
-}
-
-resource "aws_vpc_security_group_ingress_rule" "ingress_ga_health" {
-  count             = var.enable_global_accelerator ? 1 : 0
-  security_group_id = aws_security_group.ingress.id
-  description       = "HTTPS health check from GA (Route 53 health-checker ranges)"
-  prefix_list_id    = data.aws_ec2_managed_prefix_list.ga_health[0].id
   from_port         = 443
   to_port           = 443
   ip_protocol       = "tcp"

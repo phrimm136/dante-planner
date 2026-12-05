@@ -76,21 +76,19 @@ resource "aws_instance" "cp" {
 
 locals {
   cp_user_data = templatefile("${path.module}/user-data/cp.sh.tftpl", {
-    region              = var.region
-    k3s_version         = terraform_data.k3s_release.output
-    region_suffix       = var.region_name_suffix
-    token_param         = aws_ssm_parameter.k3s_token.name
-    kubeconfig_param    = aws_ssm_parameter.kubeconfig.name
-    s3_bucket           = aws_s3_bucket.etcd_snapshots.bucket
-    snapshot_retention  = var.etcd_snapshot_retention
-    snapshot_hours      = var.etcd_snapshot_interval_hours
-    gitops_repo_url     = var.gitops_repo_url
-    gitops_revision     = var.gitops_target_revision
-    argocd_version      = var.argocd_version
-    gateway_api_version = var.gateway_api_version
-    traefik_version     = var.traefik_version
-    eso_chart_version   = var.external_secrets_chart_version
-    image_repository    = local.backend_ecr_repository_url
+    region             = var.region
+    k3s_version        = terraform_data.k3s_release.output
+    region_suffix      = var.region_name_suffix
+    token_param        = aws_ssm_parameter.k3s_token.name
+    kubeconfig_param   = aws_ssm_parameter.kubeconfig.name
+    s3_bucket          = aws_s3_bucket.etcd_snapshots.bucket
+    snapshot_retention = var.etcd_snapshot_retention
+    snapshot_hours     = var.etcd_snapshot_interval_hours
+    gitops_repo_url    = var.gitops_repo_url
+    gitops_revision    = var.gitops_target_revision
+    argocd_version     = var.argocd_version
+    eso_chart_version  = var.external_secrets_chart_version
+    image_repository   = local.backend_ecr_repository_url
 
     boot_lib                = file("${path.module}/user-data/boot-lib.sh")
     install_scrape_annotate = file("${path.module}/user-data/scrape-annotate-install.sh")

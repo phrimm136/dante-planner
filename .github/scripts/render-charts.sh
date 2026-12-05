@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 <out-dir> <rendered.yaml>...   (writes <out-dir>/chart-<name>.yaml for every Application in the rendered files and prints 'rendered <name>' per Application; needs docker and python3 with PyYAML)" >&2
+  echo "usage: $0 <out-dir> <rendered.yaml>...   (writes <out-dir>/chart-<name>.yaml for every Application with a Helm chart source in the rendered files and prints 'rendered <name>' per Application, and 'skipped <name>' per Application with a git path source; needs docker and python3 with PyYAML)" >&2
   exit 2
 }
 
@@ -22,6 +22,7 @@ import sys
 import yaml
 
 RENDERED_HELM_FIELDS = {"releaseName", "valuesObject"}
+GIT_PATH_SOURCE_FIELDS = {"repoURL", "path", "targetRevision"}
 
 values_dir = pathlib.Path(sys.argv[1])
 applications = {}
@@ -40,13 +41,17 @@ for path in map(pathlib.Path, sys.argv[2:]):
             sys.exit(f"render-charts: Application {name} ({path.name}) uses spec.sources, which this renderer cannot represent; use a single spec.source")
         source = spec["source"]
         if "chart" not in source:
-            sys.exit(f"render-charts: Application {name} ({path.name}) has no spec.source.chart; this renderer handles Helm chart sources only, and every Application in the render installs a chart")
+            if set(source) == GIT_PATH_SOURCE_FIELDS:
+                print("\t".join(["skip", name]))
+                continue
+            sys.exit(f"render-charts: Application {name} ({path.name}) has neither spec.source.chart nor a plain git source (exactly repoURL, path and targetRevision, which this renderer skips: CI applies the content of such a source, the Gateway API CRDs, from its own pinned copy); a source of another shape has no renderer here")
         helm = source.get("helm", {})
         unsupported = sorted(set(helm) - RENDERED_HELM_FIELDS)
         if unsupported:
             sys.exit(f"render-charts: Application {name} ({path.name}) sets spec.source.helm.{', spec.source.helm.'.join(unsupported)}, which this renderer cannot represent; put the values in spec.source.helm.valuesObject")
         (values_dir / f"{name}.yaml").write_text(json.dumps(helm.get("valuesObject", {})))
         print("\t".join([
+            "chart",
             name,
             source["repoURL"],
             source["chart"],
@@ -57,8 +62,12 @@ for path in map(pathlib.Path, sys.argv[2:]):
 PY
 )
 
-while IFS=$'\t' read -r name repo_url chart version release namespace; do
+while IFS=$'\t' read -r shape name repo_url chart version release namespace; do
   [ -n "$name" ] || continue
+  if [ "$shape" = skip ]; then
+    echo "skipped $name"
+    continue
+  fi
   if ! docker run --rm -v "$values_dir:/values:ro" "$HELM_IMAGE" template "$release" "$chart" \
     --repo "$repo_url" --version "$version" --namespace "$namespace" --include-crds -f "/values/$name.yaml" \
     >"$out_dir/chart-$name.yaml" 2>"$values_dir/$name.err"; then

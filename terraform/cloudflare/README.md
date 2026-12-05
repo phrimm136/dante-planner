@@ -52,8 +52,8 @@ door in service; moving it off again detaches it, and no other front door stands
   it. A hand-authored Kubernetes Secret is not how secrets reach this cluster.
 - **The origin.** `origin_service` points at the ingress node's Traefik listener. Traefik, the
   `role=ingress` instances, and the `origin-tls` secret are all retained — they are the
-  tunnel's origin. Traefik's TLSOption must stay `VerifyClientCertIfGiven`:
-  hardening it to require a client certificate brings down a tunnel that presents none.
+  tunnel's origin. cloudflared presents no client certificate, so Traefik must not require
+  one: that would bring down the tunnel.
 - **The CA bundle.** `origin_ca_pool_path` is a path *inside* the cloudflared container. The
   Deployment mounts the file; this stack only says where to look.
 

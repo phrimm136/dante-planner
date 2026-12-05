@@ -1,5 +1,5 @@
 output "ingress_public_ip" {
-  description = "Seoul ingress node public IP (Global Accelerator endpoint target)."
+  description = "Seoul ingress node public IP. Public traffic reaches the origin only through the Cloudflare tunnel, not this address."
   value       = module.fleet.ingress_public_ip
 }
 
@@ -9,7 +9,7 @@ output "cp_instance_id" {
 }
 
 output "ingress_instance_id" {
-  description = "Seoul ingress EC2 instance id — feed into terraform/global-accelerator seoul_ingress_instance_id to add the Seoul GA endpoint group."
+  description = "Seoul ingress EC2 instance id."
   value       = module.fleet.ingress_instance_id
 }
 

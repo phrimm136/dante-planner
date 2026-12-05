@@ -14,8 +14,6 @@ spec:
       port: 443
       tls:
         mode: Terminate
-        # Cloudflare Authenticated Origin Pull (mTLS) is the real gate; the
-        # origin cert + client-CA trust live in this secret (operator-populated).
         certificateRefs:
           - kind: Secret
             name: origin-tls
@@ -23,8 +21,7 @@ spec:
         namespaces:
           from: Same
 ---
-# Application traffic. In Phase 14 the cross-region Traefik failover service
-# attaches HERE (connection-failure only). SSE flows through natively.
+# Application traffic. SSE flows through natively.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -49,9 +46,9 @@ spec:
         - name: backend
           port: 8080
 ---
-# GA health check target: /healthz-local → LOCAL Spring readiness only. The
-# fallback route is deliberately excluded so a region serving via cross-region
-# fallback looks unhealthy and GA routes clients direct (requirements: Entry plane).
+# The Cloudflare load balancer monitor probes /healthz-local through the tunnel; it
+# is rewritten to the region's local Spring readiness, so a region whose backend is
+# not ready fails its pool.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -74,17 +71,3 @@ spec:
       backendRefs:
         - name: backend
           port: 8080
----
-# cloudflared presents no client certificate, so RequireAndVerifyClientCert blackholes every
-# request arriving over the tunnel. Nothing produces a Secret named origin-client-ca; restoring
-# mutual TLS means committing that public CA as a plain manifest.
-apiVersion: traefik.io/v1alpha1
-kind: TLSOption
-metadata:
-  name: default
-  namespace: danteplanner
-spec:
-  clientAuth:
-    secretNames:
-      - origin-client-ca
-    clientAuthType: VerifyClientCertIfGiven
