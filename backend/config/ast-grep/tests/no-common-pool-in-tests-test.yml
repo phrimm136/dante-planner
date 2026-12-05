@@ -1,0 +1,45 @@
+id: no-common-pool-in-tests
+valid:
+  - |
+    class A {
+      @Test
+      void m() {
+        CompletableFuture<String> answer = CompletableFuture.supplyAsync(() -> read(), racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        CompletableFuture.runAsync(() -> write(), command -> Thread.ofPlatform().start(command));
+      }
+    }
+invalid:
+  - |
+    class A {
+      @Test
+      void m() {
+        CompletableFuture<String> answer = CompletableFuture.supplyAsync(() -> read());
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        CompletableFuture.runAsync(this::write);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Executor shared = new CompletableFuture<Void>().defaultExecutor();
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        ForkJoinPool.commonPool().submit(() -> write());
+      }
+    }

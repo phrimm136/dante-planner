@@ -1,0 +1,25 @@
+id: no-common-pool-in-tests
+language: Java
+severity: error
+message: 'The ForkJoin common pool has one worker fewer than the cores and every test class in the JVM shares it: a task that blocks there stalls the others. Pass an executor the test owns, or start a thread (backend/src/test/CLAUDE.md, Mechanics).'
+files:
+  - src/test/java/**/*.java
+ignores:
+  - src/test/java/org/danteplanner/backend/integration/AccountLocksIT.java
+  - src/test/java/org/danteplanner/backend/integration/CommentReconcileMigrationIT.java
+  - src/test/java/org/danteplanner/backend/integration/DeactivatedOwnerVisibilityIT.java
+  - src/test/java/org/danteplanner/backend/integration/NotificationReadStateMigrationIT.java
+  - src/test/java/org/danteplanner/backend/integration/PlannerFilterRowsConcurrencyIT.java
+  - src/test/java/org/danteplanner/backend/shared/freshness/MarkerStoreIT.java
+  - src/test/java/org/danteplanner/backend/shared/freshness/MarkerStoreReplicationIT.java
+  - src/test/java/org/danteplanner/backend/shared/freshness/RaiseBatcherTest.java
+  - src/test/java/org/danteplanner/backend/shared/sse/SseSameDeviceStreamsTest.java
+  - src/test/java/org/danteplanner/backend/shared/sse/SseShutdownDrainTest.java
+  - src/test/java/org/danteplanner/backend/support/PongRedisTest.java
+  - src/test/java/org/danteplanner/backend/user/repository/AccountLocksImplTest.java
+rule:
+  any:
+    - pattern: CompletableFuture.supplyAsync($TASK)
+    - pattern: CompletableFuture.runAsync($TASK)
+    - pattern: $FUTURE.defaultExecutor()
+    - pattern: ForkJoinPool.commonPool()
