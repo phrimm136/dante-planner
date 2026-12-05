@@ -722,16 +722,18 @@ def slug_text(label_text):
     return re.sub(r"[^a-z0-9]+", "-", label_text.lower()).strip("-")
 
 
-def log_path_for(log_dir, name_parts, run_moment, suffix_parts=()):
+def claim_log_path(log_dir, name_parts, run_moment, suffix_parts=()):
     stem_text = "-".join(["checks", *[slug_text(one_part) for one_part in name_parts if one_part],
                           run_moment.strftime("%Y%m%d-%H%M%S"),
                           *[slug_text(one_part) for one_part in suffix_parts if one_part]])
-    candidate_path = log_dir / f"{stem_text}.log"
-    collision_count = 1
-    while candidate_path.exists():
-        collision_count += 1
-        candidate_path = log_dir / f"{stem_text}-{collision_count}.log"
-    return candidate_path
+    log_dir.mkdir(parents=True, exist_ok=True)
+    for collision_count in itertools.count(1):
+        candidate_path = log_dir / (f"{stem_text}.log" if collision_count == 1 else f"{stem_text}-{collision_count}.log")
+        try:
+            candidate_path.open("x").close()
+            return candidate_path
+        except FileExistsError:
+            continue
 
 
 ANSI_PATTERN = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -1002,10 +1004,9 @@ def run_single(repo_paths, run_plan, name_parts, print_only):
         print_plan(run_plan)
         return 0
     require_modules(run_plan, repo_paths)
-    repo_paths.log_dir.mkdir(parents=True, exist_ok=True)
     print(f"checks: root {repo_paths.repo_root}", file=sys.stderr, flush=True)
     with CheckLock(repo_paths.lock_path, run_plan.lock_share):
-        log_path = log_path_for(repo_paths.log_dir, name_parts, datetime.datetime.now())
+        log_path = claim_log_path(repo_paths.log_dir, name_parts, datetime.datetime.now())
         exit_code, verdict_text, summary_text = execute_plan(run_plan, log_path)
     print(f"{verdict_text} {log_path}  {summary_text}")
     log_text = log_path.read_text(encoding="utf-8", errors="replace")
@@ -1027,19 +1028,18 @@ def run_gate(repo_paths, print_only):
     for _, run_plan in gate_rows:
         if run_plan is not None:
             require_modules(run_plan, repo_paths)
-    repo_paths.log_dir.mkdir(parents=True, exist_ok=True)
     print(f"checks: root {repo_paths.repo_root}", file=sys.stderr, flush=True)
     failed_steps = []
     with CheckLock(repo_paths.lock_path):
         gate_moment = datetime.datetime.now()
-        gate_log = log_path_for(repo_paths.log_dir, ("fe", "gate"), gate_moment)
+        gate_log = claim_log_path(repo_paths.log_dir, ("fe", "gate"), gate_moment)
         gate_lines = []
         for step_number, (workflow_step, run_plan) in enumerate(gate_rows, start=1):
             if run_plan is None:
                 step_line = f"SKIP {workflow_step.step_name}  an install, not a check; checks doctor compares node_modules with the lockfile"
             else:
-                step_log = log_path_for(repo_paths.log_dir, ("fe", "gate"), gate_moment,
-                                        (f"{step_number:02d}", workflow_step.step_name))
+                step_log = claim_log_path(repo_paths.log_dir, ("fe", "gate"), gate_moment,
+                                          (f"{step_number:02d}", workflow_step.step_name))
                 exit_code, verdict_text, summary_text = execute_plan(run_plan, step_log)
                 if exit_code != 0:
                     failed_steps.append(workflow_step.step_name)
@@ -1558,14 +1558,13 @@ def run_changed(repo_paths, print_only):
         return 0
     for run_plan, _ in plan_rows:
         require_modules(run_plan, repo_paths)
-    repo_paths.log_dir.mkdir(parents=True, exist_ok=True)
     print(f"checks: root {repo_paths.repo_root}", file=sys.stderr, flush=True)
     failed_steps = []
     with CheckLock(repo_paths.lock_path):
         run_moment = datetime.datetime.now()
         for step_number, (run_plan, _) in enumerate(plan_rows, start=1):
-            step_log = log_path_for(repo_paths.log_dir, ("changed",), run_moment,
-                                    (f"{step_number:02d}", run_plan.step_label))
+            step_log = claim_log_path(repo_paths.log_dir, ("changed",), run_moment,
+                                      (f"{step_number:02d}", run_plan.step_label))
             exit_code, verdict_text, summary_text = execute_plan(run_plan, step_log)
             if exit_code != 0:
                 failed_steps.append(run_plan.step_label)

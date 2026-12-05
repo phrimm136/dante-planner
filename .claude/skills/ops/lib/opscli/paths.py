@@ -1,4 +1,5 @@
 import dataclasses
+import itertools
 import os
 import re
 import subprocess
@@ -116,15 +117,19 @@ def find_repo_paths(checkout_dir):
     return RepoPaths(repo_root, main_root)
 
 
-def log_stem(log_dir, name_parts, run_moment, file_suffixes=(".log",)):
+def claim_log_path(log_dir, name_parts, run_moment, sibling_suffixes=()):
     stem_text = "-".join(["ops", *[slug_text(one_part) for one_part in name_parts if one_part],
                           run_moment.strftime("%Y%m%d-%H%M%S")])
-    candidate_stem = log_dir / stem_text
-    collision_count = 1
-    while any(candidate_stem.with_name(candidate_stem.name + one_suffix).exists() for one_suffix in file_suffixes):
-        collision_count += 1
-        candidate_stem = log_dir / f"{stem_text}-{collision_count}"
-    return candidate_stem
+    log_dir.mkdir(parents=True, exist_ok=True)
+    for collision_count in itertools.count(1):
+        candidate_path = log_dir / (f"{stem_text}.log" if collision_count == 1 else f"{stem_text}-{collision_count}.log")
+        if any(candidate_path.with_suffix(one_suffix).exists() for one_suffix in sibling_suffixes):
+            continue
+        try:
+            candidate_path.open("x").close()
+            return candidate_path
+        except FileExistsError:
+            continue
 
 
 def own_checkout_dir():

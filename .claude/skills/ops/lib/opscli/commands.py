@@ -10,7 +10,7 @@ from opscli.paths import (
     OpsError, REPLICA_RETRY_SECONDS, REPLICA_SCRIPT,
     REPLICA_SETTLE_SECONDS, REPLICA_SITE, REPLICA_START_ATTEMPTS, RULES_LOADER, SETTINGS_DIR, SINCE_PATTERN,
     SITE_NAMES, SQL_SCRIPT, STEP_PATTERN, STS_ARGV, TERRAFORM_RUNNER, TUNNEL_MODES, TUNNEL_SCRIPT, VERDICT_SUFFIX,
-    WARN_CHECK_STATUSES, log_stem)
+    WARN_CHECK_STATUSES, claim_log_path)
 from opscli.redaction import KEY_BLOCK_MAX_LINES, SecretRedactor, redact_text, redacted_log
 from opscli.session import child_environment, require_docker, require_session, require_tunnel_site, write_header
 from opscli.series import run_series_check
@@ -490,8 +490,7 @@ def run_tailed(repo_paths, tail_lines, command_argv, profile_name, system_effect
 def run_script(repo_paths, script_invocation, profile_name, system_effects, run_moment):
     script_file = repo_paths.repo_root / script_invocation.command_spec.script_path
     command_argv = (str(script_file), *script_invocation.script_args)
-    repo_paths.log_dir.mkdir(parents=True, exist_ok=True)
-    log_path = log_stem(repo_paths.log_dir, script_invocation.log_parts, run_moment).with_suffix(".log")
+    log_path = claim_log_path(repo_paths.log_dir, script_invocation.log_parts, run_moment)
     with redacted_log(log_path, "w") as log_file:
         write_header(log_file, command_argv, profile_name, repo_paths.repo_root)
         exit_code = run_tailed(repo_paths, script_invocation.tail_lines, command_argv, profile_name, system_effects,
@@ -504,8 +503,7 @@ def run_script(repo_paths, script_invocation, profile_name, system_effects, run_
 
 def run_whoami(repo_paths, profile_name, system_effects, run_moment):
     one_state = require_session(repo_paths, profile_name, system_effects)
-    repo_paths.log_dir.mkdir(parents=True, exist_ok=True)
-    log_path = log_stem(repo_paths.log_dir, ("whoami",), run_moment).with_suffix(".log")
+    log_path = claim_log_path(repo_paths.log_dir, ("whoami",), run_moment)
     identity_line = f"profile {profile_name}: {one_state.detail_text}"
     log_path.write_text(redact_text(f"$ {shlex.join([*STS_ARGV, '--profile', profile_name])}\n{identity_line}\n"),
                         encoding="utf-8")

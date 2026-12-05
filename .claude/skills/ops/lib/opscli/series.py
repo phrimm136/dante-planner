@@ -5,7 +5,7 @@ import sys
 from collections import Counter
 
 from opscli.paths import (
-    METRICS_SCRIPT, OpsError, PRESENCE_LABEL, READER_RANGE, RULES_LOADER, SITE_NAMES, log_stem)
+    METRICS_SCRIPT, OpsError, PRESENCE_LABEL, READER_RANGE, RULES_LOADER, SITE_NAMES, claim_log_path)
 from opscli.redaction import redacted_log
 from opscli.session import child_environment, require_session, write_header
 
@@ -180,8 +180,7 @@ def run_series_check(repo_paths, window_text, profile_name, system_effects, run_
     require_session(repo_paths, profile_name, system_effects)
     command_argv = (str(repo_paths.repo_root / METRICS_SCRIPT), presence_query(metric_names, window_text),
                     READER_RANGE, READER_RANGE)
-    repo_paths.log_dir.mkdir(parents=True, exist_ok=True)
-    log_path = log_stem(repo_paths.log_dir, ("verify", "rules"), run_moment).with_suffix(".log")
+    log_path = claim_log_path(repo_paths.log_dir, ("verify", "rules"), run_moment)
     with redacted_log(log_path, "w") as log_file:
         write_header(log_file, command_argv, profile_name, repo_paths.repo_root)
         if metric_names:
