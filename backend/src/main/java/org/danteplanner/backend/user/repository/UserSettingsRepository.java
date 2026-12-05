@@ -1,6 +1,6 @@
 package org.danteplanner.backend.user.repository;
 
-import org.danteplanner.backend.user.dto.UpdateUserSettingsRequest;
+import org.danteplanner.backend.user.dto.SettingsChange;
 import org.danteplanner.backend.user.entity.UserSettings;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -30,13 +30,13 @@ public interface UserSettingsRepository extends JpaRepository<UserSettings, Long
     @Modifying
     @Query("""
             UPDATE UserSettings s SET
-                s.syncEnabled = COALESCE(:#{#request.syncEnabled()}, s.syncEnabled),
-                s.syncChoiceMade = COALESCE(:#{#request.syncEnabled() != null ? true : null}, s.syncChoiceMade),
-                s.notifyComments = COALESCE(:#{#request.notifyComments()}, s.notifyComments),
-                s.notifyRecommendations = COALESCE(:#{#request.notifyRecommendations()}, s.notifyRecommendations),
-                s.notifyNewPublications = COALESCE(:#{#request.notifyNewPublications()}, s.notifyNewPublications)
+                s.syncEnabled = COALESCE(:#{#change.syncEnabled().bound()}, s.syncEnabled),
+                s.syncChoiceMade = COALESCE(:#{#change.syncEnabled().bound() != null ? true : null}, s.syncChoiceMade),
+                s.notifyComments = COALESCE(:#{#change.notifyComments().bound()}, s.notifyComments),
+                s.notifyRecommendations = COALESCE(:#{#change.notifyRecommendations().bound()}, s.notifyRecommendations),
+                s.notifyNewPublications = COALESCE(:#{#change.notifyNewPublications().bound()}, s.notifyNewPublications)
             WHERE s.userId = :userId
                 AND EXISTS (SELECT u.id FROM User u WHERE u.id = :userId AND u.deletedAt IS NULL)
             """)
-    int update(@Param("userId") Long userId, @Param("request") UpdateUserSettingsRequest request);
+    int update(@Param("userId") Long userId, @Param("change") SettingsChange change);
 }

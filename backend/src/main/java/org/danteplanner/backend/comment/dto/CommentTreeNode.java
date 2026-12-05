@@ -5,6 +5,7 @@ import org.danteplanner.backend.shared.security.Viewer;
 import org.jspecify.annotations.Nullable;
 
 import org.danteplanner.backend.comment.repository.CommentRow;
+import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.shared.util.CommentConstants;
 import org.danteplanner.backend.user.api.UserSummary;
 
@@ -117,7 +118,7 @@ public record CommentTreeNode(
                 comment.isDeleted(),
                 comment.upvoteCount(),
                 upvote == Upvote.CAST,
-                isAuthor && comment.authorNotificationsEnabled(),
+                isAuthor && comment.authorNotifications() == NotificationSetting.ON,
                 replies
         );
     }

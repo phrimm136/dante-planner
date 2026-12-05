@@ -75,9 +75,7 @@ public interface PlannerRepository extends JpaRepository<Planner, UUID>, Planner
     Optional<PlannerThread> findThread(@Param("id") UUID id);
 
     @Query("SELECT new org.danteplanner.backend.planner.api.PlannerNotificationTarget("
-            + "p.id, c.title, p.userId, CASE WHEN pub.ownerNotificationsEnabled = TRUE"
-            + " THEN org.danteplanner.backend.shared.dto.NotificationSetting.ON"
-            + " ELSE org.danteplanner.backend.shared.dto.NotificationSetting.OFF END) FROM Planner p " + CONTENT_JOIN
+            + "p.id, c.title, p.userId, pub.ownerNotifications) FROM Planner p " + CONTENT_JOIN
             + PUBLICATION_JOIN + "WHERE p.id = :id AND c.deletedAt IS NULL")
     Optional<PlannerNotificationTarget> findNotificationTarget(@Param("id") UUID id);
 

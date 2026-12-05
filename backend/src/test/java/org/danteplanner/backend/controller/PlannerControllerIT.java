@@ -23,6 +23,7 @@ import org.danteplanner.backend.user.repository.UserRepository;
 import org.danteplanner.backend.auth.token.ExpiredTokens;
 import org.danteplanner.backend.auth.token.JwtTokenService;
 import org.danteplanner.backend.shared.config.JwtProperties;
+import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.support.AuthCookies;
 import org.danteplanner.backend.support.PlannerContentRows;
 import org.danteplanner.backend.planner.entity.PlannerPublication;
@@ -972,6 +973,29 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.published").value(false));
             assertThat(plannerRepository.findAggregate(planner.id()).orElseThrow().publication().isPublished()).isFalse();
+        }
+
+        @Test
+        void ownerNotifications_WhenSetOffThenOn_StoresEachStatedValue() throws Exception {
+            StoredPlanner planner = createTestPlanner(testUser);
+
+            mockMvc.perform(patch("/api/planner/md/{id}/notifications", planner.id()).with(withCsrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"enabled\":false}")
+                            .cookie(accessTokenCookie()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.ownerNotificationsEnabled").value(false));
+            assertThat(publicationRepository.findById(planner.id()).orElseThrow().getOwnerNotifications())
+                    .isEqualTo(NotificationSetting.OFF);
+
+            mockMvc.perform(patch("/api/planner/md/{id}/notifications", planner.id()).with(withCsrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"enabled\":true}")
+                            .cookie(accessTokenCookie()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.ownerNotificationsEnabled").value(true));
+            assertThat(publicationRepository.findById(planner.id()).orElseThrow().getOwnerNotifications())
+                    .isEqualTo(NotificationSetting.ON);
         }
 
         @Test

@@ -1,6 +1,7 @@
 package org.danteplanner.backend.planner.repository;
 
 import org.danteplanner.backend.planner.entity.PlannerPublication;
+import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -39,8 +40,8 @@ public interface PlannerPublicationRepository extends JpaRepository<PlannerPubli
     int unpublish(@Param("plannerId") UUID plannerId);
 
     @Modifying(flushAutomatically = true)
-    @Query("UPDATE PlannerPublication p SET p.ownerNotificationsEnabled = :enabled WHERE p.plannerId = :plannerId")
-    int setOwnerNotifications(@Param("plannerId") UUID plannerId, @Param("enabled") boolean enabled);
+    @Query("UPDATE PlannerPublication p SET p.ownerNotifications = :setting WHERE p.plannerId = :plannerId")
+    int setOwnerNotifications(@Param("plannerId") UUID plannerId, @Param("setting") NotificationSetting setting);
 
     default PlannerPublication insert(PlannerPublication row) {
         return save(row);

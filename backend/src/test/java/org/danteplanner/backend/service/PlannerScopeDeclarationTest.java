@@ -78,7 +78,6 @@ import org.danteplanner.backend.planner.sync.SyncVersionValidator.WriteMode;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
@@ -143,7 +142,7 @@ class PlannerScopeDeclarationTest {
         TransactionSynchronizationManager.initSynchronization();
         lenient().when(publicationRepository.publishFirst(any(), any())).thenReturn(1);
         lenient().when(publicationRepository.unpublish(any())).thenReturn(1);
-        lenient().when(publicationRepository.setOwnerNotifications(any(), anyBoolean())).thenReturn(1);
+        lenient().when(publicationRepository.setOwnerNotifications(any(), any())).thenReturn(1);
         lenient().when(moderationRepository.takeDown(any(), any())).thenReturn(1);
         lenient().when(moderationRepository.hide(any(), any(), any(), any())).thenReturn(1);
         FreshnessDeclarations.begin();

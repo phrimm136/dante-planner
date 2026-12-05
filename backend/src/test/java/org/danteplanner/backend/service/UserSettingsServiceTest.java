@@ -1,6 +1,7 @@
 package org.danteplanner.backend.service;
 import org.danteplanner.backend.user.service.UserSettingsService;
 
+import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.user.dto.UpdateUserSettingsRequest;
 import org.danteplanner.backend.user.dto.UserSettingsResponse;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
@@ -71,9 +72,9 @@ class UserSettingsServiceTest {
                 .userId(testUser.getId())
                 .syncEnabled(true)
                 .syncChoiceMade(true)
-                .notifyComments(true)
-                .notifyRecommendations(false)
-                .notifyNewPublications(false)
+                .notifyComments(NotificationSetting.ON)
+                .notifyRecommendations(NotificationSetting.OFF)
+                .notifyNewPublications(NotificationSetting.OFF)
                 .build();
     }
 
@@ -156,7 +157,7 @@ class UserSettingsServiceTest {
                     null    // notifyNewPublications - should not change
             );
 
-            when(userSettingsRepository.update(testUser.getId(), request)).thenReturn(1);
+            when(userSettingsRepository.update(testUser.getId(), request.change())).thenReturn(1);
 
             // Act
             UserSettingsResponse result = userSettingsService.updateSettings(testUser.getId(), request);
@@ -179,7 +180,7 @@ class UserSettingsServiceTest {
             UpdateUserSettingsRequest request = new UpdateUserSettingsRequest(
                     true, null, null, null
             );
-            when(userSettingsRepository.update(testUser.getId(), request)).thenReturn(1);
+            when(userSettingsRepository.update(testUser.getId(), request.change())).thenReturn(1);
 
             UserSettingsResponse result = userSettingsService.updateSettings(testUser.getId(), request);
 
@@ -198,7 +199,7 @@ class UserSettingsServiceTest {
             UpdateUserSettingsRequest request = new UpdateUserSettingsRequest(
                     null, false, null, null
             );
-            when(userSettingsRepository.update(testUser.getId(), request)).thenReturn(1);
+            when(userSettingsRepository.update(testUser.getId(), request.change())).thenReturn(1);
 
             UserSettingsResponse result = userSettingsService.updateSettings(testUser.getId(), request);
 
@@ -220,7 +221,7 @@ class UserSettingsServiceTest {
                     true    // notifyNewPublications
             );
 
-            when(userSettingsRepository.update(testUser.getId(), request)).thenReturn(1);
+            when(userSettingsRepository.update(testUser.getId(), request.change())).thenReturn(1);
 
             // Act
             UserSettingsResponse result = userSettingsService.updateSettings(testUser.getId(), request);
@@ -243,7 +244,7 @@ class UserSettingsServiceTest {
                     null, null, null, null
             );
 
-            when(userSettingsRepository.update(testUser.getId(), request)).thenReturn(1);
+            when(userSettingsRepository.update(testUser.getId(), request.change())).thenReturn(1);
 
             // Act
             UserSettingsResponse result = userSettingsService.updateSettings(testUser.getId(), request);

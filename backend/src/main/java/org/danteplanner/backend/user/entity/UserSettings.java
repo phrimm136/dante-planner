@@ -1,6 +1,7 @@
 package org.danteplanner.backend.user.entity;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -9,6 +10,9 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.Immutable;
+
+import org.danteplanner.backend.shared.dto.NotificationSetting;
+import org.danteplanner.backend.shared.entity.NotificationSettingConverter;
 
 @Entity
 @Immutable
@@ -33,13 +37,16 @@ public class UserSettings {
 
     @Builder.Default
     @Column(name = "notify_comments", nullable = false)
-    private boolean notifyComments = true;
+    @Convert(converter = NotificationSettingConverter.class)
+    private NotificationSetting notifyComments = NotificationSetting.ON;
 
     @Builder.Default
     @Column(name = "notify_recommendations", nullable = false)
-    private boolean notifyRecommendations = true;
+    @Convert(converter = NotificationSettingConverter.class)
+    private NotificationSetting notifyRecommendations = NotificationSetting.ON;
 
     @Builder.Default
     @Column(name = "notify_new_publications", nullable = false)
-    private boolean notifyNewPublications = false;
+    @Convert(converter = NotificationSettingConverter.class)
+    private NotificationSetting notifyNewPublications = NotificationSetting.OFF;
 }

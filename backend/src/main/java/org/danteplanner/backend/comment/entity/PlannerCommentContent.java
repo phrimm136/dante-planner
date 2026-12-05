@@ -1,6 +1,7 @@
 package org.danteplanner.backend.comment.entity;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -12,6 +13,9 @@ import org.hibernate.annotations.Immutable;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
+
+import org.danteplanner.backend.shared.dto.NotificationSetting;
+import org.danteplanner.backend.shared.entity.NotificationSettingConverter;
 
 @Entity
 @Immutable
@@ -34,5 +38,6 @@ public class PlannerCommentContent {
     private @Nullable Instant deletedAt;
 
     @Column(name = "author_notifications_enabled", nullable = false)
-    private boolean authorNotificationsEnabled;
+    @Convert(converter = NotificationSettingConverter.class)
+    private NotificationSetting authorNotifications;
 }

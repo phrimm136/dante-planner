@@ -230,7 +230,7 @@ class PlannerStateRaceIT extends SharedMySqlContainerSupport {
             publishingService.setOwnerNotifications(owner.getId(), id, NotificationSetting.OFF);
         });
 
-        assertThat(publication(id).isOwnerNotificationsEnabled()).isFalse();
+        assertThat(publication(id).getOwnerNotifications()).isEqualTo(NotificationSetting.OFF);
         assertThat(publication(id).getFirstPublishedAt()).isNotNull();
         assertAgrees(id, true);
     }

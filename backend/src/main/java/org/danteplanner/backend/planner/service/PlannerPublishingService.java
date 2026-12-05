@@ -228,8 +228,7 @@ public class PlannerPublishingService {
             NotificationSetting setting) {
         OwnedPlanner owned = ownershipValidator.requireOwner(accessGuard.requireAggregate(plannerId), userId);
 
-        switch (WriteOutcome.of(publicationRepository.setOwnerNotifications(owned.planner().id(),
-                setting == NotificationSetting.ON))) {
+        switch (WriteOutcome.of(publicationRepository.setOwnerNotifications(owned.planner().id(), setting))) {
             case APPLIED -> FreshnessDeclarations.declare(new FreshnessScope.Planner(plannerId));
             case NOTHING -> throw PlannerAccessGuard.absent(plannerId);
         }

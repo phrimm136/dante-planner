@@ -6,10 +6,10 @@ import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
 import org.danteplanner.backend.shared.outbox.service.DomainEventRecorder;
+import org.danteplanner.backend.user.dto.SettingsChange;
 import org.danteplanner.backend.user.dto.UpdateUserSettingsRequest;
 import org.danteplanner.backend.user.dto.UserSettingsResponse;
 import org.danteplanner.backend.user.entity.User;
@@ -59,10 +59,11 @@ public class UserSettingsService implements NotificationPreferenceProvider {
 
     @Transactional
     public UserSettingsResponse updateSettings(Long userId, UpdateUserSettingsRequest request) {
+        SettingsChange change = request.change();
         UserSettings settings = getOrCreateEntity(userId);
 
         WrittenAccount written = WrittenAccount.ofOwnAccount(userId,
-                WriteOutcome.of(userSettingsRepository.update(userId, request)));
+                WriteOutcome.of(userSettingsRepository.update(userId, change)));
         FreshnessDeclarations.declare(new FreshnessScope.User(written.userId()));
         UUID publicId = userRepository.findByIdAndDeletedAtIsNull(written.userId())
                 .map(User::getPublicId)
@@ -72,7 +73,7 @@ public class UserSettingsService implements NotificationPreferenceProvider {
 
         log.debug("Updated settings for user {}", userId);
 
-        return UserSettingsResponse.afterUpdate(settings, request);
+        return UserSettingsResponse.afterUpdate(settings, change);
     }
 
     @Override
@@ -82,10 +83,8 @@ public class UserSettingsService implements NotificationPreferenceProvider {
     }
 
     private static Preferences preferencesOf(UserSettings settings) {
-        return new Preferences(
-                settings.isNotifyComments() ? NotificationSetting.ON : NotificationSetting.OFF,
-                settings.isNotifyRecommendations() ? NotificationSetting.ON : NotificationSetting.OFF,
-                settings.isNotifyNewPublications() ? NotificationSetting.ON : NotificationSetting.OFF);
+        return new Preferences(settings.getNotifyComments(), settings.getNotifyRecommendations(),
+                settings.getNotifyNewPublications());
     }
 
     @Transactional
