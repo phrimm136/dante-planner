@@ -37,6 +37,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.when;
+import static org.danteplanner.backend.support.WireTypes.client;
 
 /**
  * The comment and reply arms hold their public pushes to the raise site's predicate: a planner that
@@ -163,7 +164,7 @@ class CommentEffectPublicVisibilityTest {
 
         assertThat(sseChannel.envelopes(SseChannel.COMMENT))
                 .extracting(SseEnvelope.Wire::type, SseEnvelope.Wire::plannerId, SseEnvelope.Wire::excludeUserId)
-                .containsExactly(tuple(SseEventType.COMMENT_ADDED.getValue(), PLANNER_ID.toString(), WRITER_ID));
+                .containsExactly(tuple(client(SseEventType.COMMENT_ADDED), PLANNER_ID.toString(), WRITER_ID));
     }
 
     @Test
@@ -209,7 +210,7 @@ class CommentEffectPublicVisibilityTest {
     private void assertNotifyCommentPushedTo(Long recipientId) {
         assertThat(sseChannel.envelopes(SseChannel.USER))
                 .extracting(SseEnvelope.Wire::type, SseEnvelope.Wire::userId)
-                .containsExactly(tuple(SseEventType.NOTIFY_COMMENT.getValue(), recipientId));
+                .containsExactly(tuple(client(SseEventType.NOTIFY_COMMENT), recipientId));
     }
 
     private void givenAReplyUnder(Long parentAuthorId) {

@@ -40,7 +40,7 @@ public final class SseEnvelopeSender {
             json = objectMapper.writeValueAsString(envelope);
         } catch (JacksonException e) {
             meterRegistry.counter(UNSERIALIZABLE_COUNTER, "channel", channel.name()).increment();
-            log.error("Failed to serialize SSE envelope for channel {} type {}", channel, envelope.typeValue(), e);
+            log.error("Failed to serialize SSE envelope for channel {} type {}", channel, envelope.wireType(), e);
             Sentry.captureException(e);
             return;
         }
@@ -50,7 +50,7 @@ public final class SseEnvelopeSender {
         } catch (DataAccessException e) {
             meterRegistry.counter(DROPPED_COUNTER, "channel", channel.name()).increment();
             log.warn("SSE publish skipped, Redis unreachable (transient): channel {} type {}: {}",
-                    channel, envelope.typeValue(), e.getMessage());
+                    channel, envelope.wireType(), e.getMessage());
         }
     }
 }

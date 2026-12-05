@@ -45,6 +45,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.when;
+import static org.danteplanner.backend.support.WireTypes.client;
 
 /**
  * Who hears about a top-level comment, decided where the rows that answer it are held.
@@ -103,10 +104,10 @@ class CommentReceivedEffectTest {
                 COMMENT_ID, comment.publicId(), PLANNER_ID, "Test Planner", "A comment", OWNER_ID));
         assertThat(sseChannel.envelopes(SseChannel.USER))
                 .extracting(SseEnvelope.Wire::type, SseEnvelope.Wire::userId)
-                .containsExactly(tuple(SseEventType.NOTIFY_COMMENT.getValue(), OWNER_ID));
+                .containsExactly(tuple(client(SseEventType.NOTIFY_COMMENT), OWNER_ID));
         assertThat(sseChannel.envelopes(SseChannel.COMMENT))
                 .extracting(SseEnvelope.Wire::type, SseEnvelope.Wire::plannerId, SseEnvelope.Wire::excludeUserId)
-                .containsExactly(tuple(SseEventType.COMMENT_ADDED.getValue(), PLANNER_ID.toString(), COMMENTER_ID));
+                .containsExactly(tuple(client(SseEventType.COMMENT_ADDED), PLANNER_ID.toString(), COMMENTER_ID));
     }
 
     @Test
@@ -120,7 +121,7 @@ class CommentReceivedEffectTest {
         assertThat(sseChannel.envelopes(SseChannel.USER)).isEmpty();
         assertThat(sseChannel.envelopes(SseChannel.COMMENT))
                 .extracting(SseEnvelope.Wire::type, SseEnvelope.Wire::plannerId, SseEnvelope.Wire::excludeUserId)
-                .containsExactly(tuple(SseEventType.COMMENT_ADDED.getValue(), PLANNER_ID.toString(), OWNER_ID));
+                .containsExactly(tuple(client(SseEventType.COMMENT_ADDED), PLANNER_ID.toString(), OWNER_ID));
     }
 
     @Test
@@ -134,7 +135,7 @@ class CommentReceivedEffectTest {
         assertThat(sseChannel.envelopes(SseChannel.USER)).isEmpty();
         assertThat(sseChannel.envelopes(SseChannel.COMMENT))
                 .extracting(SseEnvelope.Wire::type, SseEnvelope.Wire::plannerId, SseEnvelope.Wire::excludeUserId)
-                .containsExactly(tuple(SseEventType.COMMENT_ADDED.getValue(), PLANNER_ID.toString(), COMMENTER_ID));
+                .containsExactly(tuple(client(SseEventType.COMMENT_ADDED), PLANNER_ID.toString(), COMMENTER_ID));
     }
 
     @Test

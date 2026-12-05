@@ -2,6 +2,7 @@ package org.danteplanner.backend.shared.sse;
 
 import java.util.UUID;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.security.Viewer;
@@ -16,14 +17,14 @@ public sealed interface SseEnvelope {
         return Wire.of(this);
     }
 
-    default String typeValue() {
+    default WireType wireType() {
         return switch (this) {
-            case UserEvent event -> event.type().getValue();
-            case CommentEvent event -> event.type().getValue();
-            case Broadcast broadcast -> broadcast.type().getValue();
-            case AccountSuspended suspended -> suspended.type().getValue();
-            case SettingsInvalidation invalidation -> ServerEventType.SETTINGS_INVALIDATED.getValue();
-            case SessionEnded ended -> ServerEventType.SESSION_ENDED.getValue();
+            case UserEvent event -> new WireType.Client(event.type());
+            case CommentEvent event -> new WireType.Client(event.type());
+            case Broadcast broadcast -> new WireType.Client(broadcast.type());
+            case AccountSuspended suspended -> new WireType.Client(suspended.type());
+            case SettingsInvalidation invalidation -> new WireType.Server(ServerEventType.SETTINGS_INVALIDATED);
+            case SessionEnded ended -> new WireType.Server(ServerEventType.SESSION_ENDED);
         };
     }
 
@@ -59,6 +60,15 @@ public sealed interface SseEnvelope {
         record Server(ServerEventType type) implements WireType {
         }
 
+        @JsonValue
+        default String value() {
+            return switch (this) {
+                case Client client -> client.type().getValue();
+                case Server server -> server.type().getValue();
+            };
+        }
+
+        @JsonCreator
         static WireType parse(String value) {
             return switch (SseEventType.lookup(value)) {
                 case SseEventType.Lookup.Known known -> new Client(known.type());
@@ -116,7 +126,7 @@ public sealed interface SseEnvelope {
     }
 
     record Wire(
-            String type,
+            WireType type,
             @Nullable Long userId,
             @Nullable String plannerId,
             @Nullable String entityId,
@@ -126,7 +136,7 @@ public sealed interface SseEnvelope {
     ) {
 
         static Wire of(SseEnvelope envelope) {
-            String type = envelope.typeValue();
+            WireType type = envelope.wireType();
             return switch (envelope) {
                 case UserEvent event -> new Wire(type, event.userId(), null, event.entityId(),
                         null, event.payload(), null);
@@ -149,7 +159,7 @@ public sealed interface SseEnvelope {
                         required(entityId, "entityId"), userExclusion(),
                         required(payload, "payload"));
                 case BROADCAST -> new Broadcast(userExclusion(), clientType(), required(payload, "payload"));
-                case USER -> switch (WireType.parse(type)) {
+                case USER -> switch (type) {
                     case WireType.Server server -> switch (server.type()) {
                         case SETTINGS_INVALIDATED -> new SettingsInvalidation(required(userId, "userId"));
                         case SESSION_ENDED -> new SessionEnded(required(userId, "userId"), scope());
@@ -165,10 +175,10 @@ public sealed interface SseEnvelope {
         }
 
         private SseEventType clientType() {
-            return switch (WireType.parse(type)) {
+            return switch (type) {
                 case WireType.Client client -> client.type();
-                case WireType.Server server ->
-                        throw new IllegalArgumentException(type + " is a server-only type and names no channel but the user one");
+                case WireType.Server server -> throw new IllegalArgumentException(
+                        type.value() + " is a server-only type and names no channel but the user one");
             };
         }
 
@@ -196,7 +206,7 @@ public sealed interface SseEnvelope {
 
         private <T> T required(@Nullable T slot, String name) {
             if (slot == null) {
-                throw new IllegalArgumentException(type + " envelope on its channel carries no " + name);
+                throw new IllegalArgumentException(type.value() + " envelope on its channel carries no " + name);
             }
             return slot;
         }

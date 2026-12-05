@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.danteplanner.backend.support.WireTypes.server;
 
 class SettingsChangedEffectTest {
 
@@ -45,7 +46,7 @@ class SettingsChangedEffectTest {
         pushes.flush();
 
         assertThat(sseChannel.envelopes(SseChannel.USER)).containsExactly(
-                new SseEnvelope.Wire(ServerEventType.SETTINGS_INVALIDATED.getValue(), 7L, null, null, null, null, null));
+                new SseEnvelope.Wire(server(ServerEventType.SETTINGS_INVALIDATED), 7L, null, null, null, null, null));
     }
 
     @Test

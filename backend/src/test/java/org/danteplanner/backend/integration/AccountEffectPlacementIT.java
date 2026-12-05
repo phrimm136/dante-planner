@@ -41,6 +41,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.danteplanner.backend.support.WireTypes.server;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK,
         properties = "outbox.relay.grace=PT0S")
@@ -167,7 +168,7 @@ class AccountEffectPlacementIT extends ExclusiveDatabaseSupport {
         recorder.awaitUserEvents(target.getId(), ServerEventType.SETTINGS_INVALIDATED, DELIVERY_TIMEOUT);
         recorder.fence();
         assertThat(recorder.userEvents(target.getId())).containsExactly(
-                new SseEnvelope.Wire(ServerEventType.SETTINGS_INVALIDATED.getValue(), target.getId(), null, null, null, null, null));
+                new SseEnvelope.Wire(server(ServerEventType.SETTINGS_INVALIDATED), target.getId(), null, null, null, null, null));
     }
 
     @Test
