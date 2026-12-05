@@ -970,7 +970,7 @@ class PlannerCommandServiceTest {
                         .withCode("CONCURRENT_WRITE")
                         .isInstanceOf(PlannerConcurrentWriteException.class);
 
-                assertThat(FreshnessDeclarations.declared()).isEmpty();
+                assertThat(FreshnessDeclarations.declaration().scopes()).isEmpty();
             } finally {
                 FreshnessDeclarations.clear();
             }

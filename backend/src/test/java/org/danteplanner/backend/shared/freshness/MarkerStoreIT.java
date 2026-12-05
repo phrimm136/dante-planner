@@ -147,7 +147,7 @@ class MarkerStoreIT {
         try {
             List<Future<?>> raises = sequences.stream()
                     .<Future<?>>map(sequence -> writers.submit(() -> store.raise(
-                            Set.of(scope), serverA + ":1-" + sequence + "," + serverB + ":" + (sequence * 2))))
+                            new FreshnessDeclaration.Scopes(Set.of(scope)), serverA + ":1-" + sequence + "," + serverB + ":" + (sequence * 2))))
                     .toList();
             for (Future<?> raise : raises) {
                 Hang.get(raise, "a racing raise");
@@ -167,8 +167,8 @@ class MarkerStoreIT {
         MarkerStore store = storeOver(liveFactory, List.of());
         FreshnessScope scope = new FreshnessScope.Planner(UUID.randomUUID());
 
-        store.raise(Set.of(scope), serverA + ":1-50");
-        store.raise(Set.of(scope), serverA + ":1-49");
+        store.raise(new FreshnessDeclaration.Scopes(Set.of(scope)), serverA + ":1-50");
+        store.raise(new FreshnessDeclaration.Scopes(Set.of(scope)), serverA + ":1-49");
 
         assertThat(marker(scope)).containsOnly(Map.entry(serverA, "50"));
     }
@@ -178,8 +178,8 @@ class MarkerStoreIT {
         MarkerStore store = storeOver(liveFactory, List.of());
         FreshnessScope scope = new FreshnessScope.User(ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE));
 
-        store.raise(Set.of(scope), serverA + ":1-50");
-        store.raise(Set.of(scope), serverB + ":1-3");
+        store.raise(new FreshnessDeclaration.Scopes(Set.of(scope)), serverA + ":1-50");
+        store.raise(new FreshnessDeclaration.Scopes(Set.of(scope)), serverB + ":1-3");
 
         assertThat(marker(scope)).containsOnly(Map.entry(serverA, "50"), Map.entry(serverB, "3"));
     }
@@ -190,7 +190,7 @@ class MarkerStoreIT {
         FreshnessScope entity = new FreshnessScope.Planner(UUID.randomUUID());
         FreshnessScope catalog = new FreshnessScope.Global();
 
-        store.raise(Set.of(entity, catalog), serverA + ":1-7");
+        store.raise(new FreshnessDeclaration.Scopes(Set.of(entity, catalog)), serverA + ":1-7");
 
         assertThat(marker(entity)).containsOnly(Map.entry(serverA, "7"));
         assertThat(marker(catalog)).contains(Map.entry(serverA, "7"));
@@ -202,13 +202,13 @@ class MarkerStoreIT {
     void raise_WhenTheScriptCacheWasFlushedSinceTheConnectionOpened_ReloadsTheScriptAndRaises() {
         MarkerStore store = storeOver(liveFactory, List.of());
         FreshnessScope scope = new FreshnessScope.Planner(UUID.randomUUID());
-        store.raise(Set.of(scope), serverA + ":1-3");
+        store.raise(new FreshnessDeclaration.Scopes(Set.of(scope)), serverA + ":1-3");
         live.execute((RedisCallback<Void>) connection -> {
             connection.scriptingCommands().scriptFlush();
             return null;
         });
 
-        store.raise(Set.of(scope), serverA + ":1-4");
+        store.raise(new FreshnessDeclaration.Scopes(Set.of(scope)), serverA + ":1-4");
 
         assertThat(marker(scope)).containsOnly(Map.entry(serverA, "4"));
         assertThat(meters.counter(MarkerStore.RAISE_FAILURES).count()).isZero();
@@ -219,9 +219,9 @@ class MarkerStoreIT {
         MarkerStore store = storeOver(liveFactory, List.of(new MarkerStore.Source(RedisRole.AUTH, live)));
         FreshnessScope raised = new FreshnessScope.Planner(UUID.randomUUID());
         FreshnessScope untouched = new FreshnessScope.Planner(UUID.randomUUID());
-        store.raise(Set.of(raised), serverA + ":1-4:6-9");
+        store.raise(new FreshnessDeclaration.Scopes(Set.of(raised)), serverA + ":1-4:6-9");
 
-        assertThat(store.read(List.of(raised, untouched))).containsExactly(
+        assertThat(store.read(new MarkerStore.MarkerQuery.Read(Set.of(raised, untouched)))).containsOnly(
                 Map.entry(raised, new MarkerStore.MarkerView.At(serverA + ":1-9")),
                 Map.entry(untouched, new MarkerStore.MarkerView.Absent()));
     }
@@ -232,12 +232,12 @@ class MarkerStoreIT {
         List<FreshnessScope> scopes = new ArrayList<>(List.of(new FreshnessScope.Global()));
         IntStream.range(1, CATALOG_PAGE_SCOPES).forEach(i -> scopes.add(new FreshnessScope.User(
                 ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE))));
-        store.raise(Set.of(scopes.get(1)), serverA + ":1-3");
+        store.raise(new FreshnessDeclaration.Scopes(Set.of(scopes.get(1))), serverA + ":1-3");
         readsProcessed();
 
         long perScope = readsProcessedDuring(() -> scopes.forEach(this::marker));
         Map<FreshnessScope, MarkerStore.MarkerView> views = new LinkedHashMap<>();
-        long batched = readsProcessedDuring(() -> views.putAll(store.read(scopes)));
+        long batched = readsProcessedDuring(() -> views.putAll(store.read(new MarkerStore.MarkerQuery.Read(Set.copyOf(scopes)))));
 
         assertThat(perScope).isGreaterThanOrEqualTo(CATALOG_PAGE_SCOPES);
         assertThat(batched).isLessThan(CATALOG_PAGE_SCOPES);
@@ -257,12 +257,13 @@ class MarkerStoreIT {
                         new MarkerStore.Source(RedisRole.AUTH_LOCAL, stallingStore),
                         new MarkerStore.Source(RedisRole.AUTH, live)));
                 FreshnessScope scope = new FreshnessScope.Planner(UUID.randomUUID());
-                store.raise(Set.of(scope), serverA + ":1-6");
+                store.raise(new FreshnessDeclaration.Scopes(Set.of(scope)), serverA + ":1-6");
                 stallingStore.opsForHash().entries(scope.key());
                 stalling.getDockerClient().pauseContainerCmd(stalling.getContainerId()).exec();
                 try {
                     Map<FreshnessScope, MarkerStore.MarkerView> views =
-                            Hang.get(OwnThread.supply(() -> store.read(List.of(scope))), "a stalled read");
+                            Hang.get(OwnThread.supply(
+                                    () -> store.read(new MarkerStore.MarkerQuery.Read(Set.of(scope)))), "a stalled read");
 
                     assertThat(views).containsExactly(Map.entry(scope, new MarkerStore.MarkerView.At(serverA + ":1-6")));
                 } finally {
@@ -279,10 +280,10 @@ class MarkerStoreIT {
         MarkerStore store = storeOver(liveFactory, ReadSourceProperties.ReadOrder.REPLICA_FIRST.stores(
                 new MarkerStore.Source(RedisRole.AUTH_LOCAL, refused), new MarkerStore.Source(RedisRole.AUTH, live)));
         FreshnessScope scope = new FreshnessScope.Planner(UUID.randomUUID());
-        store.raise(Set.of(scope), serverA + ":1-5");
+        store.raise(new FreshnessDeclaration.Scopes(Set.of(scope)), serverA + ":1-5");
 
         try (LogCapture capture = LogCapture.onThisThread(MarkerStore.class)) {
-            assertThat(store.read(List.of(scope)))
+            assertThat(store.read(new MarkerStore.MarkerQuery.Read(Set.of(scope))))
                     .containsExactly(Map.entry(scope, new MarkerStore.MarkerView.At(serverA + ":1-5")));
             assertThat(capture.at(Level.WARN)).as("the local store was tried and failed").hasSize(1);
         }
@@ -307,10 +308,10 @@ class MarkerStoreIT {
                 new MarkerStore.Source(RedisRole.AUTH_LOCAL, refused), new MarkerStore.Source(RedisRole.AUTH, live)),
                 roleHealth);
         FreshnessScope scope = new FreshnessScope.Planner(UUID.randomUUID());
-        store.raise(Set.of(scope), serverA + ":1-5");
+        store.raise(new FreshnessDeclaration.Scopes(Set.of(scope)), serverA + ":1-5");
 
         try (LogCapture capture = LogCapture.onThisThread(MarkerStore.class)) {
-            assertThat(store.read(List.of(scope)))
+            assertThat(store.read(new MarkerStore.MarkerQuery.Read(Set.of(scope))))
                     .containsExactly(Map.entry(scope, new MarkerStore.MarkerView.At(serverA + ":1-5")));
             assertThat(capture.at(Level.WARN)).as("the local store was not tried").isEmpty();
         }

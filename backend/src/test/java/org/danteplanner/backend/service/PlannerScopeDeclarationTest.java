@@ -240,7 +240,7 @@ class PlannerScopeDeclarationTest {
         commandService(TestDataFactory.contentValidator())
                 .upsertPlanner(OWNER_ID, UUID.randomUUID(), id, UpsertRequests.draft().build(), WriteMode.CHECKED);
 
-        assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactlyInAnyOrder(
                 new FreshnessScope.Planner(id), new FreshnessScope.User(OWNER_ID));
     }
 
@@ -250,7 +250,7 @@ class PlannerScopeDeclarationTest {
 
         edit(planner);
 
-        assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactlyInAnyOrder(
                 new FreshnessScope.Planner(planner.id()), new FreshnessScope.User(OWNER_ID),
                 new FreshnessScope.Global());
     }
@@ -261,7 +261,7 @@ class PlannerScopeDeclarationTest {
 
         edit(planner);
 
-        assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactlyInAnyOrder(
                 new FreshnessScope.Planner(planner.id()), new FreshnessScope.User(OWNER_ID));
     }
 
@@ -284,7 +284,7 @@ class PlannerScopeDeclarationTest {
 
         commandService(TestDataFactory.contentValidator()).deletePlanner(OWNER_ID, planner.id());
 
-        assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactlyInAnyOrder(
                 new FreshnessScope.Planner(planner.id()), new FreshnessScope.User(OWNER_ID),
                 new FreshnessScope.Global());
     }
@@ -299,7 +299,7 @@ class PlannerScopeDeclarationTest {
 
         publishingService(renaming).publish(OWNER_ID, planner.id());
 
-        assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactlyInAnyOrder(
                 new FreshnessScope.Planner(planner.id()), new FreshnessScope.User(OWNER_ID),
                 new FreshnessScope.Global());
     }
@@ -310,7 +310,7 @@ class PlannerScopeDeclarationTest {
 
         publishingService(TestDataFactory.contentValidator()).publish(OWNER_ID, planner.id());
 
-        assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactlyInAnyOrder(
                 new FreshnessScope.Planner(planner.id()), new FreshnessScope.Global());
     }
 
@@ -320,7 +320,7 @@ class PlannerScopeDeclarationTest {
 
         publishingService(TestDataFactory.contentValidator()).unpublish(OWNER_ID, planner.id());
 
-        assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactlyInAnyOrder(
                 new FreshnessScope.Planner(planner.id()), new FreshnessScope.Global());
     }
 
@@ -331,7 +331,7 @@ class PlannerScopeDeclarationTest {
         publishingService(TestDataFactory.contentValidator()).withdrawFromPublicView(moderator(), planner.id(),
                 new ModeratorAction.TakeDown());
 
-        assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactlyInAnyOrder(
                 new FreshnessScope.Planner(planner.id()), new FreshnessScope.Global());
     }
 
@@ -342,7 +342,7 @@ class PlannerScopeDeclarationTest {
         publishingService(TestDataFactory.contentValidator()).changeRecommendedListing(moderator(), planner.id(),
                 new ModeratorAction.Hide("freshness"));
 
-        assertThat(FreshnessDeclarations.declared()).containsExactly(new FreshnessScope.Global());
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactly(new FreshnessScope.Global());
     }
 
     @Test
@@ -352,7 +352,7 @@ class PlannerScopeDeclarationTest {
         publishingService(TestDataFactory.contentValidator()).setOwnerNotifications(OWNER_ID, planner.id(),
                 NotificationSetting.OFF);
 
-        assertThat(FreshnessDeclarations.declared()).containsExactly(new FreshnessScope.Planner(planner.id()));
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactly(new FreshnessScope.Planner(planner.id()));
     }
 
     @Test
@@ -371,7 +371,7 @@ class PlannerScopeDeclarationTest {
 
         engagement.castVote(READER_ID, planner.id(), VoteType.UP);
 
-        assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactlyInAnyOrder(
                 new FreshnessScope.Planner(planner.id()), new FreshnessScope.Global());
     }
 
@@ -383,7 +383,7 @@ class PlannerScopeDeclarationTest {
 
         catalogService().accountDeactivated(Proofs.ownedAccount(OWNER_ID, UserRole.NORMAL));
 
-        assertThat(FreshnessDeclarations.declared()).containsExactly(new FreshnessScope.Global());
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactly(new FreshnessScope.Global());
     }
 
     @Test
@@ -394,7 +394,7 @@ class PlannerScopeDeclarationTest {
 
         catalogService().accountReactivated(Proofs.deactivatedAccount(OWNER_ID, Instant.parse("2027-01-01T00:00:00Z")));
 
-        assertThat(FreshnessDeclarations.declared()).containsExactly(new FreshnessScope.Global());
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactly(new FreshnessScope.Global());
     }
 
     @Test
@@ -403,7 +403,7 @@ class PlannerScopeDeclarationTest {
 
         subscriptionService().subscribe(READER_ID, plannerId);
 
-        assertThat(FreshnessDeclarations.declared()).containsExactly(new FreshnessScope.Planner(plannerId));
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactly(new FreshnessScope.Planner(plannerId));
     }
 
     @Test
@@ -412,7 +412,7 @@ class PlannerScopeDeclarationTest {
 
         subscriptionService().unsubscribe(READER_ID, plannerId);
 
-        assertThat(FreshnessDeclarations.declared()).containsExactly(new FreshnessScope.Planner(plannerId));
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactly(new FreshnessScope.Planner(plannerId));
     }
 
     private static <L> LockedPlanners<L> locked(List<UUID> ids) {

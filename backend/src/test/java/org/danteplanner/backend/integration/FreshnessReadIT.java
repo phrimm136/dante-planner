@@ -42,6 +42,7 @@ import org.danteplanner.backend.notification.repository.NotificationRepository;
 import org.danteplanner.backend.planner.dto.PlannerBatchRequest;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.shared.freshness.DispatchStamp;
+import org.danteplanner.backend.shared.freshness.FreshnessDeclaration;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessReadGuard;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
@@ -896,7 +897,9 @@ class FreshnessReadIT extends ReplicaRoutingHarnessSupport {
         try {
             User created = userService.findOrCreateUser("google", "freshness-read-describe-" + UUID.randomUUID(), email);
             String gtid = ((GtidWriteCapture.CaptureOutcome.Taken) writeCapture.takeCapture()).gtidSet();
-            markerStore.raise(FreshnessDeclarations.declared(), gtid);
+            assertThat(FreshnessDeclarations.declaration())
+                    .as("userService.findOrCreateUser declares a freshness scope")
+                    .isInstanceOfSatisfying(FreshnessDeclaration.Scopes.class, scopes -> markerStore.raise(scopes, gtid));
             return created;
         } finally {
             writeCapture.clear();
@@ -910,7 +913,9 @@ class FreshnessReadIT extends ReplicaRoutingHarnessSupport {
         try {
             lifecycleService.reactivateAccount(userId);
             String gtid = ((GtidWriteCapture.CaptureOutcome.Taken) writeCapture.takeCapture()).gtidSet();
-            markerStore.raise(FreshnessDeclarations.declared(), gtid);
+            assertThat(FreshnessDeclarations.declaration())
+                    .as("lifecycleService.reactivateAccount declares a freshness scope")
+                    .isInstanceOfSatisfying(FreshnessDeclaration.Scopes.class, scopes -> markerStore.raise(scopes, gtid));
         } finally {
             writeCapture.clear();
             FreshnessDeclarations.clear();

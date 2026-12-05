@@ -2,7 +2,6 @@ package org.danteplanner.backend.shared.freshness;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -42,11 +41,8 @@ class MarkerDispatchStampTest {
         }
 
         @Override
-        public void raise(Collection<FreshnessScope> scopes, String gtidSet) {
-            if (scopes.isEmpty()) {
-                return;
-            }
-            raises.add(new Raise(Set.copyOf(scopes), gtidSet));
+        public void raise(FreshnessDeclaration.Scopes scopes, String gtidSet) {
+            raises.add(new Raise(scopes.scopes(), gtidSet));
         }
     }
 
@@ -82,10 +78,11 @@ class MarkerDispatchStampTest {
     void around_WhenTheDispatchRuns_OpensTheWindowInsideAndClosesItAfter() {
         AtomicBoolean openInside = new AtomicBoolean();
 
-        stamp.around(() -> openInside.set(FreshnessDeclarations.isWindowOpen() && capturesCommits()));
+        stamp.around(() -> openInside.set(
+                FreshnessDeclarations.window() instanceof FreshnessDeclarations.Window.Open && capturesCommits()));
 
         assertThat(openInside).isTrue();
-        assertThat(FreshnessDeclarations.isWindowOpen()).isFalse();
+        assertThat(FreshnessDeclarations.window()).isInstanceOf(FreshnessDeclarations.Window.Closed.class);
         assertThat(capturesCommits()).isFalse();
     }
 
@@ -96,7 +93,7 @@ class MarkerDispatchStampTest {
         })).isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("dispatch failed");
 
-        assertThat(FreshnessDeclarations.isWindowOpen()).isFalse();
+        assertThat(FreshnessDeclarations.window()).isInstanceOf(FreshnessDeclarations.Window.Closed.class);
         assertThat(capturesCommits()).isFalse();
     }
 
@@ -168,7 +165,7 @@ class MarkerDispatchStampTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("a dispatch window cannot open inside another stamp window");
 
-        assertThat(FreshnessDeclarations.isWindowOpen()).isTrue();
+        assertThat(FreshnessDeclarations.window()).isInstanceOf(FreshnessDeclarations.Window.Open.class);
         assertThat(FreshnessDeclarations.declaration())
                 .isEqualTo(new FreshnessDeclaration.Scopes(Set.of(new FreshnessScope.User(7))));
     }

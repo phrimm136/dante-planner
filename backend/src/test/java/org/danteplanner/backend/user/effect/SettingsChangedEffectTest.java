@@ -39,7 +39,7 @@ class SettingsChangedEffectTest {
             effect.applyEffect(DomainEvent.of(DomainEventType.SETTINGS_CHANGED, UUID.randomUUID(), "{\"userId\": 7}"),
                     pushes);
 
-            assertThat(FreshnessDeclarations.declared()).isEmpty();
+            assertThat(FreshnessDeclarations.declaration().scopes()).isEmpty();
         } finally {
             FreshnessDeclarations.clear();
         }

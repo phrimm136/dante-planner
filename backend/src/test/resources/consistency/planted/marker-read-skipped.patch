@@ -1,13 +1,13 @@
 diff --git a/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java b/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java
-index e15a93e..00fdc12 100644
+index 7d1ac97..b1b0b90 100644
 --- a/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java
 +++ b/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java
-@@ -27,7 +27,7 @@ public class FreshnessReadAspect {
-             return joinPoint.proceed();
-         }
-         try {
--            return guard.read(() -> (ScopedRead<?>) joinPoint.proceed());
-+            return joinPoint.proceed();
-         } finally {
-             if (!FreshnessDeclarations.isWindowOpen()) {
-                 ReadSourceSelector.clearSkips();
+@@ -37,7 +37,7 @@ public class FreshnessReadAspect {
+             case DIRECT -> joinPoint.proceed();
+             case GUARDED -> {
+                 try {
+-                    yield guard.read(() -> (ScopedRead<?>) joinPoint.proceed());
++                    yield joinPoint.proceed();
+                 } finally {
+                     switch (FreshnessDeclarations.window()) {
+                         case FreshnessDeclarations.Window.Closed closed -> ReadSourceSelector.clearSkips();

@@ -7,6 +7,7 @@ import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.outbox.config.OutboxConstants;
 import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
 import org.danteplanner.backend.shared.outbox.repository.DomainEventRepository;
+import org.danteplanner.backend.shared.outbox.service.DomainEventLeases.Attempt;
 import org.danteplanner.backend.shared.outbox.service.DomainEventLeases.LeaseOutcome;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,19 +38,21 @@ public class DomainEventDispatcher {
         try {
             claim.claimAndApply(eventId);
         } catch (RuntimeException e) {
-            alarmIfSpent(eventId, lease.attempts(), e);
+            alarmIfSpent(eventId, lease.attempt(), e);
             leases.release(eventId, lease);
             throw e;
         }
     }
 
-    private void alarmIfSpent(long eventId, int attempts, RuntimeException cause) {
-        if (attempts != OutboxConstants.DISPATCH_ATTEMPT_CAP) {
-            return;
+    private void alarmIfSpent(long eventId, Attempt attempt, RuntimeException cause) {
+        switch (attempt) {
+            case Attempt.Spare spare -> { }
+            case Attempt.Last last -> {
+                log.error("Domain event {} spent its last dispatch attempt and will not be relayed again; "
+                        + "its effect was never derived", eventId, cause);
+                Sentry.captureException(cause);
+            }
         }
-        log.error("Domain event {} spent its last dispatch attempt and will not be relayed again; "
-                + "its effect was never derived", eventId, cause);
-        Sentry.captureException(cause);
     }
 
     @Transactional

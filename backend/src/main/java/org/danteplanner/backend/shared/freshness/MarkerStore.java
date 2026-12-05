@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Future;
 import java.util.stream.Collectors;
@@ -17,6 +18,7 @@ import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.util.Assert;
 import org.springframework.validation.annotation.Validated;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -47,6 +49,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.hibernate.validator.constraints.time.DurationMin;
 
 import org.danteplanner.backend.shared.config.BoundedRedisConnections;
+import org.danteplanner.backend.shared.config.ReadSourceSelector;
 import org.danteplanner.backend.shared.failure.OnUndeclared;
 import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
 import org.danteplanner.backend.shared.redis.RedisRole;
@@ -74,6 +77,27 @@ public class MarkerStore implements AutoCloseable {
         }
 
         record Unknown() implements MarkerView {
+        }
+    }
+
+    public sealed interface MarkerQuery {
+
+        record None() implements MarkerQuery {
+        }
+
+        record Read(Set<FreshnessScope> scopes) implements MarkerQuery {
+
+            public Read {
+                Assert.notEmpty(scopes, "a marker read names at least one scope");
+                scopes = Set.copyOf(scopes);
+            }
+        }
+
+        static MarkerQuery of(ReadSourceSelector.Authority authority, Collection<FreshnessScope> scopes) {
+            return switch (authority) {
+                case PRIMARY -> new None();
+                case REPLICA -> scopes.isEmpty() ? new None() : new Read(Set.copyOf(scopes));
+            };
         }
     }
 
@@ -116,19 +140,13 @@ public class MarkerStore implements AutoCloseable {
                 RaiseBatcher.CallerBound.PRODUCTION);
     }
 
-    public void raise(Collection<FreshnessScope> scopes, String gtidSet) {
-        if (scopes.isEmpty()) {
-            return;
-        }
-        String[] keys = scopes.stream().map(FreshnessScope::key).distinct().toArray(String[]::new);
+    public void raise(FreshnessDeclaration.Scopes scopes, String gtidSet) {
+        String[] keys = scopes.scopes().stream().map(FreshnessScope::key).distinct().toArray(String[]::new);
         raiseBatcher.raise(keys, raiseArguments(settings.ttl(), gtidSet));
     }
 
-    public Map<FreshnessScope, MarkerView> read(Collection<FreshnessScope> scopes) {
-        List<FreshnessScope> requested = List.copyOf(scopes);
-        if (requested.isEmpty()) {
-            return Map.of();
-        }
+    public Map<FreshnessScope, MarkerView> read(MarkerQuery.Read query) {
+        List<FreshnessScope> requested = List.copyOf(query.scopes());
         for (Source source : readSources) {
             if (!roleHealth.isAvailable(source.role())) {
                 continue;

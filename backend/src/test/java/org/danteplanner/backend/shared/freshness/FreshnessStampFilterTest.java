@@ -160,7 +160,7 @@ class FreshnessStampFilterTest {
                 declaring(null, new FreshnessScope.Global()));
 
         FreshnessDeclarations.declare(new FreshnessScope.User(1L));
-        assertThat(FreshnessDeclarations.declared()).isEmpty();
+        assertThat(FreshnessDeclarations.declaration().scopes()).isEmpty();
     }
 
     @Test
@@ -189,7 +189,7 @@ class FreshnessStampFilterTest {
                 .isSameAs(boom);
 
         FreshnessDeclarations.declare(new FreshnessScope.User(1L));
-        assertThat(FreshnessDeclarations.declared()).isEmpty();
+        assertThat(FreshnessDeclarations.declaration().scopes()).isEmpty();
         writeCapture.recordCommit(GTID);
         assertThat(writeCapture.pollCapturedGtid()).isEqualTo(new Option.None<>());
         assertThat(markerStore.raises).isEmpty();

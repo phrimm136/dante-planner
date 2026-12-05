@@ -35,7 +35,7 @@ public class MarkerStamp {
 
     private void stamp(String gtidSet) {
         switch (FreshnessDeclarations.declaration()) {
-            case FreshnessDeclaration.Scopes scopes -> markerStore.raise(scopes.scopes(), gtidSet);
+            case FreshnessDeclaration.Scopes scopes -> markerStore.raise(scopes, gtidSet);
             case FreshnessDeclaration.None none -> {
             }
             case FreshnessDeclaration.Undeclared nothingDeclared -> judgeUndeclared();

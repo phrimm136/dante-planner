@@ -15,6 +15,15 @@ import org.danteplanner.backend.shared.config.ReadSourceSelector;
 @Order(Ordered.LOWEST_PRECEDENCE - 1)
 public class FreshnessReadAspect {
 
+    enum FreshnessRoute {
+        GUARDED,
+        DIRECT;
+
+        static FreshnessRoute of(boolean readOnly, boolean transactionActive) {
+            return readOnly && !transactionActive ? GUARDED : DIRECT;
+        }
+    }
+
     private final FreshnessReadGuard guard;
 
     public FreshnessReadAspect(FreshnessReadGuard guard) {
@@ -23,15 +32,19 @@ public class FreshnessReadAspect {
 
     @Around("execution(org.danteplanner.backend.shared.freshness.ScopedRead *(..)) && @annotation(transactional)")
     public Object read(ProceedingJoinPoint joinPoint, Transactional transactional) throws Throwable {
-        if (!transactional.readOnly() || TransactionSynchronizationManager.isActualTransactionActive()) {
-            return joinPoint.proceed();
-        }
-        try {
-            return guard.read(() -> (ScopedRead<?>) joinPoint.proceed());
-        } finally {
-            if (!FreshnessDeclarations.isWindowOpen()) {
-                ReadSourceSelector.clearSkips();
+        return switch (FreshnessRoute.of(transactional.readOnly(),
+                TransactionSynchronizationManager.isActualTransactionActive())) {
+            case DIRECT -> joinPoint.proceed();
+            case GUARDED -> {
+                try {
+                    yield guard.read(() -> (ScopedRead<?>) joinPoint.proceed());
+                } finally {
+                    switch (FreshnessDeclarations.window()) {
+                        case FreshnessDeclarations.Window.Closed closed -> ReadSourceSelector.clearSkips();
+                        case FreshnessDeclarations.Window.Open open -> { }
+                    }
+                }
             }
-        }
+        };
     }
 }

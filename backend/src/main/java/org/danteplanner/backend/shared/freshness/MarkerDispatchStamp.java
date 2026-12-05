@@ -16,7 +16,7 @@ public class MarkerDispatchStamp implements DispatchStamp {
 
     @Override
     public void around(Runnable dispatch) {
-        if (FreshnessDeclarations.isWindowOpen()) {
+        if (FreshnessDeclarations.window() instanceof FreshnessDeclarations.Window.Open) {
             throw new IllegalStateException("a dispatch window cannot open inside another stamp window");
         }
         writeCapture.begin();

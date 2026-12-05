@@ -302,6 +302,36 @@ class RaiseBatcherTest {
         assertThat(raiseAbandoned.count()).as("after close drained the queue").isEqualTo(1.0);
     }
 
+    @Test
+    void replicationWait_WhenTheDeadlineLeavesMoreThanTheBound_WaitsTheWholeBound() {
+        assertThat(RaiseBatcher.ReplicationWait.of(Duration.ofSeconds(1), Duration.ofMillis(500), 1_500_000_000L, 0L))
+                .isEqualTo(new RaiseBatcher.ReplicationWait.Within(1000));
+    }
+
+    @Test
+    void replicationWait_WhenTheDeadlineLeavesLessThanTheBound_WaitsWhatIsLeftAfterTheMargin() {
+        assertThat(RaiseBatcher.ReplicationWait.of(Duration.ofSeconds(1), Duration.ofMillis(500), 1_750_000_000L,
+                1_000_000_000L)).isEqualTo(new RaiseBatcher.ReplicationWait.Within(250));
+    }
+
+    @Test
+    void replicationWait_WhenLessThanAMillisecondIsLeft_WaitsOneMillisecond() {
+        assertThat(RaiseBatcher.ReplicationWait.of(Duration.ofSeconds(1), Duration.ofMillis(500), 500_300_000L, 0L))
+                .isEqualTo(new RaiseBatcher.ReplicationWait.Within(1));
+    }
+
+    @Test
+    void replicationWait_WhenTheMarginUsesUpTheDeadline_IsSkipped() {
+        assertThat(RaiseBatcher.ReplicationWait.of(Duration.ofSeconds(1), Duration.ofMillis(500), 500_000_000L, 0L))
+                .isEqualTo(new RaiseBatcher.ReplicationWait.Skip());
+    }
+
+    @Test
+    void replicationWait_WhenTheDeadlineIsInsideTheMargin_IsSkipped() {
+        assertThat(RaiseBatcher.ReplicationWait.of(Duration.ofSeconds(1), Duration.ofMillis(500), 400_000_000L, 0L))
+                .isEqualTo(new RaiseBatcher.ReplicationWait.Skip());
+    }
+
     private RaiseBatcher batcher(Supplier<RaiseBatcher.Endpoint> endpoints, LongSupplier clock,
             RaiseBatcher.CallerBound callerBound) {
         return new RaiseBatcher(endpoints, 1, RealClockBounds.ROOMY_WAIT_BOUND, MarkerStore.RAISE_MARGIN,

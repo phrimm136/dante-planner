@@ -91,8 +91,8 @@ class FreshnessReadAspectTest {
         ReadSourceSelector.Source primary = new ReadSourceSelector.Source(
                 ReadSourceProperties.PRIMARY, ReadSourceSelector.Authority.PRIMARY, primaryPool, breaker(ReadSourceProperties.PRIMARY));
         selector = new ReadSourceSelector(List.of(seoul, primary));
-        FreshnessReadGuard guard = new FreshnessReadGuard(scopes -> {
-            markerReads.add(List.copyOf(scopes));
+        FreshnessReadGuard guard = new FreshnessReadGuard(query -> {
+            markerReads.add(List.copyOf(query.scopes()));
             transactionActiveAtMarkerRead.add(TransactionSynchronizationManager.isActualTransactionActive());
             return views;
         }, (source, gtidSet, bound) -> waitApplies, new FreshnessReadSettings(Duration.ofMillis(250)),
@@ -188,6 +188,30 @@ class FreshnessReadAspectTest {
     private void unappliedMarker() {
         views.put(ENTITY, new MarkerView.At(APPLIED_FIVE));
         waitApplies = FreshnessReadGuard.GtidProgress.NOT_YET_APPLIED;
+    }
+
+    @Test
+    void route_WhenReadOnlyWithNoTransactionActive_IsGuarded() {
+        assertThat(FreshnessReadAspect.FreshnessRoute.of(true, false))
+                .isEqualTo(FreshnessReadAspect.FreshnessRoute.GUARDED);
+    }
+
+    @Test
+    void route_WhenReadOnlyInsideAnActiveTransaction_IsDirect() {
+        assertThat(FreshnessReadAspect.FreshnessRoute.of(true, true))
+                .isEqualTo(FreshnessReadAspect.FreshnessRoute.DIRECT);
+    }
+
+    @Test
+    void route_WhenNotReadOnlyWithNoTransactionActive_IsDirect() {
+        assertThat(FreshnessReadAspect.FreshnessRoute.of(false, false))
+                .isEqualTo(FreshnessReadAspect.FreshnessRoute.DIRECT);
+    }
+
+    @Test
+    void route_WhenNotReadOnlyInsideAnActiveTransaction_IsDirect() {
+        assertThat(FreshnessReadAspect.FreshnessRoute.of(false, true))
+                .isEqualTo(FreshnessReadAspect.FreshnessRoute.DIRECT);
     }
 
     @Test

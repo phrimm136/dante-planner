@@ -36,7 +36,8 @@ public class DomainEventLeases {
         Instant until = now.plus(leaseDuration);
         return switch (WriteOutcome.of(
                 events.tryLease(eventId, now, until, OutboxConstants.DISPATCH_ATTEMPT_CAP))) {
-            case APPLIED -> new LeaseOutcome.Taken(events.attemptsOf(eventId).orElseThrow(), until);
+            case APPLIED -> new LeaseOutcome.Taken(
+                    Attempt.parse(events.attemptsOf(eventId).orElseThrow(), OutboxConstants.DISPATCH_ATTEMPT_CAP), until);
             case NOTHING -> new LeaseOutcome.Refused();
         };
     }
@@ -46,9 +47,23 @@ public class DomainEventLeases {
         events.releaseLease(eventId, lease.leasedUntil());
     }
 
+    public sealed interface Attempt {
+
+        record Spare(int n) implements Attempt { }
+
+        record Last(int n) implements Attempt { }
+
+        static Attempt parse(int attempts, int cap) {
+            if (attempts > cap) {
+                throw new IllegalStateException("attempt " + attempts + " is past the cap of " + cap);
+            }
+            return attempts == cap ? new Last(attempts) : new Spare(attempts);
+        }
+    }
+
     public sealed interface LeaseOutcome extends CommandOutcome {
 
-        record Taken(int attempts, Instant leasedUntil) implements LeaseOutcome { }
+        record Taken(Attempt attempt, Instant leasedUntil) implements LeaseOutcome { }
 
         record Refused() implements LeaseOutcome { }
     }

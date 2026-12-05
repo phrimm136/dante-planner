@@ -62,6 +62,7 @@ import org.danteplanner.backend.integration.consistency.SeedLoop;
 import org.danteplanner.backend.shared.config.PoolLedger;
 import org.danteplanner.backend.shared.config.ReadSourceProperties;
 import org.danteplanner.backend.shared.config.ReadSourcesConfig;
+import org.danteplanner.backend.shared.freshness.FreshnessDeclaration;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.MarkerStore;
 import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
@@ -274,7 +275,9 @@ class ConsistencyRunIT extends ReplicaRoutingHarnessSupport {
         try {
             lifecycleService.reactivateAccount(author.getId());
             String gtid = ((GtidWriteCapture.CaptureOutcome.Taken) writeCapture.takeCapture()).gtidSet();
-            markerStore.raise(FreshnessDeclarations.declared(), gtid);
+            assertThat(FreshnessDeclarations.declaration())
+                    .as("lifecycleService.reactivateAccount declares a freshness scope")
+                    .isInstanceOfSatisfying(FreshnessDeclaration.Scopes.class, scopes -> markerStore.raise(scopes, gtid));
         } finally {
             writeCapture.clear();
             FreshnessDeclarations.clear();

@@ -11,6 +11,7 @@ import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.shared.outbox.scheduler.DomainEventRelay;
 import org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher;
 import org.danteplanner.backend.shared.outbox.service.DomainEventLeases;
+import org.danteplanner.backend.shared.outbox.service.DomainEventLeases.Attempt;
 import org.danteplanner.backend.shared.outbox.service.DomainEventLeases.LeaseOutcome;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
@@ -80,7 +81,7 @@ class DomainEventLeaseIT extends ExclusiveDatabaseSupport {
         long eventId = dispatchableEvent();
         assertThat(leases.take(eventId))
                 .isInstanceOfSatisfying(LeaseOutcome.Taken.class, taken ->
-                        assertThat(taken.attempts()).isEqualTo(1));
+                        assertThat(taken.attempt()).isEqualTo(new Attempt.Spare(1)));
 
         relay.dispatchPendingEvents();
 
