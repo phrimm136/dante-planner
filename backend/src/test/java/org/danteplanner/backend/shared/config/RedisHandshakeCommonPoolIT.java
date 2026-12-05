@@ -22,6 +22,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.testcontainers.containers.GenericContainer;
 
 import org.danteplanner.backend.shared.config.RedisConnectionConfig.Endpoints;
@@ -39,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * authenticated connect must finish on threads the application owns.
  */
 @Tag("containerized")
+@Isolated
 class RedisHandshakeCommonPoolIT {
 
     private static final String REDIS_IMAGE = "redis:7-alpine";
@@ -192,15 +194,23 @@ class RedisHandshakeCommonPoolIT {
                     .as("an executor-less async stage runs on the common pool")
                     .isSameAs(POOL);
             BlockedCommonPool blocked = new BlockedCommonPool();
-            while (blocked.parked.get() < Math.max(POOL.getParallelism(), POOL.getPoolSize())) {
-                int next = blocked.parked.get() + 1;
-                OwnThread.start(() -> POOL.execute(blocked::park));
-                Hang.until(() -> blocked.parked.get() == next, "a common-pool worker parking");
+            boolean handedOver = false;
+            try {
+                while (blocked.parked.get() < Math.max(POOL.getParallelism(), POOL.getPoolSize())) {
+                    int next = blocked.parked.get() + 1;
+                    OwnThread.start(() -> POOL.execute(blocked::park));
+                    Hang.until(() -> blocked.parked.get() == next, "a common-pool worker parking");
+                }
+                assertThat(blocked.parked.get())
+                        .as("every common-pool worker is parked")
+                        .isGreaterThanOrEqualTo(POOL.getPoolSize());
+                handedOver = true;
+                return blocked;
+            } finally {
+                if (!handedOver) {
+                    blocked.close();
+                }
             }
-            assertThat(blocked.parked.get())
-                    .as("every common-pool worker is parked")
-                    .isGreaterThanOrEqualTo(POOL.getPoolSize());
-            return blocked;
         }
 
         private void park() {
