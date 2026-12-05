@@ -98,16 +98,6 @@ variable "monitor_retries" {
   default     = 2
 }
 
-variable "monitor_check_regions" {
-  description = <<-EOT
-    Cloudflare region codes the pools' health checks run from. Null probes from every Cloudflare
-    data center, which multiplies the probe rate each origin receives; NEAS and WNAM are the
-    regions nearest the two origins.
-  EOT
-  type        = list(string)
-  default     = ["NEAS", "WNAM"]
-}
-
 variable "enable_access" {
   description = <<-EOT
     Put Cloudflare Access in front of access_protected_hostnames. Mandatory for any environment
