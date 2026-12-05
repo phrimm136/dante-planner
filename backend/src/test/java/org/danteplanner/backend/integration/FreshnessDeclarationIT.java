@@ -432,7 +432,7 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
             User created = userService.findOrCreateUser("google", "freshness-create-" + UUID.randomUUID(),
                     "freshness-create-" + UUID.randomUUID() + "@example.com");
 
-            assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
+            assertThat(FreshnessDeclarations.declaration().scopes()).containsExactlyInAnyOrder(
                     new FreshnessScope.Global(), new FreshnessScope.User(created.getId()));
             assertThat(writeCapture.takeCapture()).isInstanceOf(GtidWriteCapture.CaptureOutcome.Taken.class);
         } finally {
@@ -568,7 +568,7 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
         try {
             lifecycleService.reactivateAccount(owner.id());
 
-            assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
+            assertThat(FreshnessDeclarations.declaration().scopes()).containsExactlyInAnyOrder(
                     new FreshnessScope.Global(), new FreshnessScope.User(owner.id()));
             assertThat(writeCapture.takeCapture()).isInstanceOf(GtidWriteCapture.CaptureOutcome.Taken.class);
         } finally {
@@ -684,7 +684,7 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
                 status.setRollbackOnly();
             });
 
-            assertThat(FreshnessDeclarations.declared()).contains(new FreshnessScope.Planner(plannerId));
+            assertThat(FreshnessDeclarations.declaration().scopes()).contains(new FreshnessScope.Planner(plannerId));
             assertThat(writeCapture.takeCapture()).isInstanceOf(GtidWriteCapture.CaptureOutcome.NothingCaptured.class);
 
             transaction.executeWithoutResult(status -> plannerCommandService.deletePlanner(owner.id(), plannerId));

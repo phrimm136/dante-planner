@@ -3,7 +3,6 @@ package org.danteplanner.backend.shared.freshness;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,7 +55,7 @@ class FreshnessReadGuardTest {
     private DataSource primaryPool;
 
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
-    private final List<Collection<FreshnessScope>> markerReads = new ArrayList<>();
+    private final List<Set<FreshnessScope>> markerReads = new ArrayList<>();
     private final List<String> waits = new ArrayList<>();
     private final Map<FreshnessScope, MarkerView> views = new LinkedHashMap<>();
     private FreshnessReadGuard.GtidProgress waitApplies;
@@ -90,8 +89,8 @@ class FreshnessReadGuardTest {
     }
 
     private FreshnessReadGuard guardWaiting(FreshnessReadGuard.GtidWait gtidWait) {
-        return new FreshnessReadGuard(scopes -> {
-            markerReads.add(List.copyOf(scopes));
+        return new FreshnessReadGuard(query -> {
+            markerReads.add(query.scopes());
             return views;
         }, gtidWait, new FreshnessReadSettings(WAIT_BOUND), meters, selector);
     }
@@ -129,7 +128,7 @@ class FreshnessReadGuardTest {
 
         assertThat(guard.settle(List.of(PLANNER, USER), seoul, Map.of(), Set.of()))
                 .isEqualTo(new FreshnessReadGuard.SettleOutcome.Serve());
-        assertThat(markerReads).containsExactly(List.of(PLANNER, USER));
+        assertThat(markerReads).containsExactly(Set.of(PLANNER, USER));
         assertThat(waits).isEmpty();
         assertThat(selector.current()).isEqualTo(new Option.Some<>(seoul));
     }
@@ -229,6 +228,14 @@ class FreshnessReadGuardTest {
     }
 
     @Test
+    void settle_WhenAReplicaReadDeclaresNoScope_ServesWithoutReadingMarkers() {
+        assertThat(guard.settle(List.of(), seoul, Map.of(), Set.of()))
+                .isEqualTo(new FreshnessReadGuard.SettleOutcome.Serve());
+        assertThat(markerReads).isEmpty();
+        assertThat(waits).isEmpty();
+    }
+
+    @Test
     void read_WhenServedByAuthority_ReadsNoMarkers() throws Throwable {
         ReadSourceSelector.skip(seoul);
         List<String> loads = new ArrayList<>();
@@ -255,7 +262,7 @@ class FreshnessReadGuardTest {
 
         assertThat(served.value()).isEqualTo(SEOUL);
         assertThat(loads).containsExactly(SEOUL);
-        assertThat(markerReads).containsExactly(List.of(PLANNER));
+        assertThat(markerReads).containsExactly(Set.of(PLANNER));
         assertThat(waits).isEmpty();
     }
 
@@ -272,7 +279,7 @@ class FreshnessReadGuardTest {
 
         assertThat(served.value()).isEqualTo(2);
         assertThat(waits).containsExactly(SEOUL + "|" + APPLIED_FIVE + "|" + WAIT_BOUND);
-        assertThat(markerReads).containsExactly(List.of(PLANNER), List.of(PLANNER));
+        assertThat(markerReads).containsExactly(Set.of(PLANNER), Set.of(PLANNER));
         assertThat(selector.current()).isEqualTo(new Option.Some<>(seoul));
     }
 
@@ -355,7 +362,7 @@ class FreshnessReadGuardTest {
 
         assertThat(served.value()).isEqualTo(ReadSourceProperties.PRIMARY);
         assertThat(loads).containsExactly(SEOUL, ReadSourceProperties.PRIMARY);
-        assertThat(markerReads).containsExactly(List.of(PLANNER));
+        assertThat(markerReads).containsExactly(Set.of(PLANNER));
     }
 
     @Test
@@ -369,7 +376,7 @@ class FreshnessReadGuardTest {
             throw miss;
         })).isSameAs(miss);
         assertThat(loads).containsExactly(SEOUL);
-        assertThat(markerReads).containsExactly(List.of(PLANNER));
+        assertThat(markerReads).containsExactly(Set.of(PLANNER));
         assertThat(waits).isEmpty();
         assertThat(selector.current()).isEqualTo(new Option.Some<>(seoul));
     }

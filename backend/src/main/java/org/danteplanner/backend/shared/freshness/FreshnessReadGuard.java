@@ -102,7 +102,7 @@ public class FreshnessReadGuard {
 
     @FunctionalInterface
     public interface MarkerReads {
-        Map<FreshnessScope, MarkerView> read(Collection<FreshnessScope> scopes);
+        Map<FreshnessScope, MarkerView> read(MarkerStore.MarkerQuery.Read query);
     }
 
     @FunctionalInterface
@@ -203,9 +203,9 @@ public class FreshnessReadGuard {
     }
 
     private Collection<MarkerView> viewsFor(Collection<FreshnessScope> scopes, ReadSourceSelector.Source source) {
-        return switch (source.authority()) {
-            case PRIMARY -> List.of();
-            case REPLICA -> markers.read(scopes).values();
+        return switch (MarkerStore.MarkerQuery.of(source.authority(), scopes)) {
+            case MarkerStore.MarkerQuery.None none -> List.of();
+            case MarkerStore.MarkerQuery.Read read -> markers.read(read).values();
         };
     }
 

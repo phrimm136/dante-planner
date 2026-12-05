@@ -258,19 +258,25 @@ final class RaiseBatcher implements AutoCloseable {
 
     private long pipeline(RedisAsyncCommands<String, String> commands, String scriptSha, List<RaiseRequest> batch,
             long deadline) {
-        long waitNanos = Math.min(waitBound.toNanos(), deadline - clock.getAsLong() - margin.toNanos());
+        ReplicationWait wait = ReplicationWait.of(waitBound, margin, deadline, clock.getAsLong());
         List<RedisFuture<Long>> raises = batch.stream()
                 .map(request -> commands.<Long>evalsha(
                         scriptSha, ScriptOutputType.INTEGER, request.keys(), request.arguments()))
                 .toList();
-        RedisFuture<Long> replicated = waitNanos > 0
-                ? commands.waitForReplication(waitReplicas, Math.max(1, TimeUnit.NANOSECONDS.toMillis(waitNanos)))
-                : null;
-        raises.forEach(raise -> await(raise, deadline));
-        if (replicated == null || deadline - clock.getAsLong() <= 0) {
-            return NOT_ACKNOWLEDGED;
-        }
-        return await(replicated, deadline);
+        return switch (wait) {
+            case ReplicationWait.Skip skip -> {
+                raises.forEach(raise -> await(raise, deadline));
+                yield NOT_ACKNOWLEDGED;
+            }
+            case ReplicationWait.Within within -> {
+                RedisFuture<Long> replicated = commands.waitForReplication(waitReplicas, within.millis());
+                raises.forEach(raise -> await(raise, deadline));
+                if (deadline - clock.getAsLong() <= 0) {
+                    yield NOT_ACKNOWLEDGED;
+                }
+                yield await(replicated, deadline);
+            }
+        };
     }
 
     private Link.Linked linked(long deadline) {
@@ -310,6 +316,23 @@ final class RaiseBatcher implements AutoCloseable {
                 link = new Link.Unlinked();
             }
             case Link.Unlinked unlinked -> { }
+        }
+    }
+
+    sealed interface ReplicationWait {
+
+        record Skip() implements ReplicationWait {
+        }
+
+        record Within(long millis) implements ReplicationWait {
+        }
+
+        static ReplicationWait of(Duration waitBound, Duration margin, long deadline, long now) {
+            long waitNanos = Math.min(waitBound.toNanos(), deadline - now - margin.toNanos());
+            if (waitNanos <= 0) {
+                return new Skip();
+            }
+            return new Within(Math.max(1, Duration.ofNanos(waitNanos).toMillis()));
         }
     }
 

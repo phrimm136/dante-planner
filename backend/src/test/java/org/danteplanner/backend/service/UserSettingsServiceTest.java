@@ -305,7 +305,7 @@ class UserSettingsServiceTest {
         try {
             userSettingsService.preferencesOf(7L);
 
-            assertThat(FreshnessDeclarations.declared()).isEqualTo(Set.of(new FreshnessScope.User(7L)));
+            assertThat(FreshnessDeclarations.declaration().scopes()).isEqualTo(Set.of(new FreshnessScope.User(7L)));
         } finally {
             FreshnessDeclarations.clear();
         }
@@ -318,7 +318,7 @@ class UserSettingsServiceTest {
         try {
             userSettingsService.preferencesOf(7L);
 
-            assertThat(FreshnessDeclarations.declared()).isEmpty();
+            assertThat(FreshnessDeclarations.declaration().scopes()).isEmpty();
         } finally {
             FreshnessDeclarations.clear();
         }

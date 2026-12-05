@@ -27,6 +27,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 import org.danteplanner.backend.shared.config.BoundedRedisConnections;
 import org.danteplanner.backend.shared.config.ReadSourceProperties;
+import org.danteplanner.backend.shared.config.ReadSourceSelector;
 import org.danteplanner.backend.shared.failure.OnUndeclared;
 import org.danteplanner.backend.shared.redis.RedisRole;
 import org.danteplanner.backend.shared.redis.RedisRoleHealth;
@@ -37,6 +38,7 @@ import org.danteplanner.backend.support.RealClockBounds;
 import org.danteplanner.backend.support.RedisEndpoints;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MarkerStoreTest {
 
@@ -141,15 +143,8 @@ class MarkerStoreTest {
     }
 
     @Test
-    void raise_WhenNoScopeIsDeclared_TouchesNoStore() {
-        store.raise(Set.of(), SERVER_A + ":1-3");
-
-        assertThat(meters.counter(MarkerStore.RAISE_FAILURES).count()).isZero();
-    }
-
-    @Test
     void raise_WhenTheWriteStoreIsDown_CountsAFailureWithoutThrowing() {
-        store.raise(Set.of(new FreshnessScope.Global()), SERVER_A + ":1-3");
+        store.raise(new FreshnessDeclaration.Scopes(Set.of(new FreshnessScope.Global())), SERVER_A + ":1-3");
 
         Hang.until(() -> meters.counter(MarkerStore.RAISE_FAILURES).count() == 1.0,
                 "the marker-raise worker counting the failed raise");
@@ -165,7 +160,7 @@ class MarkerStoreTest {
             unanswered.afterPropertiesSet();
             try (MarkerStore slow = new MarkerStore(unanswered, unanswered.getRequiredNativeClient().getResources(),
                     List.of(), new RedisRoleHealth(), IMPATIENT_SETTINGS, meters)) {
-                slow.raise(Set.of(new FreshnessScope.Global()), SERVER_A + ":1-3");
+                slow.raise(new FreshnessDeclaration.Scopes(Set.of(new FreshnessScope.Global())), SERVER_A + ":1-3");
 
                 assertThat(meters.get("freshness.marker.raise.abandoned").counter().count()).isEqualTo(1.0);
             } finally {
@@ -185,7 +180,7 @@ class MarkerStoreTest {
         roomy.close();
 
         long start = System.nanoTime();
-        roomy.raise(Set.of(new FreshnessScope.Global()), SERVER_A + ":1-3");
+        roomy.raise(new FreshnessDeclaration.Scopes(Set.of(new FreshnessScope.Global())), SERVER_A + ":1-3");
         Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
 
         assertThat(elapsed).isLessThan(ROOMY_SETTINGS.waitBound().dividedBy(2));
@@ -197,7 +192,7 @@ class MarkerStoreTest {
         FreshnessScope entity = new FreshnessScope.Planner(UUID.randomUUID());
         FreshnessScope catalog = new FreshnessScope.Global();
 
-        assertThat(store.read(List.of(entity, catalog))).containsExactly(
+        assertThat(store.read(new MarkerStore.MarkerQuery.Read(Set.of(entity, catalog)))).containsOnly(
                 Map.entry(entity, new MarkerStore.MarkerView.Unknown()),
                 Map.entry(catalog, new MarkerStore.MarkerView.Unknown()));
     }
@@ -214,10 +209,38 @@ class MarkerStoreTest {
                 LogCapture capture = LogCapture.onThisThread(MarkerStore.class)) {
             probe.probeAtStartup();
 
-            assertThat(skipping.read(List.of(scope)))
+            assertThat(skipping.read(new MarkerStore.MarkerQuery.Read(Set.of(scope))))
                     .containsExactly(Map.entry(scope, new MarkerStore.MarkerView.Unknown()));
             assertThat(capture.at(Level.WARN)).as("no store was tried, so none failed").isEmpty();
         }
+    }
+
+    @Test
+    void markerQuery_WhenTheSourceIsThePrimary_IsNoneWhateverTheScopes() {
+        assertThat(MarkerStore.MarkerQuery.of(ReadSourceSelector.Authority.PRIMARY, List.of(new FreshnessScope.Global())))
+                .isEqualTo(new MarkerStore.MarkerQuery.None());
+    }
+
+    @Test
+    void markerQuery_WhenAReplicaHasNoScopes_IsNone() {
+        assertThat(MarkerStore.MarkerQuery.of(ReadSourceSelector.Authority.REPLICA, List.of()))
+                .isEqualTo(new MarkerStore.MarkerQuery.None());
+    }
+
+    @Test
+    void markerQuery_WhenAReplicaHasScopes_ReadsExactlyThoseScopes() {
+        FreshnessScope entity = new FreshnessScope.Planner(UUID.randomUUID());
+        FreshnessScope catalog = new FreshnessScope.Global();
+
+        assertThat(MarkerStore.MarkerQuery.of(ReadSourceSelector.Authority.REPLICA, List.of(entity, catalog)))
+                .isEqualTo(new MarkerStore.MarkerQuery.Read(Set.of(entity, catalog)));
+    }
+
+    @Test
+    void markerQueryRead_WhenGivenNoScope_IsRejected() {
+        assertThatThrownBy(() -> new MarkerStore.MarkerQuery.Read(Set.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("a marker read names at least one scope");
     }
 
     @Test

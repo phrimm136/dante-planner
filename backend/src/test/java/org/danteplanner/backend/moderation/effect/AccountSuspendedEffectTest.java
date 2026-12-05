@@ -145,7 +145,7 @@ class AccountSuspendedEffectTest {
         try {
             applyAndFlush(timedOut);
 
-            assertThat(FreshnessDeclarations.declared()).containsExactly(new FreshnessScope.User(timedOut.getId()));
+            assertThat(FreshnessDeclarations.declaration().scopes()).containsExactly(new FreshnessScope.User(timedOut.getId()));
         } finally {
             FreshnessDeclarations.clear();
         }
@@ -163,7 +163,7 @@ class AccountSuspendedEffectTest {
         try {
             applyAndFlush(active);
 
-            assertThat(FreshnessDeclarations.declared()).isEmpty();
+            assertThat(FreshnessDeclarations.declaration().scopes()).isEmpty();
         } finally {
             FreshnessDeclarations.clear();
         }

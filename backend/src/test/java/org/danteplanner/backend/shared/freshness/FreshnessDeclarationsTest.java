@@ -20,7 +20,7 @@ class FreshnessDeclarationsTest {
     void declare_WhenNoRequestWindowIsOpen_DeclaresNothing() {
         FreshnessDeclarations.declare(new FreshnessScope.Global());
 
-        assertThat(FreshnessDeclarations.declared()).isEmpty();
+        assertThat(FreshnessDeclarations.declaration().scopes()).isEmpty();
     }
 
     @Test
@@ -31,7 +31,7 @@ class FreshnessDeclarationsTest {
         FreshnessDeclarations.declare(planner, new FreshnessScope.Global());
         FreshnessDeclarations.declare(new FreshnessScope.Global(), new FreshnessScope.User(7L));
 
-        assertThat(FreshnessDeclarations.declared()).containsExactlyInAnyOrder(
+        assertThat(FreshnessDeclarations.declaration().scopes()).containsExactlyInAnyOrder(
                 planner, new FreshnessScope.Global(), new FreshnessScope.User(7L));
     }
 
@@ -42,7 +42,7 @@ class FreshnessDeclarationsTest {
 
         FreshnessDeclarations.begin();
 
-        assertThat(FreshnessDeclarations.declared()).isEmpty();
+        assertThat(FreshnessDeclarations.declaration().scopes()).isEmpty();
     }
 
     @Test
@@ -92,7 +92,7 @@ class FreshnessDeclarationsTest {
 
         assertThat(FreshnessDeclarations.declaration())
                 .isEqualTo(new FreshnessDeclaration.None("no read renders a comment report"));
-        assertThat(FreshnessDeclarations.declared()).isEmpty();
+        assertThat(FreshnessDeclarations.declaration().scopes()).isEmpty();
     }
 
     @Test
@@ -127,15 +127,15 @@ class FreshnessDeclarationsTest {
     }
 
     @Test
-    void isWindowOpen_WhenAskedBeforeBeginAfterBeginAndAfterClear_IsTrueOnlyBetweenThem() {
-        boolean beforeBegin = FreshnessDeclarations.isWindowOpen();
+    void window_WhenAskedBeforeBeginAfterBeginAndAfterClear_IsOpenOnlyBetweenThem() {
+        FreshnessDeclarations.Window beforeBegin = FreshnessDeclarations.window();
         FreshnessDeclarations.begin();
-        boolean afterBegin = FreshnessDeclarations.isWindowOpen();
+        FreshnessDeclarations.Window afterBegin = FreshnessDeclarations.window();
         FreshnessDeclarations.clear();
 
-        assertThat(beforeBegin).isFalse();
-        assertThat(afterBegin).isTrue();
-        assertThat(FreshnessDeclarations.isWindowOpen()).isFalse();
+        assertThat(beforeBegin).isInstanceOf(FreshnessDeclarations.Window.Closed.class);
+        assertThat(afterBegin).isInstanceOf(FreshnessDeclarations.Window.Open.class);
+        assertThat(FreshnessDeclarations.window()).isInstanceOf(FreshnessDeclarations.Window.Closed.class);
     }
 
     @Test

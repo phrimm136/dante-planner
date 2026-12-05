@@ -7,7 +7,7 @@ import org.danteplanner.backend.shared.MutableState;
 
 public final class FreshnessDeclarations {
 
-    private sealed interface Window {
+    sealed interface Window {
 
         record Closed() implements Window {
         }
@@ -38,10 +38,6 @@ public final class FreshnessDeclarations {
         }
     }
 
-    public static Set<FreshnessScope> declared() {
-        return declaration().scopes();
-    }
-
     public static FreshnessDeclaration declaration() {
         return switch (window()) {
             case Window.Closed closed -> new FreshnessDeclaration.Undeclared();
@@ -49,15 +45,11 @@ public final class FreshnessDeclarations {
         };
     }
 
-    public static boolean isWindowOpen() {
-        return window() instanceof Window.Open;
-    }
-
     public static void clear() {
         DECLARED.remove();
     }
 
-    private static Window window() {
+    static Window window() {
         return DECLARED.get();
     }
 }

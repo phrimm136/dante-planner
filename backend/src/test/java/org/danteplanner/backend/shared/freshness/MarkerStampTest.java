@@ -2,7 +2,6 @@ package org.danteplanner.backend.shared.freshness;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -44,8 +43,8 @@ class MarkerStampTest {
         }
 
         @Override
-        public void raise(Collection<FreshnessScope> scopes, String gtidSet) {
-            raises.add(new Raise(Set.copyOf(scopes), gtidSet));
+        public void raise(FreshnessDeclaration.Scopes scopes, String gtidSet) {
+            raises.add(new Raise(scopes.scopes(), gtidSet));
         }
     }
 

@@ -194,7 +194,7 @@ class MarkerStoreReplicationIT {
                     .map(scope -> requests.submit(() -> {
                         start.await();
                         long begin = System.nanoTime();
-                        raising.raise(Set.of(scope), gtidSet);
+                        raising.raise(new FreshnessDeclaration.Scopes(Set.of(scope)), gtidSet);
                         return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begin);
                     }))
                     .toList();
@@ -227,7 +227,7 @@ class MarkerStoreReplicationIT {
     void raise_WhenTheReplicaAcknowledges_ReturnsWithTheMarkerAlreadyOnTheReplicaAndCountsNoTimeout() {
         FreshnessScope scope = new FreshnessScope.Planner(UUID.randomUUID());
 
-        store.raise(Set.of(scope), server + ":1-11");
+        store.raise(new FreshnessDeclaration.Scopes(Set.of(scope)), server + ":1-11");
 
         assertThat(replica.opsForHash().entries(scope.key())).containsOnly(Map.entry(server, "11"));
         assertThat(meters.counter(MarkerStore.WAIT_TIMEOUTS).count()).isZero();
@@ -241,7 +241,7 @@ class MarkerStoreReplicationIT {
         long elapsedMillis;
         try {
             long start = System.nanoTime();
-            store.raise(Set.of(scope), server + ":1-12");
+            store.raise(new FreshnessDeclaration.Scopes(Set.of(scope)), server + ":1-12");
             elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
         } finally {
             releaseReplicaAcks();
@@ -266,7 +266,7 @@ class MarkerStoreReplicationIT {
             Map<Object, Object> duringTheWait;
             holdReplicaAcks();
             try {
-                raise = OwnThread.run(() -> roomy.raise(Set.of(scope), server + ":1-13"));
+                raise = OwnThread.run(() -> roomy.raise(new FreshnessDeclaration.Scopes(Set.of(scope)), server + ":1-13"));
                 Hang.until(() -> ONE.equals(info(primary, "clients").getProperty(BLOCKED_CLIENTS)),
                         "the raise's WAIT blocking one client on the primary");
 
@@ -338,12 +338,12 @@ class MarkerStoreReplicationIT {
             FreshnessScope beforeTheOutage = new FreshnessScope.Planner(UUID.randomUUID());
             FreshnessScope duringTheOutage = new FreshnessScope.Planner(UUID.randomUUID());
             FreshnessScope afterTheOutage = new FreshnessScope.Planner(UUID.randomUUID());
-            proxied.raise(Set.of(beforeTheOutage), server + ":1-23");
+            proxied.raise(new FreshnessDeclaration.Scopes(Set.of(beforeTheOutage)), server + ":1-23");
             long elapsedMillis;
             clientLink.toxics().timeout(BLACK_HOLE, ToxicDirection.UPSTREAM, 0);
             try {
                 long start = System.nanoTime();
-                proxied.raise(Set.of(duringTheOutage), server + ":1-24");
+                proxied.raise(new FreshnessDeclaration.Scopes(Set.of(duringTheOutage)), server + ":1-24");
                 elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
             } finally {
                 clientLink.toxics().get(BLACK_HOLE).remove();
@@ -353,7 +353,7 @@ class MarkerStoreReplicationIT {
             Hang.until(() -> meters.counter(MarkerStore.RAISE_FAILURES).count() >= 1.0, "the raise failure being counted");
             assertThat(meters.counter(MarkerStore.RAISE_FAILURES).count()).isEqualTo(1.0);
 
-            proxied.raise(Set.of(afterTheOutage), server + ":1-25");
+            proxied.raise(new FreshnessDeclaration.Scopes(Set.of(afterTheOutage)), server + ":1-25");
 
             assertThat(meters.counter(MarkerStore.RAISE_FAILURES).count()).isEqualTo(1.0);
             assertThat(replica.opsForHash().entries(afterTheOutage.key())).containsOnly(Map.entry(server, "25"));

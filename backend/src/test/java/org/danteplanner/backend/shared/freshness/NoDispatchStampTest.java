@@ -12,7 +12,8 @@ class NoDispatchStampTest {
     void around_WhenCalled_RunsTheDispatchWithoutOpeningAWindow() {
         AtomicBoolean windowOpenInside = new AtomicBoolean(true);
 
-        new NoDispatchStamp().around(() -> windowOpenInside.set(FreshnessDeclarations.isWindowOpen()));
+        new NoDispatchStamp().around(() -> windowOpenInside.set(
+                FreshnessDeclarations.window() instanceof FreshnessDeclarations.Window.Open));
 
         assertThat(windowOpenInside).isFalse();
     }

@@ -148,7 +148,7 @@ org.danteplanner.backend.shared.exception.ApiExceptionHandler.handleTypeMismatch
 org.danteplanner.backend.shared.freshness.FreshnessDeclarations.declaration() # 1
 org.danteplanner.backend.shared.freshness.FreshnessDeclarations.declare([Lorg.danteplanner.backend.shared.freshness.FreshnessScope;) # 1
 org.danteplanner.backend.shared.freshness.FreshnessDeclarations.declareNone(java.lang.String) # 1
-org.danteplanner.backend.shared.freshness.FreshnessReadAspect.read(org.aspectj.lang.ProceedingJoinPoint, org.springframework.transaction.annotation.Transactional) # 3
+org.danteplanner.backend.shared.freshness.FreshnessReadAspect.read(org.aspectj.lang.ProceedingJoinPoint, org.springframework.transaction.annotation.Transactional) # 2
 org.danteplanner.backend.shared.freshness.FreshnessReadGuard.await(org.danteplanner.backend.shared.config.ReadSourceSelector$Source, java.lang.String) # 1
 org.danteplanner.backend.shared.freshness.FreshnessReadGuard.read(org.danteplanner.backend.shared.freshness.FreshnessReadGuard$Attempt) # 1
 org.danteplanner.backend.shared.freshness.FreshnessReadGuard.settle(java.util.Collection, org.danteplanner.backend.shared.config.ReadSourceSelector$Source, java.util.Map, java.util.Set) # 2
@@ -157,15 +157,14 @@ org.danteplanner.backend.shared.freshness.FreshnessReadGuard.viewsFor(java.util.
 org.danteplanner.backend.shared.freshness.MarkerStamp.judgeUndeclared() # 1
 org.danteplanner.backend.shared.freshness.MarkerStamp.stamp() # 1
 org.danteplanner.backend.shared.freshness.MarkerStamp.stamp(java.lang.String) # 2
-org.danteplanner.backend.shared.freshness.MarkerStore.raise(java.util.Collection, java.lang.String) # 1
-org.danteplanner.backend.shared.freshness.MarkerStore.read(java.util.Collection) # 2
+org.danteplanner.backend.shared.freshness.MarkerStore.read(org.danteplanner.backend.shared.freshness.MarkerStore$MarkerQuery$Read) # 1
 org.danteplanner.backend.shared.freshness.RaiseBatcher.await(io.lettuce.core.RedisFuture, long) # 1
 org.danteplanner.backend.shared.freshness.RaiseBatcher.close() # 4
 org.danteplanner.backend.shared.freshness.RaiseBatcher.closeConnection() # 1
 org.danteplanner.backend.shared.freshness.RaiseBatcher.drain() # 1
 org.danteplanner.backend.shared.freshness.RaiseBatcher.enqueue(org.danteplanner.backend.shared.freshness.RaiseBatcher$RaiseRequest) # 3
 org.danteplanner.backend.shared.freshness.RaiseBatcher.linked(long) # 2
-org.danteplanner.backend.shared.freshness.RaiseBatcher.pipeline(io.lettuce.core.api.async.RedisAsyncCommands, java.lang.String, java.util.List, long) # 3
+org.danteplanner.backend.shared.freshness.RaiseBatcher.pipeline(io.lettuce.core.api.async.RedisAsyncCommands, java.lang.String, java.util.List, long) # 2
 org.danteplanner.backend.shared.freshness.RaiseBatcher.raise([Ljava.lang.String;, [Ljava.lang.String;) # 1
 org.danteplanner.backend.shared.freshness.RaiseBatcher.relink(long) # 1
 org.danteplanner.backend.shared.freshness.RaiseBatcher.replicate(java.util.List, long) # 1
@@ -177,7 +176,7 @@ org.danteplanner.backend.shared.gtid.GtidWriteCapture.takeCapture() # 1
 org.danteplanner.backend.shared.lock.LockOrder$Binding.current() # 7
 org.danteplanner.backend.shared.lock.LockOrder.acquire(org.danteplanner.backend.shared.lock.LockOrder$LockRequest, java.util.function.Function) # 2
 org.danteplanner.backend.shared.outbox.service.DomainEventClaim.claimAndApply(long) # 1
-org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher.alarmIfSpent(long, int, java.lang.RuntimeException) # 1
+org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher.alarmIfSpent(long, org.danteplanner.backend.shared.outbox.service.DomainEventLeases$Attempt, java.lang.RuntimeException) # 1
 org.danteplanner.backend.shared.outbox.service.DomainEventDispatcher.dispatchDomainEvent(long) # 1
 org.danteplanner.backend.shared.outbox.service.DomainEventLeases.take(long) # 1
 org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor.authenticatedUserId() # 1
