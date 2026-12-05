@@ -1,0 +1,20 @@
+id: asm-comes-from-objectweb
+snapshots:
+  "import com.tngtech.archunit.thirdparty.org.objectweb.asm.Opcodes;\n\nclass A {\n}\n":
+    labels:
+    - source: import com.tngtech.archunit.thirdparty.org.objectweb.asm.Opcodes;
+      style: primary
+      start: 0
+      end: 65
+  "import org.springframework.asm.Opcodes;\n\nclass A {\n}\n":
+    labels:
+    - source: import org.springframework.asm.Opcodes;
+      style: primary
+      start: 0
+      end: 39
+  "import static org.springframework.asm.Opcodes.ASM9;\n\nclass A {\n}\n":
+    labels:
+    - source: import static org.springframework.asm.Opcodes.ASM9;
+      style: primary
+      start: 0
+      end: 51

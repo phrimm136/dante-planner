@@ -1048,11 +1048,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   RR rows on 2026-09-28. Worth resolving when RR content gets rules of its own: either RR content
   validates and audits, or RR planners stop being indexed.
   re-check: `rg -qF 'case REFRACTED_RAILWAY -> Result.err(' backend/src/main/java/org/danteplanner/backend/planner/precondition/PlannerCategoryValidator.java && .claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/planner/repository/PlannerKeywordBackfillRepository.java -i 'planner_type'`
-- `FloorBoundaryConfinementTest` reads bytecode through Spring's repackaged ASM
-  (`org.springframework.asm`, marked internal) because ArchUnit 1.3 exposes no string
-  constants. Worth moving to a declared `org.ow2.asm` test dependency if a Spring upgrade
-  breaks the package.
-  re-check: `rg -q '^import org\.springframework\.asm\.' backend/src/test/java/org/danteplanner/backend/architecture/FloorBoundaryConfinementTest.java`
 - 사영전투 turn-cut planner: up to three formations of up to
   twelve turns each against an 18/24-turn full-reward cut, phase-specific decks, and bosses that
   return on rotation, so a plan must render against the data version it was written for. Carry

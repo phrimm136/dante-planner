@@ -1,0 +1,29 @@
+id: asm-comes-from-objectweb
+valid:
+  - |
+    import org.objectweb.asm.Opcodes;
+
+    class A {
+    }
+  - |
+    import com.tngtech.archunit.core.domain.JavaClass;
+    import org.springframework.aop.Advisor;
+
+    class A {
+    }
+invalid:
+  - |
+    import com.tngtech.archunit.thirdparty.org.objectweb.asm.Opcodes;
+
+    class A {
+    }
+  - |
+    import org.springframework.asm.Opcodes;
+
+    class A {
+    }
+  - |
+    import static org.springframework.asm.Opcodes.ASM9;
+
+    class A {
+    }

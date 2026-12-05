@@ -128,6 +128,9 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-toxiproxy:2.0.5")
     testImplementation("com.redis:testcontainers-redis")
     testImplementation("com.tngtech.archunit:archunit-junit5:1.5.1")
+    testImplementation("org.ow2.asm:asm:9.11.1")
+    testImplementation("org.ow2.asm:asm-tree:9.11.1")
+    testImplementation("org.ow2.asm:asm-analysis:9.11.1")
     testImplementation("org.jetbrains:jetCheck:0.3.0")
     testImplementation("org.wiremock:wiremock-standalone:3.13.2")
 

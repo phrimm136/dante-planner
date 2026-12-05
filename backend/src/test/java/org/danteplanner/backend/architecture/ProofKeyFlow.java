@@ -15,13 +15,13 @@ import java.util.stream.IntStream;
 import jakarta.persistence.Entity;
 
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.ClassReader;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.ClassVisitor;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.Handle;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.Label;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.MethodVisitor;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.Opcodes;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.Type;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 
 final class ProofKeyFlow {
 
