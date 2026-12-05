@@ -1,3 +1,4 @@
+import configparser
 import dataclasses
 import datetime
 import json
@@ -12,9 +13,10 @@ import time
 from pathlib import Path
 
 from opscli.paths import (
-    AWS_TIMEOUT_SECONDS, CLI_PATH, CONSTANTS_PATH, DEFAULT_TUNNEL_PORT, DOCKER_TIMEOUT_SECONDS, ENV_PROFILES,
-    EXPIRED_MARKERS, OpsError, SITE_NAMES, STS_ARGV, TUNNEL_DOCUMENT, TUNNEL_PLUGIN, TUNNEL_PORT_ENV)
-from opscli.redaction import account_label, caller_name
+    APPLY_PROFILES, APPLY_ROLE, APPLY_SUFFIX, AWS_TIMEOUT_SECONDS, CLI_PATH, CONSTANTS_PATH, DEFAULT_TUNNEL_PORT,
+    DOCKER_TIMEOUT_SECONDS, ENV_PROFILES, EXPIRED_MARKERS, OpsError, SITE_NAMES, STS_ARGV, TERRAFORM_RUNNER,
+    TUNNEL_DOCUMENT, TUNNEL_PLUGIN, TUNNEL_PORT_ENV)
+from opscli.redaction import account_label, aws_config_path, caller_name
 
 
 def shell_constant(repo_root, constant_name):
@@ -26,8 +28,65 @@ def shell_constant(repo_root, constant_name):
     return value_match.group(1)
 
 
-def login_command(repo_root):
-    return f"aws sso login --sso-session {shell_constant(repo_root, 'AWS_SSO_SESSION')}"
+def sso_session_name(repo_root, profile_name):
+    base_session = shell_constant(repo_root, "AWS_SSO_SESSION")
+    return f"{base_session}{APPLY_SUFFIX}" if profile_name in APPLY_PROFILES.values() else base_session
+
+
+def login_command(repo_root, profile_name):
+    return f"aws sso login --sso-session {sso_session_name(repo_root, profile_name)}"
+
+
+def config_sections():
+    config_parser = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        config_parser.read(aws_config_path(), encoding="utf-8")
+    except configparser.Error:
+        return {}
+    return {section_name: dict(config_parser[section_name]) for section_name in config_parser.sections()}
+
+
+def missing_apply_envs(found_sections):
+    return [env_name for env_name, apply_profile in APPLY_PROFILES.items()
+            if f"profile {apply_profile}" not in found_sections]
+
+
+def apply_config_lines(repo_root, found_sections, env_names):
+    base_session = shell_constant(repo_root, "AWS_SSO_SESSION")
+    apply_session = f"{base_session}{APPLY_SUFFIX}"
+    config_lines = []
+    if f"sso-session {apply_session}" not in found_sections:
+        base_values = found_sections.get(f"sso-session {base_session}") or {
+            "sso_start_url": f"<the sso_start_url of [sso-session {base_session}]>",
+            "sso_region": f"<the sso_region of [sso-session {base_session}]>"}
+        config_lines += [f"[sso-session {apply_session}]",
+                         *[f"{value_key} = {key_value}" for value_key, key_value in base_values.items()], ""]
+    for env_name in env_names:
+        base_profile = ENV_PROFILES[env_name]
+        base_values = found_sections.get(f"profile {base_profile}", {})
+        region_name = base_values.get("region") or found_sections.get(f"sso-session {base_session}", {}).get(
+            "sso_region", f"<the region of [profile {base_profile}]>")
+        config_lines += [f"[profile {APPLY_PROFILES[env_name]}]", f"sso_session = {apply_session}",
+                         f"sso_account_id = <the sso_account_id of [profile {base_profile}]>",
+                         f"sso_role_name = {APPLY_ROLE}", f"region = {region_name}", ""]
+    return config_lines
+
+
+def apply_profile(repo_paths, env_name, system_effects):
+    found_sections = config_sections()
+    if env_name in missing_apply_envs(found_sections):
+        apply_name = APPLY_PROFILES[env_name]
+        config_lines = apply_config_lines(repo_paths.repo_root, found_sections, missing_apply_envs(found_sections))
+        raise OpsError("\n".join([
+            f"profile '{apply_name}' is not in {aws_config_path()}; tf apply and replica restart run as the "
+            f"{APPLY_ROLE} permission set through the <env>{APPLY_SUFFIX} profiles, and nothing ran. Add these "
+            f"lines to {aws_config_path()}, then run {login_command(repo_paths.repo_root, apply_name)}:", "",
+            *config_lines,
+            f"If that login offers no {APPLY_ROLE} role, terraform/organization has not been applied yet: "
+            f"apply it once by hand through {TERRAFORM_RUNNER} with the {ENV_PROFILES['mgmt']} profile, "
+            "typed with a leading !."]).rstrip())
+    require_session(repo_paths, APPLY_PROFILES[env_name], system_effects)
+    return APPLY_PROFILES[env_name]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -121,7 +180,7 @@ def session_state(system_effects, profile_name):
 def session_failure(repo_root, one_state):
     if one_state.state_name == "expired":
         return (f"the SSO session for profile '{one_state.profile_name}' has expired; run: "
-                f"{login_command(repo_root)}")
+                f"{login_command(repo_root, one_state.profile_name)}")
     return (f"no AWS identity for profile '{one_state.profile_name}' ({one_state.detail_text}); retry with "
             f"aws sts get-caller-identity --profile {one_state.profile_name}")
 
@@ -215,6 +274,23 @@ def doctor_lines(repo_paths, system_effects):
             problem_count += 1
             out_lines.append(f"sso      {one_state.state_name.upper()} {env_name} (profile {profile_name}): "
                              f"{session_failure(repo_paths.repo_root, one_state)}")
+    found_sections = config_sections()
+    absent_envs = missing_apply_envs(found_sections)
+    for env_name, profile_name in APPLY_PROFILES.items():
+        if env_name in absent_envs:
+            problem_count += 1
+            out_lines.append(f"apply    MISSING {env_name} (profile {profile_name}): not in {aws_config_path()}; "
+                             "tf apply and replica restart need it; add the lines below")
+            continue
+        one_state = session_state(system_effects, profile_name)
+        if one_state.state_name == "valid":
+            out_lines.append(f"apply    ok {env_name} (profile {profile_name}): {one_state.detail_text}")
+        else:
+            out_lines.append(f"apply    {one_state.state_name} {env_name} (profile {profile_name}), needed only by "
+                             f"tf apply and replica restart: {session_failure(repo_paths.repo_root, one_state)}")
+    if absent_envs:
+        out_lines += [f"         {config_line}".rstrip()
+                      for config_line in apply_config_lines(repo_paths.repo_root, found_sections, absent_envs)][:-1]
     for tool_name, tool_use in ((TUNNEL_PLUGIN, "ops tunnel and ops sql need it; install the AWS "
                                  "Session Manager plugin"), ("jq", "the access scripts parse JSON with it; "
                                  "install jq")):

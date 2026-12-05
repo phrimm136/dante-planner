@@ -8,7 +8,8 @@
 
 # --- Required ---------------------------------------------------------------
 
-# Scoped token: Tunnel edit + Load Balancer edit + DNS edit. Nothing wider.
+# Scoped token: Tunnel edit + Load Balancer edit + DNS edit, plus Zone WAF edit + Bot Management
+# edit in the state with own_zone_security = true. Nothing wider.
 cloudflare_api_token = "REPLACE_WITH_CLOUDFLARE_API_TOKEN"
 
 account_id = "REPLACE_WITH_CLOUDFLARE_ACCOUNT_ID"
@@ -29,3 +30,12 @@ zone_id    = "REPLACE_WITH_CLOUDFLARE_ZONE_ID"
 # Stage of the non-GET routing rule (ADR 123): off (no rule), probe (x-write-probe: 1 only), all.
 # Advance one stage per apply; off is the rollback.
 write_forwarding = "all"
+
+# Zone-level security (security.tf): exactly one of the prod and staging states sets this, and it is
+# prod. Read the zone's http_request_firewall_custom entrypoint before the first apply: this stack
+# then owns every rule in it.
+# own_zone_security = true
+
+# Staging hostnames whose Access service-token requests skip Super Bot Fight Mode. Set in the state
+# that owns the zone, so in prod.tfvars, never in a committed file.
+# bot_skip_hostnames = ["REPLACE_WITH_STAGING_HOSTNAME"]

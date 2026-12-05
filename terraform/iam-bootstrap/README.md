@@ -22,6 +22,9 @@ There is **no instance profile** — neither runner is an EC2 instance.
 | `aws_iam_policy.provisioning` | Service-scoped permissions (EC2 / ASG / ECR / SSM / S3 / RDS / KMS / CloudWatch / Logs + per-region fleet IAM). |
 | `aws_iam_policy.deploy_surge` | Lets the deploy workflow scale the app autoscaling groups during a surge, attached to the same role. |
 | `aws_iam_openid_connect_provider.github` | GitHub Actions OIDC provider (guarded by `create_github_oidc_provider`; only one per account). |
+| `aws_iam_role.drift_plan` | `terraform-drift-plan`: the scheduled drift check's identity, trusted only for the `drift` environment's OIDC subject (`var.drift_oidc_subject`). |
+| `aws_iam_role_policy_attachment.drift_plan_read_only` | `ReadOnlyAccess` on the drift role. |
+| `aws_iam_role_policy.drift_plan_deny` | Explicit denies on the drift role: secret values, object writes, etcd snapshot objects, instance sessions, commands and console output. |
 
 ## Scoping
 

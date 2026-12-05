@@ -62,3 +62,17 @@ nonprod_accounts = {
 #   "danteplanner-staging"                 = "AdministratorAccess"
 #   "danteplanner-prod"                    = "ReadOnlyAccess"
 # }
+
+# A second assignment per account, beside the one above. TerraformApply (administrator, 1-hour
+# session) is what `ops tf apply` and `ops replica restart` use through the <env>-apply profiles.
+# Operator is read-only plus the state lock, the RDS tunnel, control-plane commands and the read
+# bundles: what every other ops command needs.
+# Rollout order: set apply_assignments here, apply this stack once by hand through
+# scripts/ops/terraform-run.sh with the mgmt profile (typed with a leading !) — ops cannot,
+# because its mgmt-apply profile needs the TerraformApply role this apply creates — then add the
+# -apply profiles to ~/.aws/config and log in to their session.
+# apply_assignments = {
+#   "REPLACE_WITH_MANAGEMENT_ACCOUNT_NAME" = "TerraformApply"
+#   "danteplanner-staging"                 = "TerraformApply"
+#   "danteplanner-prod"                    = "TerraformApply"
+# }

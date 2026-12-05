@@ -12,3 +12,8 @@ output "github_oidc_provider_arn" {
   description = "ARN of the GitHub Actions OIDC provider trusted by the role (created here or looked up). Reference only — the workflow assumes provisioner_role_arn, not this."
   value       = local.github_oidc_provider_arn
 }
+
+output "drift_plan_role_arn" {
+  description = "ARN of the plan-only drift role. The terraform-drift workflow assumes it through the AWS_DRIFT_ROLE_ARN secret of its drift environment."
+  value       = aws_iam_role.drift_plan.arn
+}

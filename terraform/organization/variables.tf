@@ -88,6 +88,20 @@ variable "assignments" {
   }
 }
 
+variable "apply_assignments" {
+  description = "Account NAME to a second permission-set name, assigned beside var.assignments so a group can hold two sets in one account (an apply set and an everyday set) without moving the existing assignments' keys."
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition = alltrue([
+      for ps in values(var.apply_assignments) :
+      contains(["AdministratorAccess", "PowerUserAccess", "ReadOnlyAccess", "TerraformApply", "Operator"], ps)
+    ])
+    error_message = "each apply_assignments value must name one of AdministratorAccess, PowerUserAccess, ReadOnlyAccess, TerraformApply, Operator."
+  }
+}
+
 variable "name_prefix" {
   description = "Resource-name prefix, matching the other stacks. The trail destination is <name_prefix>-org-trail-<log-archive account>, so this must match what terraform/log-archive was applied with."
   type        = string

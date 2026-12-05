@@ -1,6 +1,7 @@
 variable "cloudflare_api_token" {
   description = <<-EOT
-    Scoped API token: Tunnel edit, Load Balancer edit, DNS edit. Custody in an untracked
+    Scoped API token: Tunnel edit, Load Balancer edit, DNS edit, Zone WAF edit, Bot Management
+    edit (the last two for security.tf, in the state that owns the zone). Custody in an untracked
     the stack's var-file (see terraform/.gitignore) — never a default here.
   EOT
   type        = string
@@ -189,4 +190,27 @@ variable "write_forwarding" {
     condition     = contains(["off", "probe", "all"], var.write_forwarding)
     error_message = "write_forwarding must be off, probe, or all."
   }
+}
+
+variable "own_zone_security" {
+  description = <<-EOT
+    Whether this state holds the zone-level security settings in security.tf (Super Bot Fight
+    Mode and the custom-firewall entrypoint). The prod and staging states point at one zone, so
+    exactly one of them may set this; a second owner overwrites the first on every apply. The
+    entrypoint resource owns every rule in the phase, so rules added in the dashboard are deleted
+    by the next apply.
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "bot_skip_hostnames" {
+  description = <<-EOT
+    Staging hostnames whose requests carrying an Access service-token header skip Super Bot Fight
+    Mode, so the suites on a runner reach the origin. Declared as a variable for the reason
+    e2e_endpoints gives: a hostname named in a committed file publishes the way in. Empty creates
+    no custom-firewall rule.
+  EOT
+  type        = set(string)
+  default     = []
 }

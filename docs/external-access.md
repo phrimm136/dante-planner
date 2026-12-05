@@ -26,7 +26,7 @@ command. `ops list` prints every command, `ops --help` the details.
 |---------|------|--------|-------|
 | `tunnel start\|stop\|status [--site oregon\|seoul]` | `access/rds-tunnel.sh` | RDS network path | Local port 3306 (override `RDS_TUNNEL_PORT`); oregon = primary, seoul = replica. `status` exits 1 when down and 3 when the tunnel reaches the other site; `start` refuses a port held by the other site's tunnel |
 | `sql "SQL" [--site …]` / `sql -f file.sql [--site …]` | `access/rds-query.sh` | Prod MySQL | Auto-starts the tunnel; refuses one open to the other site and names `ops tunnel stop`; throwaway `mysql:8.4.11` client container pinned by digest |
-| `replica restart` | `access/rds-replica-restart.sh` | Seoul read replica | The user runs it with `!`; master user, see [Restart the replica's replication](#restart-the-replicas-replication) |
+| `replica restart` | `access/rds-replica-restart.sh` | Seoul read replica | The user runs it with `!`, as the env's `-apply` profile; master user, see [Restart the replica's replication](#restart-the-replicas-replication) |
 | `logs '<logql>' [--since D] [--limit N]` / `logs --day YYYY-MM-DD '<logql>'` | `access/logs-query.sh` | Grafana Cloud Loki | Labels: `namespace`, `pod`, `app` (backend), `cluster` (oregon\|seoul) |
 | `metrics '<promql>' [--since D] [--step S] [--names]` | `access/metrics-query.sh` | Grafana Cloud Mimir | `--names` adds the metric name to each line. The dashboard's Prometheus panels; CloudWatch panels query via `aws cloudwatch` directly |
 | `verify db` | `access/db-observability-check.sh` | DB observability path | Metric families per cluster, `mysql_up`, the DB alert rules |
@@ -36,9 +36,9 @@ command. `ops list` prints every command, `ops --help` the details.
 | `bootlog <instance-id> [--site …] [--lines N]` | `access/boot-log.sh` | EC2 console output | The last N lines (default 60), redacted by `ops`; the script alone prints the raw output |
 | `app [--site oregon\|seoul]` | `access/argocd-app.sh` | One site's root Application (default oregon) | Source path, values file, sync, health, automated sync, conditions and every resource that is not Synced |
 | `tf plan <stack> [-- args]` | `terraform-run.sh … plan` | Terraform | Plan file and full text go to the log; prints the summary and, when every replace, destroy, forget and update of an `aws_instance`, `aws_autoscaling_group` or `aws_db_instance` is named with `--expect`, the `! … ops tf apply <plan file>` command the user runs. A stack with an `envs/` directory (`rds`) gets `envs/<env>.tfvars` and the profile's account id from ops and refuses `-var-file`, and `-var` for a variable that file sets or for `aws_account_id` |
-| `tf apply <plan file>` | `terraform-run.sh … apply` | Terraform | The user runs it with `!`; applies only a plan file `tf plan` cleared and that has not changed since, with the stack and profile from its verdict file |
+| `tf apply <plan file>` | `terraform-run.sh … apply` | Terraform | The user runs it with `!`; applies only a plan file `tf plan` cleared and that has not changed since, with the stack from its verdict file, as that env's `-apply` profile (`prod-apply`, `staging-apply`, `mgmt-apply`; TerraformApply permission set, one-hour session) |
 | `whoami` | `aws sts get-caller-identity` | AWS identity | The account the selected profile resolves to |
-| `doctor` | — | Workstation | SSO session per profile, `session-manager-plugin`, Docker and the mysql image, `jq`, open tunnels |
+| `doctor` | — | Workstation | SSO session per profile, the three `-apply` profiles, `session-manager-plugin`, Docker and the mysql image, `jq`, open tunnels |
 
 ```bash
 .claude/skills/ops/bin/ops sql "SELECT COUNT(*) FROM planner_catalog"
@@ -50,7 +50,7 @@ command. `ops list` prints every command, `ops --help` the details.
 
 ## Restart the replica's replication
 
-`! .claude/skills/ops/bin/ops replica restart` (add `--env staging` for staging). It reads
+`! .claude/skills/ops/bin/ops replica restart` (add `--env staging` for staging; it runs as the env's `-apply` profile). It reads
 `SHOW REPLICA STATUS` on the Seoul replica as the master user (`admin`, password from
 `danteplanner/rds/master-password`) and:
 
@@ -132,8 +132,15 @@ primary. No ops command does either.
 4. `.claude/skills/ops/bin/ops tf plan secrets`, then the printed `! … ops tf apply <plan file>` — the
    secret names are enrolled in `secret_names`, so apply attaches the Seoul replica to each container.
 
-Workstation prerequisites: AWS CLI with the `prod` and `staging` SSO profiles,
+Workstation prerequisites: AWS CLI with the `prod` and `staging` SSO profiles, and for
+`tf apply` and `replica restart` the `prod-apply`, `staging-apply` and `mgmt-apply` profiles under
+their own `[sso-session danteplanner-apply]` (ops prints the lines when one is missing),
 `session-manager-plugin`, `docker`, `jq`; `ops doctor` reports each one.
+
+The first time, the TerraformApply role does not exist yet, so ops cannot apply the change that
+creates it: set `apply_assignments` in the organization stack's settings, apply
+`terraform/organization` once by hand through `scripts/ops/terraform-run.sh` with the `mgmt`
+profile (typed with a leading `!`), then add the `-apply` profiles and log in to their session.
 
 Terraform is run through `scripts/ops/terraform-run.sh`, never the raw binary. It refuses a
 command whose credentials belong to a different account than the state bucket it would write,

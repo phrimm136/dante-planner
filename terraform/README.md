@@ -76,7 +76,8 @@ organization                                 (management account: units, members
 
 iam-bootstrap
    │
-   ├─► secrets ──────────────► rds          (invisible edge: rds reads a secret secrets enrolls)
+   ├─► secrets
+   ├─► rds
    ├─► oregon
    └─► cloudflare
               │
@@ -89,11 +90,6 @@ usable only after both of its bootstrap stacks have.
 
 ## The edges Terraform cannot enforce
 
-**`rds` reads a secret at plan time.** `data.aws_secretsmanager_secret_version.master_password`
-resolves the container that `secrets` enrolls and `scripts/ops/provision/rds-master-password-secret.sh`
-seeds. Apply `rds` first and the plan fails on a missing secret, with an error that does not name the
-cause.
-
 **`secrets` creates containers; the provision scripts inject values.** Applying `secrets` alone
 leaves every container empty, and a pod that mounts an empty secret starts and then misbehaves rather
 than failing loudly. One script per credential family under `scripts/ops/provision/`.
@@ -101,6 +97,10 @@ than failing loudly. One script per credential family under `scripts/ops/provisi
 **`cloudflare-tunnel-secrets.sh` runs after `terraform/cloudflare`,** because the tunnel tokens it
 injects are that stack's outputs. So the credential flow is not a straight line: `cloudflare` →
 script → `secrets` values → pods.
+
+**`rds` adopts an existing `danteplanner/rds/master-password` by name.** It imports the container
+through a lookup, so in a fresh account, where nothing creates it, the `rds` plan fails. This edge
+goes when the import and the lookup are removed after both environments have taken the import.
 
 **The organization trail's destination is built by a different stack, in a different account.**
 `organization` computes the bucket name from the account it vended rather than reading it, so a

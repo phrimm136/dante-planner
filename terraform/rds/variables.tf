@@ -140,15 +140,21 @@ variable "tags" {
 }
 
 variable "master_password_version" {
-  description = "Raise after rotating the Secrets Manager entry to push the new password to the instance. Terraform keeps no copy of the value, so nothing else makes it notice a rotation."
+  description = "Raise to rotate the master password: the apply generates a new value and writes it to both the Secrets Manager entry and the instance. Terraform keeps no copy of the value, so nothing else triggers a write."
   type        = number
   default     = 1
 }
 
 variable "master_password_secret_name" {
-  description = "Secrets Manager entry holding the master password as a plain string. Read at plan time, so it must exist before this stack is applied."
+  description = "Secrets Manager entry this stack owns and writes the master password to as a plain string, for operator scripts to read."
   type        = string
   default     = "danteplanner/rds/master-password"
+}
+
+variable "replica_region" {
+  description = "Region the master password entry is replicated to, beside the Seoul read replica."
+  type        = string
+  default     = "ap-northeast-2"
 }
 
 variable "aws_account_id" {
