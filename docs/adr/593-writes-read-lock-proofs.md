@@ -115,8 +115,10 @@ epic: none · pr: none · supersedes: 590 @locks @proof, 001 @users @role-change
   this the loser was answered in three ways by where the winner's commit landed. The body's
   version, category, season and content checks are one pure value computed from a game-data
   snapshot before the account lock, and acted on only after a claim that inserted and after the
-  limit check; a loser discards it. Game data is fixed after startup, so reading it before the
-  lock cannot change an answer, and the lock is not held across a parse.
+  limit check; a loser discards it. The account lock never guarded game data, so reading the
+  snapshot before the lock cannot change an answer, and a draft save no longer holds the lock
+  across its parse. A first save that arrives through publish with a body still parses at the
+  publish stage under the lock.
   REJECTED: refusing an invalid body before the claim — a loser with an invalid body would get
   400 where the update path answers a conflict or a refusal.
   REJECTED: a retry of the lost create in a fresh transaction — two code paths for one outcome.
