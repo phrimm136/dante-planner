@@ -136,7 +136,7 @@ data "aws_iam_policy_document" "provisioning" {
     resources = ["*"] # ecr:GetAuthorizationToken and the registry-level calls do not accept a repo ARN.
   }
 
-  # SSM: read the public AL2023 AMI parameter, and create/manage the SecureString
+  # SSM: read the stack inputs the fleet stacks take from Parameter Store, and create/manage the SecureString
   # k3s join token (oregon/cp.tf: /${name_prefix}/oregon/k3s-join-token).
   statement {
     sid    = "SsmParameters"
@@ -153,7 +153,7 @@ data "aws_iam_policy_document" "provisioning" {
       "ssm:RemoveTagsFromResource",
       "ssm:ListTagsForResource",
     ]
-    resources = ["*"] # ssm:DescribeParameters is account-level only; parameter reads target public AWS-owned paths.
+    resources = ["*"] # ssm:DescribeParameters is account-level only.
   }
 
   # SecureString join token uses the AWS-managed aws/ssm key; the ViaService

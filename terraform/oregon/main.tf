@@ -14,7 +14,7 @@ module "fleet" {
   ingress_allowed_cidrs           = local.ingress_allowed_cidrs
   redis_cross_region_cidr         = var.redis_cross_region_cidr
   instance_type                   = var.instance_type
-  ami_ssm_parameter               = var.ami_ssm_parameter
+  node_ami_id                     = jsondecode(file("${path.module}/../node-amis.json"))[var.region]
   ssh_key_name                    = var.ssh_key_name
   app_asg_min_size                = var.app_asg_min_size
   app_asg_desired_capacity        = var.app_asg_desired_capacity

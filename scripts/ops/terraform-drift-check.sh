@@ -104,11 +104,17 @@ Counts only — plan output is never uploaded. Reproduce locally for the reason:
 
 existing=$(gh issue list --repo "$GH_REPO" --label "$ISSUE_LABEL" --state open \
   --json number --jq '.[0].number' 2>/dev/null)
+reported=true
 if [ -n "$existing" ] && [ "$existing" != "null" ]; then
-  gh issue comment "$existing" --repo "$GH_REPO" --body "$body"
+  gh issue comment "$existing" --repo "$GH_REPO" --body "$body" || reported=false
 else
   gh label create "$ISSUE_LABEL" --repo "$GH_REPO" --description "Nightly terraform drift reports" >/dev/null 2>&1 || true
-  gh issue create --repo "$GH_REPO" --title "$title" --label "$ISSUE_LABEL" --body "$body"
+  gh issue create --repo "$GH_REPO" --title "$title" --label "$ISSUE_LABEL" --body "$body" || reported=false
+fi
+if [ "$reported" = false ]; then
+  echo "drift NOT reported, the tracking issue write failed: drifted=${drifted[*]:-none} failed=${failed[*]:-none}" >&2
+  exit 1
 fi
 echo "drift reported: drifted=${drifted[*]:-none} failed=${failed[*]:-none}"
+[ "${#failed[@]}" -eq 0 ] || exit 1
 exit 2

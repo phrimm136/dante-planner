@@ -58,10 +58,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
-          scripts/ops/terraform-drift-check.sh
-          rc=$?
+          rc=0
+          scripts/ops/terraform-drift-check.sh || rc=$?
           if [ "$rc" -eq 2 ]; then
-            echo "drift or plan failure reported to the tracking issue"
+            echo "drift reported to the tracking issue"
             exit 0
           fi
           exit "$rc"

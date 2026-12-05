@@ -5,7 +5,7 @@
 # token. LimitNOFILE=65536 is set on the k3s-agent service (SSE fd stampede).
 resource "aws_launch_template" "app" {
   name_prefix   = "${var.name_prefix}-${var.region_name_suffix}-app-"
-  image_id      = data.aws_ssm_parameter.node_ami.value
+  image_id      = var.node_ami_id
   instance_type = var.instance_type
   key_name      = var.ssh_key_name != "" ? var.ssh_key_name : null
 
