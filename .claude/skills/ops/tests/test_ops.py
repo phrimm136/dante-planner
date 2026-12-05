@@ -56,7 +56,15 @@ PROFILE_ACCOUNTS = {"prod": "111122223333", "staging": "444455556666", "mgmt": "
 UNMAPPED_ID = "999988887777"
 FAKE_CONFIG_TEXT = "".join(f"[profile {profile_name}]\nsso_session = s\nsso_account_id = {account_id}\n\n"
                            for profile_name, account_id in PROFILE_ACCOUNTS.items())
-FAKE_CONFIG_TEXT += "[profile prod-provisioner]\nsso_account_id = 111122223333\n"
+FAKE_CONFIG_TEXT += "[profile prod-provisioner]\nsso_account_id = 111122223333\n\n"
+START_URL = "https://d-0000000000.awsapps.com/start"
+SSO_SESSION_TEXT = (f"[sso-session danteplanner]\nsso_start_url = {START_URL}\nsso_region = us-west-2\n"
+                    "sso_registration_scopes = sso:account:access\n\n")
+APPLY_CONFIG_TEXT = "[sso-session danteplanner-apply]\nsso_start_url = x\nsso_region = us-west-2\n\n" + "".join(
+    f"[profile {profile_name}-apply]\nsso_session = danteplanner-apply\nsso_account_id = {account_id}\n"
+    "sso_role_name = TerraformApply\n\n" for profile_name, account_id in PROFILE_ACCOUNTS.items())
+BASE_CONFIG_TEXT = SSO_SESSION_TEXT + FAKE_CONFIG_TEXT
+FAKE_CONFIG_TEXT = BASE_CONFIG_TEXT + APPLY_CONFIG_TEXT
 PLAN_BYTES = b"tfplan zip bytes\x00\x01"
 OREGON_HOST = "danteplanner-mysql.abc123.us-west-2.rds.amazonaws.com"
 SEOUL_HOST = "danteplanner-mysql-seoul.def456.ap-northeast-2.rds.amazonaws.com"
@@ -364,8 +372,10 @@ class RunTest(RepoCase):
         for argv_words in (["metrics", "up"], ["logs", "q"], ["sql", "SELECT 1"], ["tunnel", "start"],
                            ["verify", "db"], ["verify", "fleet"], ["tf", "plan", "rds"], ["whoami"],
                            ["replica", "restart"]):
-            fake_effects = FakeEffects(session_rows={"prod": (255, EXPIRED_STDERR)})
-            with self.assertRaisesRegex(ops_cli.OpsError, "aws sso login --sso-session danteplanner"):
+            profile_name = "prod-apply" if argv_words[0] == "replica" else "prod"
+            fake_effects = FakeEffects(session_rows={profile_name: (255, EXPIRED_STDERR)})
+            with self.assertRaisesRegex(ops_cli.OpsError, f"profile '{profile_name}' has expired; run: aws sso login "
+                                                          f"--sso-session danteplanner"):
                 self.run_main(argv_words, fake_effects)
             self.assertEqual(fake_effects.stream_calls, [], argv_words)
 
@@ -1481,9 +1491,9 @@ class ApplyTest(SeoulCase):
         command_argv, child_env, work_dir, echo_output = fake_effects.stream_calls[0]
         self.assertEqual(command_argv, self.script_argv(ops_cli.TERRAFORM_RUNNER, "-chdir=terraform/seoul", "apply",
                                                         str(plan_path)))
-        self.assertEqual((child_env["AWS_PROFILE"], work_dir, echo_output), ("prod", self.repo_root, True))
+        self.assertEqual((child_env["AWS_PROFILE"], work_dir, echo_output), ("prod-apply", self.repo_root, True))
         self.assertEqual(fake_effects.capture_calls[0][0],
-                         ["aws", "sts", "get-caller-identity", "--output", "json", "--profile", "prod"])
+                         ["aws", "sts", "get-caller-identity", "--output", "json", "--profile", "prod-apply"])
         log_path = self.log_dir / f"ops-tf-apply-seoul-{STAMP_TEXT}.log"
         log_text = log_path.read_text()
         for checked_text in (out_text, log_text):
@@ -1531,7 +1541,7 @@ class ApplyTest(SeoulCase):
             self.run_main(["--env", "staging", "tf", "apply", str(plan_path)], fake_effects)
         self.assertEqual(fake_effects.stream_calls, [])
         self.run_main(["tf", "apply", str(plan_path), "--env", "prod"], fake_effects)
-        self.assertEqual(fake_effects.stream_calls[0][1]["AWS_PROFILE"], "prod")
+        self.assertEqual(fake_effects.stream_calls[0][1]["AWS_PROFILE"], "prod-apply")
 
     def test_apply_needs_the_stack_initialized(self):
         _, plan_path = self.cleared_plan()
@@ -1540,6 +1550,63 @@ class ApplyTest(SeoulCase):
         with self.assertRaisesRegex(ops_cli.OpsError, "terraform/seoul is not initialized"):
             self.run_main(["tf", "apply", str(plan_path)], fake_effects)
         self.assertEqual((fake_effects.stream_calls, fake_effects.capture_calls), ([], []))
+
+    def test_apply_without_the_apply_profile_refuses_and_prints_the_config_lines(self):
+        _, plan_path = self.cleared_plan()
+        config_file = self.repo_root / "aws-config"
+        config_file.write_text(BASE_CONFIG_TEXT)
+        fake_effects = FakeEffects()
+        with self.assertRaises(ops_cli.OpsError) as raised_error:
+            self.run_main(["tf", "apply", str(plan_path)], fake_effects)
+        self.assertEqual(str(raised_error.exception).splitlines(), [
+            f"profile 'prod-apply' is not in {config_file}; tf apply and replica restart run as the TerraformApply "
+            f"permission set through the <env>-apply profiles, and nothing ran. Add these lines to {config_file}, "
+            "then run aws sso login --sso-session danteplanner-apply:",
+            "",
+            "[sso-session danteplanner-apply]",
+            f"sso_start_url = {START_URL}",
+            "sso_region = us-west-2",
+            "sso_registration_scopes = sso:account:access",
+            "",
+            *[profile_line for env_name in ("prod", "staging", "mgmt") for profile_line in (
+                f"[profile {env_name}-apply]",
+                "sso_session = danteplanner-apply",
+                f"sso_account_id = <the sso_account_id of [profile {env_name}]>",
+                "sso_role_name = TerraformApply",
+                "region = us-west-2",
+                "")],
+            "If that login offers no TerraformApply role, terraform/organization has not been applied yet: "
+            "apply it once by hand through scripts/ops/terraform-run.sh with the mgmt profile, typed with a "
+            "leading !.",
+        ])
+        self.assertEqual((fake_effects.stream_calls, fake_effects.capture_calls), ([], []))
+
+    def test_apply_lists_only_the_missing_apply_config(self):
+        _, plan_path = self.cleared_plan()
+        (self.repo_root / "aws-config").write_text(FAKE_CONFIG_TEXT.replace(
+            "[profile prod-apply]", "[profile prod-apply-old]"))
+        with self.assertRaises(ops_cli.OpsError) as raised_error:
+            self.run_main(["tf", "apply", str(plan_path)], FakeEffects())
+        refusal_text = str(raised_error.exception)
+        self.assertIn("[profile prod-apply]\n", refusal_text)
+        for absent_text in ("[sso-session danteplanner-apply]", "[profile staging-apply]", "[profile mgmt-apply]"):
+            self.assertNotIn(absent_text, refusal_text)
+
+    def test_apply_names_the_apply_login_when_its_session_expired(self):
+        _, plan_path = self.cleared_plan()
+        fake_effects = FakeEffects(session_rows={"prod-apply": (255, EXPIRED_STDERR)})
+        with self.assertRaisesRegex(ops_cli.OpsError, "profile 'prod-apply' has expired; run: "
+                                                      "aws sso login --sso-session danteplanner-apply$"):
+            self.run_main(["tf", "apply", str(plan_path)], fake_effects)
+        self.assertEqual(fake_effects.stream_calls, [])
+
+    def test_reads_and_plans_keep_the_env_profile_without_any_apply_profile(self):
+        (self.repo_root / "aws-config").write_text(BASE_CONFIG_TEXT)
+        fake_effects = FakeEffects(show_text=(FIXTURE_DIR / "terraform-show-no-changes.json").read_text())
+        for argv_words in (["logs", "{app=\"x\"}"], ["metrics", "up"], ["tf", "plan", "seoul"]):
+            with self.subTest(argv_words=argv_words):
+                self.assertEqual(self.run_main(argv_words, fake_effects)[0], 0)
+        self.assertEqual({call_row[1]["AWS_PROFILE"] for call_row in fake_effects.stream_calls}, {"prod"})
 
 
 START_REFUSAL = "ERROR 1644 (45000) at line 1: Replication has encountered an error\n"
@@ -1702,7 +1769,7 @@ class ReplicaRestartTest(RepoCase):
         self.assertIn("status before: Running (Seconds_Behind_Source 1", out_text)
         self.assertIn("status after start attempt 1/5: Running", out_text)
         self.assertIn("replica restart: Restarted: Running", out_text)
-        self.assertTrue(all(call_row[1]["AWS_PROFILE"] == "prod" for call_row in replica_effects.stream_calls))
+        self.assertTrue(all(call_row[1]["AWS_PROFILE"] == "prod-apply" for call_row in replica_effects.stream_calls))
         self.assertIn(f"log {self.log_dir / f'ops-replica-restart-{STAMP_TEXT}.log'}", err_text)
         self.assertIn("Replica_IO_Running: Yes", self.log_text())
         self.assertIn("# ops: exit 0", self.log_text())
@@ -2002,7 +2069,8 @@ class ReplicaRestartTest(RepoCase):
         replica_effects = ReplicaEffects(("stopped",), start_runs=((1, START_REFUSAL),))
         _, out_text, _ = self.restart_run(replica_effects, "--env", "staging")
         self.assertIn(f"  run next:    ! {CLI_TEXT} --env staging replica restart", out_text)
-        self.assertTrue(all(call_row[1]["AWS_PROFILE"] == "staging" for call_row in replica_effects.stream_calls))
+        self.assertTrue(all(call_row[1]["AWS_PROFILE"] == "staging-apply"
+                            for call_row in replica_effects.stream_calls))
 
     def test_may_already_be_running_counts_only_when_the_status_runs(self):
         replica_effects = ReplicaEffects(("running", "running"), start_runs=((1, MAY_ALREADY_RUN),))
@@ -2065,10 +2133,19 @@ class ReplicaRestartTest(RepoCase):
         self.assertIn("Refused, nothing was changed: the master password could not be read (script exit 1: ", out_text)
 
     def test_an_expired_session_stops_before_any_script(self):
-        replica_effects = ReplicaEffects(("running",), session_rows={"prod": (255, EXPIRED_STDERR)})
-        with self.assertRaisesRegex(ops_cli.OpsError, "aws sso login --sso-session danteplanner"):
+        replica_effects = ReplicaEffects(("running",), session_rows={"prod-apply": (255, EXPIRED_STDERR)})
+        with self.assertRaisesRegex(ops_cli.OpsError, "aws sso login --sso-session danteplanner-apply$"):
             self.restart_run(replica_effects)
         self.assertEqual(replica_effects.script_calls, [])
+
+    def test_a_missing_apply_profile_refuses_before_any_script(self):
+        (self.repo_root / "aws-config").write_text(FAKE_CONFIG_TEXT.replace(
+            "[profile staging-apply]", "[profile staging-apply-old]"))
+        replica_effects = ReplicaEffects(("running",))
+        with self.assertRaisesRegex(ops_cli.OpsError, r"profile 'staging-apply' is not in (.|\n)*"
+                                                      r"\[profile staging-apply\]\nsso_session = danteplanner-apply"):
+            self.restart_run(replica_effects, "--env", "staging")
+        self.assertEqual((replica_effects.script_calls, replica_effects.capture_calls), ([], []))
 
     def test_an_account_without_a_seoul_replica_ends_at_the_tunnel(self):
         tunnel_error = "cannot resolve danteplanner-mysql-seoul in ap-northeast-2\n"
@@ -2569,6 +2646,27 @@ class DoctorTest(RepoCase):
         self.assertIn("tunnel   open 127.0.0.1:3306 -> danteplanner-mysql.abc123.us-west-2.rds.amazonaws.com "
                       f"(us-west-2, pid 4242); close: {CLI_TEXT} tunnel stop", out_lines)
         self.assertIn("2 problem(s); each line above names its fix", out_lines)
+
+    def test_doctor_counts_a_missing_apply_profile_and_not_an_expired_one(self):
+        (self.repo_root / "aws-config").write_text(FAKE_CONFIG_TEXT.replace(
+            "[profile mgmt-apply]", "[profile mgmt-apply-old]"))
+        fake_effects = FakeEffects(session_rows={"prod-apply": (255, EXPIRED_STDERR)}, identity_accounts={
+            **PROFILE_ACCOUNTS, "staging-apply": PROFILE_ACCOUNTS["staging"]})
+        exit_code, out_text, _ = self.run_main(["doctor"], fake_effects)
+        out_lines = out_text.splitlines()
+        self.assertEqual(exit_code, 1)
+        self.assertIn("apply    expired prod (profile prod-apply), needed only by tf apply and replica restart: the "
+                      "SSO session for profile 'prod-apply' has expired; run: aws sso login --sso-session "
+                      "danteplanner-apply", out_lines)
+        self.assertIn("apply    ok staging (profile staging-apply): account <account:staging> as caller-x", out_lines)
+        self.assertIn(f"apply    MISSING mgmt (profile mgmt-apply): not in {self.repo_root / 'aws-config'}; tf apply "
+                      "and replica restart need it; add the lines below", out_lines)
+        self.assertIn("         [profile mgmt-apply]", out_lines)
+        self.assertIn("         sso_role_name = TerraformApply", out_lines)
+        self.assertNotIn("[sso-session danteplanner-apply]", out_text)
+        self.assertNotIn("--profile mgmt-apply", " ".join(" ".join(argv) for argv, _ in fake_effects.capture_calls))
+        self.assertIn("1 problem(s); each line above names its fix", out_lines)
+        self.assert_no_ids(out_text)
 
     def test_a_healthy_workstation_passes(self):
         exit_code, out_text, _ = self.run_main(["doctor"], FakeEffects())

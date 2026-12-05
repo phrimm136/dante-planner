@@ -35,3 +35,16 @@ resource "aws_secretsmanager_secret" "replicated" {
     prevent_destroy = true
   }
 }
+
+moved {
+  from = aws_secretsmanager_secret.replicated["danteplanner/rds/master-password"]
+  to   = aws_secretsmanager_secret.rds_master_password
+}
+
+removed {
+  from = aws_secretsmanager_secret.rds_master_password
+
+  lifecycle {
+    destroy = false
+  }
+}

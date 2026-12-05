@@ -9,7 +9,8 @@ command selects a workspace for this stack.
 Run it once, from the main checkout's root, where the gitignored `terraform/backend.prod.hcl`,
 `terraform/backend.staging.hcl`, `terraform/cloudflare/prod.tfvars` and
 `terraform/cloudflare/staging.tfvars` live. Run it before the branch that drops the workspace
-step from `terraform/cloudflare/README.md` and `scripts/ops/terraform-drift-check.sh` merges.
+step from `terraform/cloudflare/README.md` merges. The drift check no longer plans `cloudflare`;
+it returns there with a read-only token.
 
 ## What was found
 

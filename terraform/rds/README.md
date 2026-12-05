@@ -11,8 +11,8 @@ It does **not** load data and does **not** run the cutover — those are operato
   them there, in a reviewed commit. `ops tf plan rds` passes that file and the selected profile's
   `sso_account_id` as `aws_account_id`. It refuses `-var-file`, and `-var` for a variable the file
   sets or for `aws_account_id`; a per-run value such as `-- -var apply_immediately=true` passes.
-- Seed the master password once with `scripts/ops/provision/rds-master-password-secret.sh`. It is
-  read from Secrets Manager at plan time, so the entry must exist before the first apply.
+- The Secrets Manager entry `danteplanner/rds/master-password` must exist: the stack adopts it by
+  import, looking up its ARN by name at plan time.
 
 ## Usage
 ```bash
@@ -29,12 +29,22 @@ scripts/ops/terraform-run.sh -chdir=terraform/rds output rds_endpoint   # → pu
 instance: a replace-forcing change or a `terraform destroy` will **error**, not delete. Removing the
 instance intentionally requires lifting these guards deliberately.
 
+## Master password
+The stack owns the Secrets Manager entry `danteplanner/rds/master-password`
+(`master_password_secret_name`, replicated to `replica_region`). An ephemeral `random_password`
+feeds two write-only arguments, the entry's `secret_string_wo` and the instance's `password_wo`,
+both versioned by `master_password_version`. Raising that number in `envs/<env>.tfvars` is the
+only rotation: the apply writes one new value to the entry and to the instance. Neither state nor
+the plan holds the value, and planning needs no `secretsmanager:GetSecretValue`.
+`manage_master_user_password` is off, so `master_user_secret_arn` is always null. Read the entry,
+a plain string, for admin ops.
+
+The instance is written first and the entry after it. A plan that changes the password version
+of only one of the two is the trace of a partial run (the instance took the new value, the entry
+write failed): do not apply it; raise `master_password_version` again, so both get a fresh value
+together.
+
 ## Not managed here
-- The **master password** value lives in the Secrets Manager entry `danteplanner/rds/master-password`
-  (`master_password_secret_name`), seeded by `scripts/ops/provision/rds-master-password-secret.sh`
-  and enrolled by `terraform/secrets`. This stack reads it ephemerally into the write-only
-  `password_wo` and keeps no copy; `manage_master_user_password` is off, so `master_user_secret_arn`
-  is always null. Read the entry for admin ops.
 - The **app DB user** `danteplanner` + grants are created by SQL on RDS (runbook 0.6b), not Terraform —
   `mysqldump <db>` does not carry users/grants.
 - The state backend: the account's state bucket, key `rds/terraform.tfstate`, chosen by the gitignored

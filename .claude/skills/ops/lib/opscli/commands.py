@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from opscli.paths import (
-    ACCOUNT_VARIABLE, ACCOUNT_VARS_EXAMPLE, APP_SCRIPT, BLOCKED_EXIT, BOOTLOG_SCRIPT, DAY_PATTERN, DB_VERIFY_SCRIPT,
+    ACCOUNT_VARIABLE, ACCOUNT_VARS_EXAMPLE, APP_SCRIPT, APPLY_PROFILES, APPLY_ROLE, APPLY_SUFFIX, BLOCKED_EXIT, BOOTLOG_SCRIPT, DAY_PATTERN, DB_VERIFY_SCRIPT,
     DEFAULT_BOOTLOG_LINES, DEFAULT_ENV, DEFAULT_SERIES_WINDOW, DEFAULT_SITE, INSTANCE_PATTERN, NODES_SCRIPT,
     ENV_PROFILES, FLEET_VERIFY_SCRIPT, GUARDED_UPDATE_TYPES, LOGS_SCRIPT, METRICS_SCRIPT, NET_NAMES,
     OpsError, REPLICA_RETRY_SECONDS, REPLICA_SCRIPT,
@@ -26,7 +26,9 @@ cleared and the restart of the Seoul replica's replication. Only tf apply and re
 change production, and you run them as `!` lines; the hook refuses them from the Bash tool in
 the forms it can see (hook below). Each command runs one script under scripts/ops/ with
 AWS_PROFILE set from --env (prod, staging or mgmt, the profile names in ~/.aws/config; default
-prod), after checking that profile's SSO session.
+prod), after checking that profile's SSO session. tf apply and replica restart run instead
+with that env's <profile>{APPLY_SUFFIX} profile ({', '.join(APPLY_PROFILES.values())}: the {APPLY_ROLE}
+permission set behind its own sso-session) and check its session.
 
 output:     the script's output goes to stdout and to a dated log; the exit code is the
             script's. Errors of ops itself exit 2 and name the next action.
@@ -80,8 +82,8 @@ guard:     every replace, destroy or forget, and every update of an
             <plan file>{VERDICT_SUFFIX} beside it with the stack, the profile, the verdict, both
             address lists and the plan file's sha256; addresses compare as the summary prints them,
             account ids redacted.
-replica:    replica restart reads SHOW REPLICA STATUS on the {REPLICA_SITE} replica as the master
-            user and restarts replication only from Running (stop, then start) or Stopped without
+replica:    replica restart runs as the env's <profile>{APPLY_SUFFIX} profile, reads SHOW REPLICA
+            STATUS on the {REPLICA_SITE} replica as the master user and restarts replication only from Running (stop, then start) or Stopped without
             an error (start only); Errored, a primary (read_only 0 or an empty status) or an
             unreadable status is refused with nothing changed. Running threads with a recorded
             errno count as Running (a past error). Each start attempt (at most {REPLICA_START_ATTEMPTS}) is followed
@@ -94,10 +96,16 @@ replica:    replica restart reads SHOW REPLICA STATUS on the {REPLICA_SITE} repl
             after, and leaves an open {REPLICA_SITE} tunnel open. You run it with !. Every exit code, with what
             it means for replication and the tunnel: the table in docs/external-access.md,
             "Restart the replica's replication".
-tf apply:   takes one plan file and nothing else; the stack and the profile come from its
+tf apply:   takes one plan file and nothing else; the stack and the env come from its
             verdict file. It refuses a file without a verdict file, a blocked verdict and a plan
-            file changed since it was judged, then runs terraform-run.sh apply on it with the
-            same session check, output, redaction and log as every other command.
+            file changed since it was judged, then runs terraform-run.sh apply on it as the env's
+            {APPLY_SUFFIX} profile with the same session check, output, redaction and log as every
+            other command.
+apply profile: tf apply and replica restart refuse, with nothing run, when the env's
+            <profile>{APPLY_SUFFIX} profile is not in ~/.aws/config (or $AWS_CONFIG_FILE), and print the lines to add: an
+            sso-session named after the usual one plus {APPLY_SUFFIX}, with its start URL and region,
+            and each missing <profile>{APPLY_SUFFIX} with sso_role_name = {APPLY_ROLE}. The account id
+            line names the profile to copy it from, because every printed line hides account ids.
 hook:       exit 2 refuses a direct call to a script ops wraps, every ops tf apply and replica
             restart, every terraform-run.sh apply or destroy and every {Path(REPLICA_SCRIPT).name}
             stop or start the shell parser can read ({Path(REPLICA_SCRIPT).name} status or check is
@@ -112,8 +120,10 @@ hook:       exit 2 refuses a direct call to a script ops wraps, every ops tf app
             class (|~ "replic[a]"); an ops sql query goes in a file (sql -f <file>).
 
 `ops list` prints every command with its purpose; `ops doctor` reports the SSO session of
-each profile, session-manager-plugin, Docker and the pinned mysql client image, jq, and the
-open RDS tunnels.
+each profile, each {APPLY_SUFFIX} profile (a missing one is a problem and gets the lines to add; an
+expired one is reported and is not, since its session is short and only tf apply and replica
+restart need it), session-manager-plugin, Docker and the pinned mysql client image, jq, and
+the open RDS tunnels.
 """
 
 
@@ -157,7 +167,8 @@ DISPATCH_TABLE = (
                 "(argocd-app.sh)", APP_SCRIPT),
     CommandSpec("replica restart", "",
                 f"restarts replication on the {REPLICA_SITE} read replica (rds-replica-restart.sh): stop and start "
-                "from Running, start from Stopped, refused otherwise; retries a refused start; you run it with !, "
+                f"from Running, start from Stopped, refused otherwise; retries a refused start; runs as the "
+                f"<profile>{APPLY_SUFFIX} profile; you run it with !, "
                 "and the hook refuses every form of it that it can see in a Bash-tool command", REPLICA_SCRIPT),
     CommandSpec("tf plan", "<stack> [--expect <address>]... [-- terraform plan args]",
                 "terraform plan through terraform-run.sh; prints the summary, guards replace, destroy, forget "
@@ -165,11 +176,13 @@ DISPATCH_TABLE = (
                 f"{SETTINGS_DIR}/ takes {SETTINGS_DIR}/<env>.tfvars and the profile's account id itself",
                 TERRAFORM_RUNNER),
     CommandSpec("tf apply", "<plan file>",
-                "applies a plan file tf plan cleared, through terraform-run.sh; you run it with !, and the "
+                f"applies a plan file tf plan cleared, through terraform-run.sh, as the <profile>{APPLY_SUFFIX} "
+                "profile; you run it with !, and the "
                 "hook refuses every form of it that it can see in a Bash-tool command", TERRAFORM_RUNNER),
     CommandSpec("whoami", "", "the account and role the selected profile resolves to (aws sts get-caller-identity)",
                 ""),
-    CommandSpec("doctor", "", "SSO session per profile, session-manager-plugin, Docker and the mysql image, jq, "
+    CommandSpec("doctor", "", f"SSO session per profile and per {APPLY_SUFFIX} profile, session-manager-plugin, "
+                "Docker and the mysql image, jq, "
                 "open tunnels", ""),
     CommandSpec("list", "", "this list", ""),
 )

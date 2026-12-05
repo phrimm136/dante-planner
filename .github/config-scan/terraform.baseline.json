@@ -119,17 +119,6 @@
       ]
     },
     {
-      "file": "/organization/identity-center.tf",
-      "findings": [
-        {
-          "check_ids": [
-            "CKV_AWS_274"
-          ],
-          "resource": "aws_ssoadmin_managed_policy_attachment.this[\"AdministratorAccess\"]"
-        }
-      ]
-    },
-    {
       "file": "/organization/trail.tf",
       "findings": [
         {
@@ -223,13 +212,6 @@
             "CKV_AWS_149"
           ],
           "resource": "aws_secretsmanager_secret.replicated[\"danteplanner/mysqld-exporter/dsn\"]"
-        },
-        {
-          "check_ids": [
-            "CKV2_AWS_57",
-            "CKV_AWS_149"
-          ],
-          "resource": "aws_secretsmanager_secret.replicated[\"danteplanner/rds/master-password\"]"
         },
         {
           "check_ids": [

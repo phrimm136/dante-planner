@@ -590,26 +590,6 @@ would throw.
 writes the unvalidated content to local storage at `:81`. `usePlannerSyncAdapter.ts:42-47`
 guards the parse but likewise skips the schema gate.
   re-check: `rg -q 'const contentData = JSON.parse\(plannerData.content\)' frontend/src/pages/planner/hooks/usePlannerFork.ts && .claude/skills/debt-ledger/bin/debt absent frontend/src/pages/planner/hooks/usePlannerFork.ts 'validateSaveablePlanner' || .claude/skills/debt-ledger/bin/debt absent frontend/src/pages/planner/hooks/usePlannerSyncAdapter.ts 'validateSaveablePlanner'`
-- 2026-08-20 — The nightly terraform drift check has never been able to run, and its
-  schedule is now off until it can. Three independent blockers. (1) Credentials: the job
-  assumes `secrets.AWS_PROVISIONER_ROLE_ARN` while declaring no `environment:`, so it mints
-  the OIDC subject `repo:phrimm136/dante-planner:ref:refs/heads/main`; the prod account's
-  `prod-provisioner` trusts `repo:phrimm136/dante-planner:environment:production`, and the
-  run fails with "Could not assume role with OIDC: Not authorized to perform
-  sts:AssumeRoleWithWebIdentity". Declaring `environment: production` would satisfy the
-  trust but attaches that environment's required reviewer, which an unattended cron cannot
-  clear — an ungated environment plus a matching `sub` condition on the role is the shape
-  that works. (2) Inputs: oregon, seoul and secrets plan from their tracked `envs/` files and
-  SSM, but `TFVARS_CLOUDFLARE` does not exist at repository scope or in any environment, and the workflow's own note
-  explains the consequence — "a partial set is worse than none: variables that gate a
-  resource default to empty, so a plan missing one reports the resource's destruction as
-  drift". (3) Account: the workflow writes `backend.hcl` as
-  `danteplanner-tfstate-${AWS_ACCOUNT_ID}`, which since the account cutover resolves to the
-  prod bucket, so the stack list has to describe prod and only prod. Applied here:
-  `global-accelerator` dropped from `STACKS` because it lived in the management account (the
-  stack is now deleted), and `cloudflare` added. Re-enabling the cron needs the five secrets populated with prod values and the
-  credential path settled.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent .github/workflows/terraform-drift.yml -e '^\s+schedule:' -e '^\s+environment:'`
 - 2026-08-20 — infra-suite's `edge-suites` is disabled: it cannot reach the staging origin.
   Four defects were cleared before the fifth
   proved blocking. (1) `STAGING_PROVISIONER_ROLE_ARN` existed nowhere, so the job could not
@@ -649,10 +629,12 @@ guards the parse but likewise skips the schema gate.
   User-Agent on the poll was tried and did not clear it; whether the datacenter ASN alone is
   sufficient signal was not confirmed, because Cloudflare's analytics lag left no event for
   that run at the time of writing. The zone is on the Pro plan (user, 2026-11-26), where Super
-  Bot Fight Mode is available and a WAF skip rule for bot products can be scoped to the
-  staging hostnames; which bot mode the zone runs now has not been checked. So the choices
-  are: disable bot protection zone-wide, which also removes it from the public production
-  hostname; write the skip rule scoped to the staging hostnames; or leave the gate off. Note the job graph needed a second
+  Bot Fight Mode is available. Decided: the zone moves to Super Bot Fight Mode and one custom
+  rule skips its phase only for the staging hosts carrying an Access service token
+  (`terraform/cloudflare/security.tf`, owned by the prod state through `own_zone_security`).
+  The entry holds until that is applied (the token first needs Zone WAF and Bot Management
+  edit, and the zone's custom firewall entrypoint must be read so the apply creates rather
+  than replaces it) and edge-gate is re-enabled. Note the job graph needed a second
   edit: `surge-up` declared `needs: [build-push, edge-gate]`, so gating edge-gate off with
   `if: false` would have skipped the surge, the tag bump and the settle in turn, disabling
   deployment rather than one check.
@@ -1650,26 +1632,19 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   the ingress node's cost or a single-node outage matters.
   re-check: `rg -q 'role: ingress' deploy/chart/templates/traefik-controller.yaml && rg -q 'role: ingress' deploy/chart/templates/cloudflared.yaml`
 - **Stack boundaries are joined by scripts and README sentences.** `terraform/README.md`
-  ("The edges Terraform cannot enforce") lists the joins by hand, and four of them can move into
-  Terraform. First, the RDS master password: `secrets` creates an empty container,
-  `scripts/ops/provision/rds-master-password-secret.sh` fills it, and `rds` reads it at plan
-  time through an ephemeral resource, so a wrong order fails with an error that does not name
-  the cause, and a rotation needs a manual `master_password_version` bump. RDS-managed master
-  passwords (`manage_master_user_password = true`) remove the container, the script, the edge
-  and the bump. The value already stays out of state today, so state hygiene is not the gain.
-  Why the managed password is off is not recorded, and its default automatic rotation needs a
-  check against every consumer of the master credential. Second, the tunnel tokens leave
+  ("The edges Terraform cannot enforce") lists the joins by hand, and three of them can move into
+  Terraform (the RDS master password, once the first, is now born in `rds`). First, the tunnel tokens leave
   `terraform/cloudflare` as an output and reach Secrets Manager through
   `cloudflare-tunnel-secrets.sh`. Writing them with `aws_secretsmanager_secret_version` from the
-  same stack removes the script, and the tokens are already in that state as an output. Third,
+  same stack removes the script, and the tokens are already in that state as an output. Second,
   `terraform/seoul/remote-state.tf` reads the whole Oregon and RDS state files to use a few
   outputs. Publishing those values as SSM parameters, or reading the VPC by tag with
   `data "aws_vpc"`, makes the contract explicit and drops the need to read whole states.
-  Fourth, the apply order lives in the README. After the first three, few order rules remain,
+  Third, the apply order lives in the README. After the first two, few order rules remain,
   and one `apply-all` command in a skill CLI can encode them. The stack split itself stays: the
   account-level stacks cannot merge, and the split keeps one apply's blast radius small. Worth
   doing at the next change to any of these stacks, or the next time an apply fails on order.
-  re-check: `test -f scripts/ops/provision/rds-master-password-secret.sh && test -f scripts/ops/provision/cloudflare-tunnel-secrets.sh && rg -q 'data "terraform_remote_state"' terraform/seoul/remote-state.tf`
+  re-check: `test -f scripts/ops/provision/cloudflare-tunnel-secrets.sh && rg -q 'data "terraform_remote_state"' terraform/seoul/remote-state.tf`
 - **Replacing the control plane builds an empty cluster.** `cp.sh.tftpl` starts k3s with
   `--cluster-init` and restores no snapshot, and the instance has no fixed private address, while
   the agents' boot scripts carry the address the control plane had when they were built. Raising
@@ -1821,3 +1796,28 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   `asm-analysis` joins the test classpath: count a mutator as pure only on a receiver created in
   the same method, for every mutable owner at once.
   re-check: `rg -qF -e '"java.lang.StringBuilder"' -e '"java.util."' -e '"io.lettuce.core.RedisURI$Builder"' backend/src/test/java/org/danteplanner/backend/architecture/Effects.java`
+
+## 2026-12-05 Terraform base follow-ups
+
+- The staging rehearsal cannot build or tear down `rds` as written. The provisioning policy in
+  `terraform/iam-bootstrap/main.tf` grants no Secrets Manager management (DescribeSecret,
+  CreateSecret, PutSecretValue, ReplicateSecretToRegions), and `rds` now owns the master password's
+  container and writes its version, so the rehearsal's `rds` step needs them; its `secrets` step
+  likely already failed for the same reason. Its "Destroy the environment" step runs `destroy` on
+  `rds`, whose instance and secret carry `prevent_destroy`, so that destroy always errors. Worth
+  doing before the next rehearsal: grant the secret actions scoped to the `danteplanner/` names, and
+  either drop `rds` from the destroy loop or let staging set `prevent_destroy` off.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent terraform/iam-bootstrap/main.tf 'secretsmanager:PutSecretValue'`
+- `terraform/rds/main.tf` imports the master password's container through a `data` lookup by name
+  (the provider imports a secret only by ARN, and no ARN goes into a tracked file). In a fresh
+  account nothing creates that container before the lookup, so the plan fails. Worth doing once the
+  import has landed in both prod and staging: delete the `import` block and the lookup, after which
+  a fresh account creates the container itself.
+  re-check: `rg -q 'data "aws_secretsmanager_secret" "master_password"' terraform/rds/main.tf`
+- The everyday SSO profiles still map to AdministratorAccess: `terraform/organization` defines the
+  `Operator` set but no assignment names it yet, so the apply profiles add a step without removing a
+  right. Worth doing after the first green scheduled drift run, which proves read-only rights plan
+  every checked stack: assign `Operator` to the prod and staging accounts (the management account
+  last), switch the everyday profiles' `sso_role_name`, and drop the AdministratorAccess role from
+  the iam-bootstrap trust list.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent terraform/organization/account.tfvars.example '= "Operator"'`

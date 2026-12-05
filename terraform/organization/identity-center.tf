@@ -13,6 +13,8 @@ locals {
     AdministratorAccess = { session = "PT1H", policy = "arn:aws:iam::aws:policy/AdministratorAccess" }
     PowerUserAccess     = { session = "PT8H", policy = "arn:aws:iam::aws:policy/PowerUserAccess" }
     ReadOnlyAccess      = { session = "PT12H", policy = "arn:aws:iam::aws:policy/ReadOnlyAccess" }
+    TerraformApply      = { session = "PT1H", policy = "arn:aws:iam::aws:policy/AdministratorAccess" }
+    Operator            = { session = "PT8H", policy = "arn:aws:iam::aws:policy/ReadOnlyAccess" }
   }
 
   # The organization's accounts attribute is refreshed at read time, so it does not contain an
@@ -36,6 +38,7 @@ resource "aws_ssoadmin_permission_set" "this" {
 }
 
 resource "aws_ssoadmin_managed_policy_attachment" "this" {
+  # checkov:skip=CKV_AWS_274:the AdministratorAccess and TerraformApply sets grant admin by design; who gets them is limited by assignment, and TerraformApply by a 1-hour session
   for_each = local.permission_sets
 
   instance_arn       = local.sso_instance_arn
@@ -82,4 +85,92 @@ resource "aws_ssoadmin_account_assignment" "operators" {
   principal_type     = "GROUP"
   target_id          = local.account_ids_by_name[each.key]
   target_type        = "AWS_ACCOUNT"
+}
+
+resource "aws_ssoadmin_account_assignment" "apply" {
+  for_each = var.apply_assignments
+
+  instance_arn       = local.sso_instance_arn
+  permission_set_arn = aws_ssoadmin_permission_set.this[each.value].arn
+  principal_id       = aws_identitystore_group.operators.group_id
+  principal_type     = "GROUP"
+  target_id          = local.account_ids_by_name[each.key]
+  target_type        = "AWS_ACCOUNT"
+}
+
+data "aws_iam_policy_document" "operator" {
+  statement {
+    sid       = "TerraformStateLock"
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    resources = ["arn:aws:s3:::${var.name_prefix}-tfstate-*/*.tflock"]
+  }
+
+  statement {
+    sid       = "RdsTunnelTarget"
+    actions   = ["ssm:StartSession"]
+    resources = ["arn:aws:ec2:*:*:instance/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ssm:resourceTag/Role"
+      values   = ["app"]
+    }
+  }
+
+  statement {
+    sid       = "RdsTunnelDocument"
+    actions   = ["ssm:StartSession"]
+    resources = ["arn:aws:ssm:*::document/AWS-StartPortForwardingSessionToRemoteHost"]
+  }
+
+  statement {
+    sid       = "OwnSessions"
+    actions   = ["ssm:TerminateSession", "ssm:ResumeSession"]
+    resources = ["arn:aws:ssm:*:*:session/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ssm:resourceTag/aws:ssmmessages:session-id"
+      values   = ["$${aws:userid}"]
+    }
+  }
+
+  statement {
+    sid       = "ControlPlaneTarget"
+    actions   = ["ssm:SendCommand"]
+    resources = ["arn:aws:ec2:*:*:instance/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ssm:resourceTag/Role"
+      values   = ["control-plane"]
+    }
+  }
+
+  statement {
+    sid       = "ControlPlaneDocument"
+    actions   = ["ssm:SendCommand"]
+    resources = ["arn:aws:ssm:*::document/AWS-RunShellScript"]
+  }
+
+  statement {
+    sid       = "ControlPlaneResult"
+    actions   = ["ssm:GetCommandInvocation"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid     = "ReadBundles"
+    actions = ["secretsmanager:GetSecretValue"]
+    resources = [
+      for bundle in ["grafana/cloud", "rds/readonly", "staging/e2e-endpoints"] :
+      "arn:aws:secretsmanager:*:*:secret:${var.name_prefix}/${bundle}-*"
+    ]
+  }
+}
+
+resource "aws_ssoadmin_permission_set_inline_policy" "operator" {
+  instance_arn       = local.sso_instance_arn
+  permission_set_arn = aws_ssoadmin_permission_set.this["Operator"].arn
+  inline_policy      = data.aws_iam_policy_document.operator.json
 }

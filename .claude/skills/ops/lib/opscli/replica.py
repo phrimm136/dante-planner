@@ -6,11 +6,11 @@ import signal
 import sys
 
 from opscli.paths import (
-    CLI_PATH, DEFAULT_ENV, ENV_PROFILES, REPLICA_INTERRUPTED_EXIT, REPLICA_NOT_RESTARTED_EXIT, REPLICA_REFUSED_EXIT,
+    CLI_PATH, DEFAULT_ENV, REPLICA_INTERRUPTED_EXIT, REPLICA_NOT_RESTARTED_EXIT, REPLICA_REFUSED_EXIT,
     REPLICA_UNFINISHED_EXIT, REPLICA_RETRY_SECONDS, REPLICA_SCRIPT, REPLICA_SETTLE_SECONDS, REPLICA_SITE, REPLICA_START_ATTEMPTS, TUNNEL_SCRIPT, log_stem)
 from opscli.redaction import redacted_log
 from opscli.session import (
-    TunnelDown, child_environment, require_docker, require_session, require_tunnel_site, write_header)
+    TunnelDown, apply_profile, child_environment, require_docker, require_tunnel_site, write_header)
 
 READ_ONLY_FIELD = "@@global.read_only"
 FIELD_PATTERN = re.compile(r"^\s*(@@global\.read_only|[A-Z][A-Za-z_]*):(.*)$")
@@ -407,8 +407,7 @@ def signals_as_interrupt():
 
 
 def run_replica_restart(repo_paths, env_name, system_effects, run_moment):
-    profile_name = ENV_PROFILES[env_name or DEFAULT_ENV]
-    require_session(repo_paths, profile_name, system_effects)
+    profile_name = apply_profile(repo_paths, env_name or DEFAULT_ENV, system_effects)
     require_docker(system_effects)
     tunnel_before = require_tunnel_site(repo_paths.repo_root, system_effects, REPLICA_SITE)
     env_words = ("--env", env_name) if env_name and env_name != DEFAULT_ENV else ()

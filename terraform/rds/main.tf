@@ -8,11 +8,15 @@ terraform {
     use_lockfile         = true
   }
 
-  required_version = ">= 1.6"
+  required_version = ">= 1.11"
   required_providers {
     aws = {
       source  = "hashicorp/aws"
       version = "~> 6.71"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.7"
     }
   }
 }
@@ -38,13 +42,40 @@ data "aws_vpc" "this" {
   id = local.vpc_id
 }
 
-# Container created by scripts/ops/provision/rds-master-password-secret.sh and enrolled in
-# terraform/secrets secret_names; apply that stack before this one or the read fails.
-#
-# Ephemeral, so the value is held only for the duration of a run and never reaches state or a
-# plan file. It can therefore be consumed only by a write-only argument.
-ephemeral "aws_secretsmanager_secret_version" "master_password" {
-  secret_id = var.master_password_secret_name
+ephemeral "random_password" "master" {
+  length           = 40
+  override_special = "!#$%^&*()-_=+[]{}<>:?"
+}
+
+data "aws_secretsmanager_secret" "master_password" {
+  name = var.master_password_secret_name
+}
+
+import {
+  to = aws_secretsmanager_secret.master_password
+  id = data.aws_secretsmanager_secret.master_password.arn
+}
+
+resource "aws_secretsmanager_secret" "master_password" {
+  # checkov:skip=CKV2_AWS_57:rotation is master_password_version, which writes the secret and the instance in one apply; a Secrets Manager rotation would change only the secret
+  # checkov:skip=CKV_AWS_149:the AWS-managed key, as on every other secret in the account; access is gated by GetSecretValue grants
+  name = var.master_password_secret_name
+
+  replica {
+    region = var.replica_region
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "aws_secretsmanager_secret_version" "master_password" {
+  secret_id                = aws_secretsmanager_secret.master_password.id
+  secret_string_wo         = ephemeral.random_password.master.result
+  secret_string_wo_version = var.master_password_version
+
+  depends_on = [aws_db_instance.this]
 }
 
 resource "aws_security_group" "rds" {
@@ -184,14 +215,9 @@ resource "aws_db_instance" "this" {
 
   db_name  = var.db_name # empty schema for the dump to load into
   username = var.master_username
-  # manage_master_user_password is deliberately absent, not false: the provider declares it
-  # ConflictsWith password, so naming it at all is an error. An instance whose credentials are
-  # Secrets-Manager-managed also cannot have a read replica CREATED from it, which would leave
-  # the Seoul replica unrebuildable.
-  # Raising master_password_version re-sends whatever the secret currently holds. Rotating the
-  # secret alone changes nothing here: Terraform stores no copy to compare against, so it cannot
-  # see that the value moved.
-  password_wo         = ephemeral.aws_secretsmanager_secret_version.master_password.secret_string
+  # Not manage_master_user_password: RDS cannot create a read replica from a source whose master
+  # password Secrets Manager manages, which would leave the Seoul replica unrebuildable.
+  password_wo         = ephemeral.random_password.master.result
   password_wo_version = var.master_password_version
 
   db_subnet_group_name   = aws_db_subnet_group.this.name

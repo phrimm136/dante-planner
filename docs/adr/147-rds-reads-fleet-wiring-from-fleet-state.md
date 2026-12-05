@@ -20,8 +20,8 @@ epic: none · pr: none
   REJECTED: a prefix match on the listing — `oregon/terraform.tfstate.backup` shares the prefix,
   opens the gate while the state is absent, and restores the hard failure.
   INVARIANT: rds wiring equals what the fleet states hold at plan time, and an absent fleet state
-  plans no wiring without error — unenforced; the stack's ephemeral master-password read blocks
-  mock-provider plan tests, so a wrong gate surfaces only as route changes in a plan.
+  plans no wiring without error — unenforced; no plan test covers the rds stack, so a wrong gate
+  surfaces only as route changes in a plan.
   INVARIANT: a fleet state that holds a peering id but no vpc_cidr fails the rds plan rather than
   planning an empty-CIDR route or deleting the live one — preconditions on the CIDR-consuming
   route and ingress resources.

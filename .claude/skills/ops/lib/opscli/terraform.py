@@ -13,7 +13,7 @@ from opscli.paths import (
     FIXED_BACKEND_ENVS, GUARDED_KINDS, GUARDED_UPDATE_TYPES, MODULES_DIR, OpsError, SETTINGS_DIR, TERRAFORM_ROOT, TERRAFORM_RUNNER,
     VAR_FILE_FLAGS, VERDICT_BLOCKED, VERDICT_CLEAR, VERDICT_SUFFIX, WARN_CHECK_STATUSES, log_stem)
 from opscli.redaction import aws_config_path, profile_account, redact_accounts, redacted_log
-from opscli.session import child_environment, require_session, write_header
+from opscli.session import apply_profile, child_environment, require_session, write_header
 from opscli.commands import ScriptInvocation, run_script, spec_named
 
 
@@ -571,11 +571,11 @@ def run_apply(repo_paths, one_request, requested_env, system_effects, run_moment
     one_verdict = cleared_verdict(repo_paths.repo_root, one_request.plan_path)
     env_name = apply_env(one_verdict, requested_env)
     require_init(repo_paths.repo_root, stack_info(repo_paths.repo_root, one_verdict.stack_name), env_name)
-    require_session(repo_paths, one_verdict.profile_name, system_effects)
+    profile_name = apply_profile(repo_paths, env_name, system_effects)
     script_invocation = ScriptInvocation(spec_named("tf apply"),
                                          apply_arguments(one_verdict.stack_name, one_request.plan_path),
                                          ("tf", "apply", one_verdict.stack_name), True)
-    return run_script(repo_paths, script_invocation, one_verdict.profile_name, system_effects, run_moment)
+    return run_script(repo_paths, script_invocation, profile_name, system_effects, run_moment)
 
 
 def run_tf(repo_paths, ops_request, system_effects, caller_dir, run_moment):

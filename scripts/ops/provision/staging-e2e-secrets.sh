@@ -68,13 +68,6 @@ d = pathlib.Path(sys.argv[1])
 EOF
 put danteplanner/origin-tls "$work/origin-tls.json"
 
-# Master password first — terraform/rds reads it at plan time on the NEXT run, and the
-# app user bootstrap (staging-e2e-db-users.sh) authenticates with it.
-if ! secret_exists "$region" "$SECRET_RDS_MASTER_PASSWORD"; then
-  gen > "$work/master.pw"
-  put danteplanner/rds/master-password "$work/master.pw"
-fi
-
 gen > "$work/app.pw";      gen > "$work/ro.pw";     gen > "$work/exp.pw"
 gen > "$work/redis.pw";    gen > "$work/stub.secret"
 jq -n --rawfile pw "$work/ro.pw" '{username: "danteplanner_ro", password: $pw}' > "$work/readonly.json"

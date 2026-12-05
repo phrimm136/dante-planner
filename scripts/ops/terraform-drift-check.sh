@@ -15,16 +15,12 @@ REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 source "$REPO_DIR/scripts/ops/lib/terraform-guard.sh"
 GH_REPO="phrimm136/dante-planner"
 ISSUE_LABEL="terraform-drift"
-STACKS=(oregon seoul rds secrets cloudflare)
+STACKS=(oregon seoul rds secrets)
 
-# Every stack without an envs/ directory names its var-file; a stack with one takes envs/prod.tfvars
-# and, when it declares aws_account_id, the caller's account, as `ops tf plan` does. A stack with
-# neither is a configuration error rather than a stack that needs no inputs, so the loop below
-# refuses to plan it: a plan missing an input that gates a resource reports that resource's
-# destruction as drift.
-declare -A VAR_FILE=(
-  [cloudflare]=prod.tfvars
-)
+# Every stack takes envs/prod.tfvars and, when it declares aws_account_id, the caller's account,
+# as `ops tf plan` does. A stack without envs/ is a configuration error rather than a stack that
+# needs no inputs, so the loop below refuses to plan it: a plan missing an input that gates a
+# resource reports that resource's destruction as drift.
 caller_account=""
 
 BACKEND_CONFIG="${BACKEND_CONFIG:-$REPO_DIR/terraform/backend.prod.hcl}"
@@ -57,11 +53,9 @@ for stack in "${STACKS[@]}"; do
       fi
       args+=(-var "aws_account_id=$caller_account")
     fi
-  elif [ -n "${VAR_FILE[$stack]:-}" ]; then
-    args+=(-var-file="${VAR_FILE[$stack]}")
   else
     failed+=("$stack")
-    summary+="- \`$stack\`: no VAR_FILE entry — refusing to plan without an explicit var-file"$'\n'
+    summary+="- \`$stack\`: no envs/ directory — refusing to plan without its settings"$'\n'
     continue
   fi
 
