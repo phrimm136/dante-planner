@@ -344,16 +344,69 @@ def test_two_runs_claiming_in_the_same_second_before_either_writes_get_two_files
     assert first_path.is_file() and second_path.is_file()
 
 
-def test_a_claim_past_the_highest_suffix_overwrites_nothing(tmp_path):
+def test_claims_past_the_highest_suffix_create_each_next_name_and_overwrite_nothing(tmp_path):
     run_moment = datetime.datetime(2026, 11, 8, 23, 5, 9)
     for taken_name in ("checks-be-test-20261108-230509.log", "checks-be-test-20261108-230509-2.log",
                        "checks-be-test-20261108-230509-3.log"):
-        (tmp_path / taken_name).write_text(taken_name)
-    claimed_path = checks_cli.claim_log_path(tmp_path, ("be", "test"), run_moment)
-    assert claimed_path.name == "checks-be-test-20261108-230509-4.log"
-    assert [(tmp_path / taken_name).read_text() for taken_name in
-            ("checks-be-test-20261108-230509.log", "checks-be-test-20261108-230509-3.log")] == \
-        ["checks-be-test-20261108-230509.log", "checks-be-test-20261108-230509-3.log"]
+        (tmp_path / taken_name).write_bytes(taken_name.encode())
+    first_claim = checks_cli.claim_log_path(tmp_path, ("be", "test"), run_moment)
+    second_claim = checks_cli.claim_log_path(tmp_path, ("be", "test"), run_moment)
+    assert (first_claim.name, second_claim.name) == \
+        ("checks-be-test-20261108-230509-4.log", "checks-be-test-20261108-230509-5.log")
+    assert first_claim.read_bytes() == b""
+    assert (tmp_path / "checks-be-test-20261108-230509-3.log").read_bytes() == b"checks-be-test-20261108-230509-3.log"
+
+
+def gate_repo(tmp_path, monkeypatch, step_rows):
+    gate_rows = [(checks_cli.WorkflowStep(step_name, "", "frontend", ()),
+                  checks_cli.RunPlan(step_name, tmp_path, command_argv)) for step_name, command_argv in step_rows]
+    monkeypatch.setattr(checks_cli, "gate_plans", lambda _: gate_rows)
+    monkeypatch.setattr(checks_cli, "require_modules", lambda *_: None)
+    (tmp_path / ".claude" / "reports").mkdir(parents=True)
+    return checks_cli.RepoPaths(tmp_path, tmp_path)
+
+
+def gate_log_lines(repo_paths):
+    [gate_log] = [one_log for one_log in repo_paths.log_dir.glob("checks-fe-gate-*.log")
+                  if re.fullmatch(r"checks-fe-gate-\d{8}-\d{6}\.log", one_log.name)]
+    return gate_log.read_text().splitlines()
+
+
+def test_an_interrupted_gate_log_names_the_steps_that_ran_and_is_no_pass(tmp_path, monkeypatch):
+    repo_paths = gate_repo(tmp_path, monkeypatch, [("FE Lint", ("true",)), ("FE Test", ("true",))])
+    real_execute = checks_cli.execute_plan
+
+    def interrupt_second(run_plan, log_path):
+        if run_plan.step_label == "FE Test":
+            raise KeyboardInterrupt
+        return real_execute(run_plan, log_path)
+
+    monkeypatch.setattr(checks_cli, "execute_plan", interrupt_second)
+    with pytest.raises(KeyboardInterrupt):
+        checks_cli.run_gate(repo_paths, False)
+    log_lines = gate_log_lines(repo_paths)
+    assert log_lines[1].startswith("PASS FE Lint")
+    assert log_lines[-1].startswith("FAIL FE Test  interrupted")
+
+
+def test_a_gate_whose_tool_is_missing_leaves_a_failing_gate_log(tmp_path, monkeypatch):
+    repo_paths = gate_repo(tmp_path, monkeypatch, [("FE Lint", ("true",)),
+                                                   ("FE Test", ("no-such-tool-for-checks-tests",))])
+    with pytest.raises(checks_cli.CheckError, match="not on PATH"):
+        checks_cli.run_gate(repo_paths, False)
+    log_lines = gate_log_lines(repo_paths)
+    assert log_lines[1].startswith("PASS FE Lint")
+    assert log_lines[-1].startswith("FAIL FE Test")
+    assert "not on PATH" in log_lines[-1]
+
+
+def test_a_finished_gate_log_ends_with_its_verdict(tmp_path, monkeypatch):
+    repo_paths = gate_repo(tmp_path, monkeypatch, [("FE Lint", ("true",)), ("FE Test", ("false",))])
+    assert checks_cli.run_gate(repo_paths, False) == 1
+    log_lines = gate_log_lines(repo_paths)
+    assert log_lines[0].startswith("# checks: ")
+    assert [one_line.split("  ")[0] for one_line in log_lines[1:3]] == ["PASS FE Lint", "FAIL FE Test"]
+    assert log_lines[-1] == "FAIL 1 of 2 steps failed: FE Test"
 
 
 def test_a_claim_creates_a_missing_logs_directory(tmp_path):

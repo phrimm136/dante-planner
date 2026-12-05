@@ -992,6 +992,11 @@ def execute_plan(run_plan, log_path):
     return exit_code, verdict_text, summary_text
 
 
+def append_line(log_path, text_line):
+    with open(log_path, "a", encoding="utf-8") as log_file:
+        log_file.write(f"{text_line}\n")
+
+
 def print_plan(run_plan):
     print(f"cwd  {run_plan.work_dir}")
     for env_name, env_value in run_plan.extra_env:
@@ -1033,25 +1038,31 @@ def run_gate(repo_paths, print_only):
     with CheckLock(repo_paths.lock_path):
         gate_moment = datetime.datetime.now()
         gate_log = claim_log_path(repo_paths.log_dir, ("fe", "gate"), gate_moment)
-        gate_lines = []
+        append_line(gate_log, f"# checks: {WORKFLOW_PATH} job {GATE_JOB}")
         for step_number, (workflow_step, run_plan) in enumerate(gate_rows, start=1):
             if run_plan is None:
                 step_line = f"SKIP {workflow_step.step_name}  an install, not a check; checks doctor compares node_modules with the lockfile"
             else:
                 step_log = claim_log_path(repo_paths.log_dir, ("fe", "gate"), gate_moment,
                                           (f"{step_number:02d}", workflow_step.step_name))
-                exit_code, verdict_text, summary_text = execute_plan(run_plan, step_log)
+                try:
+                    exit_code, verdict_text, summary_text = execute_plan(run_plan, step_log)
+                except KeyboardInterrupt:
+                    append_line(gate_log, f"FAIL {workflow_step.step_name}  interrupted  {step_log}")
+                    raise
+                except CheckError as check_error:
+                    append_line(gate_log, f"FAIL {workflow_step.step_name}  {step_log}  {check_error}")
+                    raise
                 if exit_code != 0:
                     failed_steps.append(workflow_step.step_name)
                 step_line = f"{verdict_text} {workflow_step.step_name}  {step_log}  {summary_text}"
             print(step_line, flush=True)
-            gate_lines.append(step_line)
+            append_line(gate_log, step_line)
         ran_count = sum(1 for _, run_plan in gate_rows if run_plan is not None)
         verdict_text = "FAIL" if failed_steps else "PASS"
         total_text = (f"{len(failed_steps)} of {ran_count} steps failed: {', '.join(failed_steps)}"
                       if failed_steps else f"{ran_count} of {ran_count} steps passed")
-        gate_log.write_text("\n".join([f"# checks: {WORKFLOW_PATH} job {GATE_JOB}", *gate_lines,
-                                       f"{verdict_text} {total_text}"]) + "\n", encoding="utf-8")
+        append_line(gate_log, f"{verdict_text} {total_text}")
     print(f"{verdict_text} {gate_log}  {total_text}")
     return 1 if failed_steps else 0
 
