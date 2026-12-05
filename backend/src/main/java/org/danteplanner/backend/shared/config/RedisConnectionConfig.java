@@ -68,7 +68,7 @@ public class RedisConnectionConfig {
         return BoundedRedisConnections.connectionFactory(standaloneConfiguration(endpoints.authLocal()), redisClientResources());
     }
 
-    private static RedisStandaloneConfiguration standaloneConfiguration(Endpoints.Endpoint endpoint) {
+    public static RedisStandaloneConfiguration standaloneConfiguration(Endpoints.Endpoint endpoint) {
         RedisStandaloneConfiguration configuration =
                 new RedisStandaloneConfiguration(endpoint.host(), endpoint.port());
         if (StringUtils.hasText(endpoint.password())) {

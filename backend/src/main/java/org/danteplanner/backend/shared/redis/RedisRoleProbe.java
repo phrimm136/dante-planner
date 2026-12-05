@@ -13,7 +13,6 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.util.StringUtils;
 
 import jakarta.annotation.PostConstruct;
 
@@ -128,14 +127,8 @@ public class RedisRoleProbe implements AutoCloseable {
     }
 
     private static RedisURI probeUri(RedisConnectionConfig.Endpoints.Endpoint endpoint, Timeouts timeouts) {
-        RedisURI.Builder uri = RedisURI.builder()
-                .withHost(endpoint.host())
-                .withPort(endpoint.port())
-                .withTimeout(timeouts.startup());
-        if (StringUtils.hasText(endpoint.password())) {
-            uri.withPassword(endpoint.password().toCharArray());
-        }
-        return uri.build();
+        return BoundedRedisConnections.redisUri(RedisConnectionConfig.standaloneConfiguration(endpoint),
+                timeouts.startup());
     }
 
     public record Timeouts(Duration startup, Duration runtime) {
