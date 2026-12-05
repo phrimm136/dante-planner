@@ -41,7 +41,7 @@ resource "aws_ssm_parameter" "kubeconfig" {
 
 # --- CP node (pet): k3s server + embedded etcd + ArgoCD core ----------------
 resource "aws_instance" "cp" {
-  ami                    = data.aws_ssm_parameter.node_ami.value
+  ami                    = var.node_ami_id
   instance_type          = var.instance_type
   subnet_id              = aws_subnet.public[0].id
   vpc_security_group_ids = [aws_security_group.cluster.id]
@@ -64,9 +64,8 @@ resource "aws_instance" "cp" {
   tags = merge(var.tags, { Name = "${var.name_prefix}-${var.region_name_suffix}-cp", Role = "control-plane" })
 
   # A pet takes a new image or a new boot script only when its number in var.node_generation
-  # changes, which replaces that one instance. The AMI lookup returns Amazon's newest image on
-  # every plan, so without ignore_changes any apply after a new image replaces all three pets at
-  # once. A changed user_data is applied in place by stopping and starting the instance, and
+  # changes, which replaces that one instance. Every AMI pin bump changes the image, so without
+  # ignore_changes the apply of a bump replaces all three pets at once. A changed user_data is applied in place by stopping and starting the instance, and
   # cloud-init does not run it again on that boot, so the node would restart and keep its old setup.
   lifecycle {
     ignore_changes       = [ami, user_data]

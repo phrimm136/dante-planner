@@ -366,7 +366,7 @@ revocation-window gap, not data loss, and it is the same gap the prep step asks 
 Done. The control-plane, data and ingress instances ignore drift in `ami` and `user_data`, so an
 unrelated plan no longer carries their replacement. An instance is replaced by raising its number
 in `node_generation` in `terraform/<region>/main.tf`, one instance per change; it then boots from
-the newest image and the current boot script. A plan warns for each instance that still runs an
+its region's pinned image and the current boot script. A plan warns for each instance that still runs an
 older boot script than the code holds.
 
 ---

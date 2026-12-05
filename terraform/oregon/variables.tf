@@ -49,12 +49,6 @@ variable "instance_type" {
   default     = "t4g.small"
 }
 
-variable "ami_ssm_parameter" {
-  description = "SSM public parameter resolving to the latest Amazon Linux 2023 arm64 AMI. Pinning the parameter (not an AMI id) keeps the fleet current without hardcoding."
-  type        = string
-  default     = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
-}
-
 variable "ssh_key_name" {
   description = "Optional EC2 key pair name for break-glass SSH. Empty = no key (SSM Session Manager only)."
   type        = string

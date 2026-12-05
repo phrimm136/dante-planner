@@ -95,10 +95,14 @@ variable "instance_type" {
   default     = "t4g.small"
 }
 
-variable "ami_ssm_parameter" {
-  description = "SSM public parameter resolving to the latest Amazon Linux 2023 arm64 AMI. Pinning the parameter (not an AMI id) keeps the fleet current without hardcoding."
+variable "node_ami_id" {
+  description = "Amazon Linux 2023 arm64 AMI of every fleet node in this region."
   type        = string
-  default     = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
+
+  validation {
+    condition     = can(regex("^ami-[0-9a-f]{8,17}$", var.node_ami_id))
+    error_message = "node_ami_id must be an AMI id (ami-<hex>)."
+  }
 }
 
 variable "ssh_key_name" {
@@ -256,7 +260,7 @@ variable "kubeconfig_seed_version" {
 }
 
 variable "node_generation" {
-  description = "One number per pet instance. Raising a number replaces that instance, which then boots from the newest AMI and the current boot script. Nothing else replaces a pet for a new image or script."
+  description = "One number per pet instance. Raising a number replaces that instance, which then boots from the region's pinned AMI and the current boot script. Nothing else replaces a pet for a new image or script."
   type = object({
     cp      = number
     data    = number

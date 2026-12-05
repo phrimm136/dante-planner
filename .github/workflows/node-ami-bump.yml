@@ -1,0 +1,34 @@
+name: Node AMI bump
+
+on:
+  schedule:
+    - cron: '47 2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: node-ami-bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Move the node AMI pins
+    runs-on: ubuntu-latest
+    environment: drift
+    permissions:
+      contents: write
+      id-token: write
+      pull-requests: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Assume the drift-plan role
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd  # v6
+        with:
+          role-to-assume: ${{ secrets.AWS_DRIFT_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Open or update the bump pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ops/node-ami-bump.sh
