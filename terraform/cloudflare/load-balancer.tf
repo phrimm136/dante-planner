@@ -1,11 +1,6 @@
 # The load balancer is the front door: attaching it to the API hostname puts it in service, and
 # detaching it takes the API off the public internet; no other front door stands behind it.
 
-moved {
-  from = cloudflare_load_balancer_monitor.through_tunnel
-  to   = cloudflare_load_balancer_monitor.through_tunnel[0]
-}
-
 resource "cloudflare_load_balancer_monitor" "through_tunnel" {
   count = var.enable_load_balancer ? 1 : 0
 
@@ -44,6 +39,7 @@ resource "cloudflare_load_balancer_pool" "region" {
   account_id      = var.account_id
   name            = "${var.name_prefix}-${each.key}"
   monitor         = cloudflare_load_balancer_monitor.through_tunnel[0].id
+  check_regions   = var.monitor_check_regions
   enabled         = true
   minimum_origins = 1
 
@@ -56,11 +52,6 @@ resource "cloudflare_load_balancer_pool" "region" {
     # so the origin is addressed synthetically and the real Host travels in this header.
     header = { Host = [var.api_hostname] }
   }]
-}
-
-moved {
-  from = cloudflare_load_balancer.api
-  to   = cloudflare_load_balancer.api[0]
 }
 
 resource "cloudflare_load_balancer" "api" {

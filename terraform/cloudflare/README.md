@@ -61,7 +61,9 @@ door in service; moving it off again detaches it, and no other front door stands
 
 Never health-check through the proxied public hostname — bot protection answers 521/403 and
 you will chase an outage that is not happening. The load balancer's own monitors are internal
-probes and are exempt; deploy-time verification stays on SSM and kubectl.
+probes and are exempt; deploy-time verification stays on SSM and kubectl. They run from the
+regions in `monitor_check_regions` (NEAS and WNAM by default); set to null, every Cloudflare
+data center probes each origin.
 
 `write_forwarding` stages the load-balancer rule that sends every request other than GET, HEAD
 and OPTIONS to the first `default_pool_order` region's pool, falling back to the next pool in

@@ -257,14 +257,6 @@ asset pipeline.
   omits `.github/workflows/window-schema-decomposition.yml`, which already automates steps the
   runbook gives by hand.
   re-check: `rg -q 'sync-policy none' docs/runbooks/schema-decomposition-migration.md && .claude/skills/debt-ledger/bin/debt absent docs/runbooks/schema-decomposition-migration.md 'window-schema-decomposition'`
-- 2026-08-14 — `runbooks/environment-setup.md` misstates the auth contract. It gives the OAuth
-  callback as `/auth/callback/google` at seven sites against the real
-  `/api/auth/google/callback`; it lists `JWT_SECRET`, which nothing in the backend or the
-  deploy manifests reads, while omitting the three variables that are read
-  (`JWT_PRIVATE_KEY_PATH`, `JWT_PUBLIC_KEY_PATH`, `JWT_ENCRYPTION_KEY`); and its rate limits do
-  not match the configured ones. Following it end to end yields an environment whose login
-  does not work.
-  re-check: `rg -qF '/auth/callback/google' docs/runbooks/environment-setup.md && rg -q 'JWT_SECRET' docs/runbooks/environment-setup.md && .claude/skills/debt-ledger/bin/debt absent docs/runbooks/environment-setup.md 'JWT_PRIVATE_KEY_PATH' && .claude/skills/debt-ledger/bin/debt absent backend/src/main 'JWT_SECRET'`
 - 2026-08-14 — `Data Structure.md` is stale in every dimension — paths, field names, and entity
   counts all disagree with `static/` — so it misleads rather than under-informs. It needs a
   decision before an edit: regenerate it from the data, or archive it to `legacy/` and let
@@ -871,12 +863,6 @@ guards the parse but likewise skips the schema gate.
   a maintenance mechanism exists on the tunnel path, or archive the runbook under
   `docs/legacy/` once the decommission gate it guards is closed.
   re-check: `rg -q 'docker exec danteplanner-nginx' docs/runbooks/rds-migration.md`
-- **`docs/runbooks/environment-setup.md`** describes an nginx-fronted compose topology
-  (container IPs, `TRUSTED_PROXY_IPS` for the nginx range, CORS pass-through checks), and the
-  comments on `security.trusted-proxy-ips` in `application.properties` and on the CORS block in
-  `application-dev.properties` name nginx as the trusted proxy. Rewrite against the current
-  local stack when that runbook is next followed and found wrong.
-  re-check: `rg -q -i 'nginx' docs/runbooks/environment-setup.md`
 
 ## 2026-09-18 gtid gate read-through (shared/gtid)
 

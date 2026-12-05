@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
-# Move one bootstrap stack's local state for one account into that account's state bucket.
+# Move a new account's local state-backend state into the state bucket that apply created.
 #
-#   bootstrap-state-to-s3.sh <stack> <backend file> <tfvars file> <local state file>
-#   bootstrap-state-to-s3.sh --remove-local <stack> <local state file>
+#   bootstrap-state-to-s3.sh <backend file> <tfvars file>
+#   bootstrap-state-to-s3.sh --remove-local
 #
-# <stack> is state-backend or iam-bootstrap. Before anything is written, the first form requires
-# the three files to name one account and every resource in the state to be declared, in the same
-# single or count/for_each form, by the tracked .tf files of terraform/<stack>. It then backs the
-# local file up outside the repository, initializes terraform/<stack> against the backend file,
-# pushes the backup as the remote state, and pulls it back: the move is verified when the bucket's
-# resources and outputs equal the backup's. The bucket's lineage and serial cannot identify the
-# state: terraform's remote state manager stores a push into an empty S3 key under a new lineage
-# at serial 1. A plan with the tfvars file then runs as information; its changes are drift the
-# move did not cause, but a plan that fails stops the move. Verification writes <backup>.verified
-# (lineage, serial and a sha256 of the resources and outputs; no account id). The second form
-# deletes the local file only when that marker matches both its backup and the local file.
+# The local state is terraform/state-backend/terraform.tfstate, written by the first apply through
+# a backend_override.tf. Before anything is written, the first form requires the three files to
+# name one account and every resource in the state to be declared, in the same single or
+# count/for_each form, by the tracked .tf files of terraform/state-backend. It then moves the local
+# file aside to a backup outside the repository, initializes terraform/state-backend against the
+# backend file, pushes the backup as the remote state, and pulls it back: the move is verified when
+# the bucket's resources and outputs equal the backup's. The bucket's lineage and serial cannot
+# identify the state: terraform's remote state manager stores a push into an empty S3 key under a
+# new lineage at serial 1. A plan with the tfvars file then runs as information; its changes are
+# drift the move did not cause, but a plan that fails stops the move. Verification writes
+# <backup>.verified (lineage, serial and a sha256 of the resources and outputs; no account id). A
+# rerun after the local file was moved aside resumes from the backup. The second form deletes what
+# is left locally only when that marker matches the backup.
 #
 # Output names the backend file, never the bucket it holds: a bucket name carries the account id,
 # and every line this prints is meant to be safe to paste into a public place.
@@ -22,6 +24,7 @@ set -euo pipefail
 
 repo_root=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 TF_RUN="$repo_root/scripts/ops/terraform-run.sh"
+STACK=state-backend
 state_home="${XDG_STATE_HOME:-$HOME/.local/state}/danteplanner"
 backup_dir="$state_home/tf-state-backup"
 log_dir="$state_home/tf-plan-logs"
@@ -33,9 +36,9 @@ die() {
 
 usage() {
   {
-    echo "usage: bootstrap-state-to-s3.sh <stack> <backend file> <tfvars file> <local state file>"
-    echo "       bootstrap-state-to-s3.sh --remove-local <stack> <local state file>"
-    echo "  <stack> is state-backend or iam-bootstrap; the backend file is terraform/backend.<account>.hcl"
+    echo "usage: bootstrap-state-to-s3.sh <backend file> <tfvars file>"
+    echo "       bootstrap-state-to-s3.sh --remove-local"
+    echo "  the backend file is terraform/backend.<account>.hcl; the state moved is terraform/$STACK/terraform.tfstate"
   } >&2
   exit 2
 }
@@ -46,16 +49,6 @@ tf() {
 
 abs_path() {
   printf '%s/%s\n' "$(cd "$(dirname "$1")" && pwd)" "$(basename "$1")"
-}
-
-check_stack() {
-  case "$1" in
-    state-backend | iam-bootstrap) ;;
-    *)
-      echo "unknown stack: $1" >&2
-      usage
-      ;;
-  esac
 }
 
 state_facts() {
@@ -82,7 +75,7 @@ print("equal" if same else "content (resources or outputs)")
 }
 
 check_declared() {
-  local stack=$1 stack_dir=$2 state_file=$3 verdict
+  local stack_dir=$1 state_file=$2 verdict
   verdict=$(python3 -c '
 import json, re, subprocess, sys
 stack_dir, state_file = sys.argv[1:3]
@@ -123,11 +116,11 @@ else:
     print("ok")
 ' "$stack_dir" "$state_file")
   case "$verdict" in
-    ok) echo "stack: every resource in $(basename "$state_file") is declared by $stack" ;;
+    ok) echo "stack: every resource in $(basename "$state_file") is declared by $STACK" ;;
     no-tracked-files) die "stack: cannot list the tracked .tf files of $stack_dir; nothing done" ;;
-    undeclared\ *) die "stack: $state_file holds resources $stack does not declare, so it is another stack's state or the code dropped a resource: ${verdict#undeclared }; nothing done." ;;
-    reshaped\ *) die "stack: $state_file holds resources whose instances $stack declares in another form (count or for_each against a single instance), so it is another stack's state: ${verdict#reshaped }; nothing done." ;;
-    *) die "stack: could not compare $state_file with the declarations of $stack; nothing done" ;;
+    undeclared\ *) die "stack: $state_file holds resources $STACK does not declare, so it is another stack's state or the code dropped a resource: ${verdict#undeclared }; nothing done." ;;
+    reshaped\ *) die "stack: $state_file holds resources whose instances $STACK declares in another form (count or for_each against a single instance), so it is another stack's state: ${verdict#reshaped }; nothing done." ;;
+    *) die "stack: could not compare $state_file with the declarations of $STACK; nothing done" ;;
   esac
 }
 
@@ -186,44 +179,28 @@ print("ok" if applied[0] == bucket.group(1) else "state-differs")
   esac
 }
 
-is_default_file_of() {
-  [[ "$1" == "$2/terraform.tfstate" ]]
-}
-
 push_state() {
-  local stack=$1 stack_dir=$2 account=$3 label=$4 tfvars=$5 local_file=$6
-  shift 6
-  local key="$stack/terraform.tfstate in $label"
-  local backup="$backup_dir/$stack.$account.tfstate"
-  local init_log="$log_dir/$stack.$account.init.log"
-  local plan_log="$log_dir/$stack.$account.plan"
+  local stack_dir=$1 account=$2 label=$3 tfvars=$4
+  shift 4
+  local local_file="$stack_dir/terraform.tfstate"
+  local key="$STACK/terraform.tfstate in $label"
+  local backup="$backup_dir/$STACK.$account.tfstate"
+  local init_log="$log_dir/$STACK.$account.init.log"
+  local plan_log="$log_dir/$STACK.$account.plan"
   local plan_cmd="$TF_RUN -chdir=$stack_dir plan -var-file=$tfvars"
-  local moved=0
 
-  local_file=$(abs_path "$local_file")
-
-  if [[ -d "$stack_dir/terraform.tfstate.d" ]] &&
-    [[ -n "$(find "$stack_dir/terraform.tfstate.d" -type f -name terraform.tfstate 2>/dev/null)" ]]; then
-    die "$stack_dir holds workspace states under terraform.tfstate.d, which init would offer to migrate into the one backend; nothing done. Run from a checkout whose terraform/$stack holds none (this branch's worktree), passing the local file by absolute path."
-  fi
-  if [[ -s "$stack_dir/terraform.tfstate" ]] && ! is_default_file_of "$local_file" "$stack_dir"; then
-    die "$stack_dir/terraform.tfstate exists and is not the file being moved; init would offer to migrate it. Move that one first; nothing done."
-  fi
   if [[ -s "$local_file" ]]; then
-    check_declared "$stack" "$stack_dir" "$local_file"
+    check_declared "$stack_dir" "$local_file"
   elif [[ -s "$backup" ]]; then
-    check_declared "$stack" "$stack_dir" "$backup"
+    check_declared "$stack_dir" "$backup"
   fi
 
   mkdir -p "$backup_dir" "$log_dir"
   chmod 700 "$backup_dir"
 
   if [[ ! -e "$local_file" ]]; then
-    if is_default_file_of "$local_file" "$stack_dir" && [[ -s "$backup" ]]; then
-      echo "backup: $local_file was moved aside by an earlier run; resuming from $backup"
-    else
-      die "local state file $local_file is missing; nothing done"
-    fi
+    [[ -s "$backup" ]] || die "local state file $local_file is missing; nothing done"
+    echo "backup: $local_file was moved aside by an earlier run; resuming from $backup"
   elif [[ ! -s "$local_file" ]]; then
     die "local state file $local_file is empty; nothing done"
   else
@@ -240,56 +217,34 @@ push_state() {
         die "$local_file and its backup $backup are two different states at one serial ($local_serial): same lineage, other resources or outputs; nothing done."
       fi
     fi
-    if is_default_file_of "$local_file" "$stack_dir"; then
-      mv "$local_file" "$backup"
-      moved=1
-    else
-      (umask 077 && command cp -f "$local_file" "$backup.tmp")
-      mv "$backup.tmp" "$backup"
-    fi
+    mv "$local_file" "$backup"
     chmod 600 "$backup"
-    if [[ $moved -eq 1 ]]; then
-      echo "backup: moved $local_file aside to $backup (mode 600)"
-    else
-      echo "backup: copied $local_file to $backup (mode 600)"
-    fi
+    echo "backup: moved $local_file aside to $backup (mode 600)"
   fi
 
   local file_n
   file_n=$(file_count "$backup")
-  [[ "$file_n" -gt 0 ]] || die "$backup holds no resources; nothing pushed"
 
   if ! tf -chdir="$stack_dir" init -reconfigure -input=false -no-color "$@" >"$init_log" 2>&1; then
     die "init: failed against $label; read $init_log. The backup at $backup is intact; re-run this command once init succeeds."
   fi
-  echo "init: $stack against $label (log $init_log)"
+  echo "init: $STACK against $label (log $init_log)"
 
-  local pulled remote_n remote_lineage remote_serial backup_lineage backup_serial
+  local pulled remote_n backup_lineage backup_serial
   if ! pulled=$(tf -chdir="$stack_dir" state pull 2>>"$init_log"); then
     die "remote: could not read $key; read $init_log. Nothing pushed; re-run this command."
   fi
-  read -r remote_n remote_lineage remote_serial <<<"$(state_facts - <<<"$pulled")"
+  read -r remote_n _ _ <<<"$(state_facts - <<<"$pulled")"
   read -r _ backup_lineage backup_serial <<<"$(state_facts "$backup")"
-  local push=0
   if [[ "$remote_n" -eq 0 ]]; then
     echo "remote: $key is empty"
-    push=1
-  elif [[ "$(state_difference "$backup" <<<"$pulled")" == equal ]]; then
-    echo "push: already done; $key holds the backup's resources and outputs (the bucket's lineage and serial are not compared)"
-  elif [[ "$remote_lineage" == "$backup_lineage" && "$remote_serial" -lt "$backup_serial" ]]; then
-    echo "remote: $key holds an older serial of the same state; pushing the newer local state over it"
-    push=1
-  elif [[ "$remote_lineage" == "$backup_lineage" && "$remote_serial" -gt "$backup_serial" ]]; then
-    die "remote: $key holds a newer serial of the same state than $local_file; nothing pushed. The local file is behind the bucket: do not move it."
-  elif [[ "$remote_lineage" == "$backup_lineage" ]]; then
-    die "remote: $key holds the same lineage and serial as $local_file but different resources or outputs; nothing pushed."
-  else
-    die "remote: $key holds $remote_n resources with other resources or outputs than the backup, under another lineage; nothing pushed."
-  fi
-  if [[ $push -eq 1 ]]; then
     tf -chdir="$stack_dir" state push "$backup" >>"$init_log" 2>&1 ||
       die "push: failed; the remote may be unchanged. Read $init_log, then re-run this command."
     echo "push: $file_n resources from $backup to $key"
+  elif [[ "$(state_difference "$backup" <<<"$pulled")" == equal ]]; then
+    echo "push: already done; $key holds the backup's resources and outputs (the bucket's lineage and serial are not compared)"
+  else
+    die "remote: $key holds $remote_n resources with other resources or outputs than the backup; nothing pushed."
   fi
 
   local listed
@@ -330,13 +285,13 @@ push_state() {
   esac
 
   (umask 077 && printf '%s %s %s\n' "$backup_lineage" "$backup_serial" "$(state_digest "$backup")" >"$backup.verified")
-  echo "verified: $stack $label $file_n resources, the bucket holds the backup's state"
-  echo "next: $(abs_path "${BASH_SOURCE[0]}") --remove-local $stack $local_file"
+  echo "verified: $STACK $label $file_n resources, the bucket holds the backup's state"
+  echo "next: $(abs_path "${BASH_SOURCE[0]}") --remove-local"
 }
 
 remove_local() {
-  local stack=$1 local_file
-  local_file=$(abs_path "$2")
+  local stack_dir=$1
+  local local_file="$stack_dir/terraform.tfstate"
   local sibling="$local_file.backup"
   local probe
 
@@ -350,21 +305,21 @@ remove_local() {
 
   local lineage match="" candidate
   lineage=$(file_lineage "$probe")
-  for candidate in "$backup_dir/$stack".*.tfstate; do
+  for candidate in "$backup_dir/$STACK".*.tfstate; do
     [[ -f "$candidate" ]] || continue
     if [[ "$(file_lineage "$candidate")" == "$lineage" ]]; then
       [[ -z "$match" ]] || die "more than one backup under $backup_dir matches $probe; nothing removed"
       match=$candidate
     fi
   done
-  [[ -n "$match" ]] || die "no backup of $probe under $backup_dir; nothing removed. Run the push first: bootstrap-state-to-s3.sh $stack <backend file> <tfvars file> $local_file"
+  [[ -n "$match" ]] || die "no backup of $probe under $backup_dir; nothing removed. Run the push first: bootstrap-state-to-s3.sh <backend file> <tfvars file>"
 
   local marker="$match.verified" account match_lineage match_serial
-  account=${match##*/"$stack".}
+  account=${match##*/"$STACK".}
   account=${account%.tfstate}
   read -r _ match_lineage match_serial <<<"$(state_facts "$match")"
   if [[ ! -f "$marker" ]] || [[ "$(cat "$marker")" != "$match_lineage $match_serial $(state_digest "$match")" ]]; then
-    die "the move of $probe was never verified (no marker $marker matching its backup); nothing removed. Run the move first: bootstrap-state-to-s3.sh $stack <path>/backend.$account.hcl <tfvars file> $local_file"
+    die "the move of $probe was never verified (no marker $marker matching its backup); nothing removed. Run the move first: bootstrap-state-to-s3.sh <path>/backend.$account.hcl <tfvars file>"
   fi
 
   if [[ "$probe" == "$local_file" ]]; then
@@ -373,10 +328,10 @@ remove_local() {
     if [[ "$local_lineage $local_serial" != "$match_lineage $match_serial" ]]; then
       local relation="is newer than"
       [[ "$local_serial" -gt "$match_serial" ]] || relation="differs from"
-      die "$local_file $relation the verified copy (serial $local_serial, verified $match_serial); nothing removed. Run the move again: bootstrap-state-to-s3.sh $stack <path>/backend.$account.hcl <tfvars file> $local_file"
+      die "$local_file $relation the verified copy (serial $local_serial, verified $match_serial); nothing removed. Run the move again: bootstrap-state-to-s3.sh <path>/backend.$account.hcl <tfvars file>"
     fi
     [[ "$(state_digest "$local_file")" == "$(state_digest "$match")" ]] ||
-      die "$local_file has the verified lineage and serial but other resources or outputs than the verified copy; nothing removed. Run the move again: bootstrap-state-to-s3.sh $stack <path>/backend.$account.hcl <tfvars file> $local_file"
+      die "$local_file has the verified lineage and serial but other resources or outputs than the verified copy; nothing removed. Run the move again: bootstrap-state-to-s3.sh <path>/backend.$account.hcl <tfvars file>"
     command rm -f "$local_file"
     echo "removed: $local_file"
   else
@@ -388,30 +343,18 @@ remove_local() {
   fi
   command rm -f "$marker"
   echo "removed: $marker"
-
-  local dir parent
-  dir=$(dirname "$local_file")
-  parent=$(dirname "$dir")
-  if [[ "$(basename "$parent")" == terraform.tfstate.d ]]; then
-    if rmdir "$dir" 2>/dev/null; then
-      echo "removed: $dir"
-      rmdir "$parent" 2>/dev/null && echo "removed: $parent"
-    fi
-  fi
-  return 0
 }
 
 main() {
+  local stack_dir="$repo_root/terraform/$STACK"
   if [[ "${1:-}" == --remove-local ]]; then
-    [[ $# -eq 3 ]] || usage
-    check_stack "$2"
-    remove_local "$2" "$3"
+    [[ $# -eq 1 ]] || usage
+    remove_local "$stack_dir"
     return
   fi
 
-  [[ $# -eq 4 ]] || usage
-  local stack=$1 backend_file=$2 tfvars=$3 local_file=$4
-  check_stack "$stack"
+  [[ $# -eq 2 ]] || usage
+  local backend_file=$1 tfvars=$2
 
   [[ -f "$backend_file" ]] || die "backend file $backend_file is missing; copy terraform/backend.account.hcl.example"
   local name account
@@ -422,15 +365,12 @@ main() {
   backend_file=$(abs_path "$backend_file")
   tfvars=$(abs_path "$tfvars")
 
-  local stack_dir="$repo_root/terraform/$stack" state_file
-  state_file=$(abs_path "$local_file")
-  if [[ ! -e "$state_file" ]] && [[ "$state_file" == "$stack_dir/terraform.tfstate" ]]; then
-    state_file="$backup_dir/$stack.$account.tfstate"
-  fi
-  [[ -s "$state_file" ]] || die "local state file $local_file is missing or empty; nothing done"
+  local state_file="$stack_dir/terraform.tfstate"
+  [[ -e "$state_file" ]] || state_file="$backup_dir/$STACK.$account.tfstate"
+  [[ -s "$state_file" ]] || die "local state file $stack_dir/terraform.tfstate is missing or empty, and no earlier run left a backup; nothing done"
   check_accounts "$backend_file" "$tfvars" "$state_file"
 
-  push_state "$stack" "$stack_dir" "$account" "$name" "$tfvars" "$local_file" -backend-config="$backend_file"
+  push_state "$stack_dir" "$account" "$name" "$tfvars" -backend-config="$backend_file"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
