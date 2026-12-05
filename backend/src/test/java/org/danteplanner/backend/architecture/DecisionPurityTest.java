@@ -88,6 +88,11 @@ class DecisionPurityTest {
     private static final JavaClasses DECRYPTION_FIXTURE_CLASSES =
             new ClassFileImporter().importPackages(DECRYPTION_FIXTURE_PACKAGE);
 
+    private static final String PURE_OWNER_FIXTURE_PACKAGE = "org.danteplanner.fixture.pureowner";
+
+    private static final Map<String, Set<String>> PURE_OWNER_OFFENDERS = offendersIn(
+            new ClassFileImporter().importPackages(PURE_OWNER_FIXTURE_PACKAGE), PURE_OWNER_FIXTURE_PACKAGE);
+
     private static final JavaClasses MAIN_CLASSES = ImportedClasses.production();
 
     private static final JavaClasses FIXTURE_CLASSES = new ClassFileImporter().importPackages(FIXTURE_PACKAGE);
@@ -349,6 +354,98 @@ class DecisionPurityTest {
                 .containsEntry("RandomDrawer.decide",
                         Set.of("external java.security.SecureRandom.<init>", "external java.security.SecureRandom.nextBytes"))
                 .containsEntry("IvDrawingEncrypter.decide", Set.of("external javax.crypto.Cipher.init"));
+    }
+
+    @Test
+    void ioExceptionMessage_WhenADecisionReadsIt_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("MessageReader.decide");
+    }
+
+    @Test
+    void uri_WhenADecisionParsesOne_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("UriReader.decide");
+    }
+
+    @Test
+    void springStringUtils_WhenADecisionCallsThem_ArePure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("TextChecker.decide");
+    }
+
+    @Test
+    void ipAddressMatcher_WhenADecisionBuildsAndMatchesOne_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("RangeMatcher.decide");
+    }
+
+    @Test
+    void ipAddressMatcherRequestOverload_WhenADecisionMatchesARequest_IsNamed() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("RequestRangeMatcher.decide",
+                Set.of("external org.springframework.security.web.util.matcher.IpAddressMatcher.matches"));
+    }
+
+    @Test
+    void jsoupClean_WhenADecisionCleansAString_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("HtmlCleaner.decide");
+    }
+
+    @Test
+    void jsoupConnect_WhenADecisionOpensAConnection_IsNamed() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("HtmlFetcher.decide", Set.of("external org.jsoup.Jsoup.connect"));
+    }
+
+    @Test
+    void redisUriBuilder_WhenADecisionBuildsAUri_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("RedisUriBuilder.decide");
+    }
+
+    @Test
+    void redisStandaloneConfigurationConstructor_WhenADecisionBuildsOne_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("RedisConfigurationCreator.decide");
+    }
+
+    @Test
+    void redisStandaloneConfigurationSetter_WhenADecisionCallsIt_IsNamed() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("RedisConfigurationBuilder.decide", Set.of(
+                "external org.springframework.data.redis.connection.RedisStandaloneConfiguration.setPassword"));
+    }
+
+    @Test
+    void hikariConfigSetters_WhenADecisionCallsThemOnAReceivedConfig_AreNamed() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("PoolConfigurer.decide", Set.of(
+                "external com.zaxxer.hikari.HikariConfig.setPassword",
+                "external com.zaxxer.hikari.HikariConfig.setPoolName"));
+    }
+
+    @Test
+    void dataSourcePropertiesGetters_WhenADecisionReadsThem_ArePure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("PropertiesReader.decide");
+    }
+
+    @Test
+    void hikariConfigConstructorAndPool_WhenADecisionCallsThem_AreNamed() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("PoolConfigCreator.decide", Set.of("external com.zaxxer.hikari.HikariConfig.<init>"))
+                .containsEntry("PoolOpener.decide", Set.of("external com.zaxxer.hikari.HikariDataSource.<init>"));
+    }
+
+    @Test
+    void cookieConstructor_WhenADecisionBuildsOne_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("CookieCreator.decide");
+    }
+
+    @Test
+    void cookieSetter_WhenADecisionCallsIt_IsNamed() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("CookieBuilder.decide", Set.of("external jakarta.servlet.http.Cookie.setDomain"));
+    }
+
+    @Test
+    void pageRequest_WhenADecisionBuildsOneOrRefusesThePage_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("PageBuilder.decide");
+    }
+
+    @Test
+    void annotationAttribute_WhenADecisionReadsIt_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("LabelReader.decide");
     }
 
     @Test

@@ -107,26 +107,21 @@ org.danteplanner.backend.planner.service.ViewCountFlushService.applyBatch(java.u
 org.danteplanner.backend.shared.config.ChosenReadSource.record(org.danteplanner.backend.shared.config.ReadSourceSelector$Source) # 1
 org.danteplanner.backend.shared.config.DeviceIdArgumentResolver.resolveArgument(org.springframework.core.MethodParameter, org.springframework.web.method.support.ModelAndViewContainer, org.springframework.web.context.request.NativeWebRequest, org.springframework.web.bind.support.WebDataBinderFactory) # 2
 org.danteplanner.backend.shared.config.DeviceIdResolver.resolve(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse) # 1
-org.danteplanner.backend.shared.config.FrontendProperties$ReturnUrl.parse(java.lang.String, java.util.Set, java.lang.String) # 1
 org.danteplanner.backend.shared.config.JwtProperties.loadPrivateKey(java.lang.String) # 1
 org.danteplanner.backend.shared.config.JwtProperties.loadPublicKey(java.lang.String) # 1
 org.danteplanner.backend.shared.config.ReadOnlyRoutingDataSource.determineCurrentLookupKey() # 2
 org.danteplanner.backend.shared.config.ReadSourceHealthProbe$SourceProbe.probe() # 4
-org.danteplanner.backend.shared.config.ReadSourceProperties$Source.isEndpointMatchingItsRole() # 3
 org.danteplanner.backend.shared.config.ReadSourceSelector.acquire(org.danteplanner.backend.shared.config.ReadSourceSelector$ConnectionSource) # 1
 org.danteplanner.backend.shared.config.ReadSourceSelector.isUsable(org.danteplanner.backend.shared.config.ReadSourceSelector$Source) # 2
 org.danteplanner.backend.shared.config.ReadSourceSelector.skip(org.danteplanner.backend.shared.config.ReadSourceSelector$Source) # 1
 org.danteplanner.backend.shared.config.ReadSourcesConfig$SourcePoolRegistrar.registerBeanDefinitions(org.springframework.core.type.AnnotationMetadata, org.springframework.beans.factory.support.BeanDefinitionRegistry) # 3
 org.danteplanner.backend.shared.config.ReadSourcesConfig.buildSourceHikariConfig(java.lang.String) # 1
-org.danteplanner.backend.shared.config.ReadSourcesConfig.credentialsOf(org.danteplanner.backend.shared.config.ReadSourceProperties$Source) # 1
 org.danteplanner.backend.shared.config.ReadSourcesConfig.readSourceSelector(com.zaxxer.hikari.HikariDataSource, io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry, io.micrometer.core.instrument.MeterRegistry, org.springframework.beans.factory.BeanFactory) # 2
 org.danteplanner.backend.shared.config.RedisConnectionConfig.standaloneConfiguration(org.danteplanner.backend.shared.config.RedisConnectionConfig$Endpoints$Endpoint) # 1
 org.danteplanner.backend.shared.config.RoutingDataSourceConfig.buildPrimaryHikariConfig() # 1
-org.danteplanner.backend.shared.config.SecurityProperties$TrustedProxies.range(java.lang.String) # 1
 org.danteplanner.backend.shared.config.SecurityProperties.parseTrustedProxyIps() # 1
 org.danteplanner.backend.shared.config.UndeclaredPrimaryAccessGuard.reportUndeclared() # 2
 org.danteplanner.backend.shared.config.ViewerArgumentResolver.resolveArgument(org.springframework.core.MethodParameter, org.springframework.web.method.support.ModelAndViewContainer, org.springframework.web.context.request.NativeWebRequest, org.springframework.web.bind.support.WebDataBinderFactory) # 1
-org.danteplanner.backend.shared.exception.ApiExceptionHandler.carriesDisconnectStrerror(java.io.IOException) # 1
 org.danteplanner.backend.shared.exception.ApiExceptionHandler.handleDataIntegrityViolation(org.springframework.dao.DataIntegrityViolationException, org.springframework.web.context.request.WebRequest) # 4
 org.danteplanner.backend.shared.exception.ApiExceptionHandler.handleDatabaseUnavailable(org.springframework.core.NestedRuntimeException, org.springframework.web.context.request.WebRequest) # 1
 org.danteplanner.backend.shared.exception.ApiExceptionHandler.handleExceptionInternal(java.lang.Exception, java.lang.Object, org.springframework.http.HttpHeaders, org.springframework.http.HttpStatusCode, org.springframework.web.context.request.WebRequest) # 3
@@ -190,15 +185,12 @@ org.danteplanner.backend.shared.redis.HeldConnection.pingOn(java.util.concurrent
 org.danteplanner.backend.shared.redis.RedisRoleProbe$RoleProbe.apply(org.danteplanner.backend.shared.redis.ProbeStreak$Transition) # 2
 org.danteplanner.backend.shared.redis.RedisRoleProbe.connectionOf(java.util.Map, org.danteplanner.backend.shared.redis.RedisRole) # 1
 org.danteplanner.backend.shared.redis.RedisRoleProbe.probeEveryRole(org.danteplanner.backend.shared.redis.ProbePhase) # 4
-org.danteplanner.backend.shared.redis.RedisRoleProbe.probeUri(org.danteplanner.backend.shared.config.RedisConnectionConfig$Endpoints$Endpoint, org.danteplanner.backend.shared.redis.RedisRoleProbe$Timeouts) # 1
 org.danteplanner.backend.shared.redis.RoleGated.call(java.util.function.Function, java.util.function.Supplier) # 1
 org.danteplanner.backend.shared.restriction.RestrictionTransactionHook.afterBegin(org.springframework.transaction.TransactionExecution, java.lang.Throwable) # 1
 org.danteplanner.backend.shared.restriction.RestrictionTransactionHook.afterSingletonsInstantiated() # 1
 org.danteplanner.backend.shared.restriction.RestrictionTransactionHook.beforeCommit(org.springframework.transaction.TransactionExecution) # 1
 org.danteplanner.backend.shared.restriction.RestrictionTransactionHook.record(org.danteplanner.backend.shared.restriction.Clearance) # 3
 org.danteplanner.backend.shared.restriction.RestrictionTransactionHook.reportUndecided(org.springframework.web.method.HandlerMethod) # 1
-org.danteplanner.backend.shared.sanitize.SanitizedStringDeserializer.createContextual(tools.jackson.databind.DeserializationContext, tools.jackson.databind.BeanProperty) # 2
-org.danteplanner.backend.shared.sanitize.SanitizedStringDeserializer.deserialize(tools.jackson.core.JsonParser, tools.jackson.databind.DeserializationContext) # 1
 org.danteplanner.backend.shared.security.CsrfDoubleSubmitFilter.doFilterInternal(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse, jakarta.servlet.FilterChain) # 3
 org.danteplanner.backend.shared.security.CsrfTokenService.parse(java.lang.String) # 1
 org.danteplanner.backend.shared.security.CustomAuthenticationEntryPoint.commence(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse, org.springframework.security.core.AuthenticationException) # 1
@@ -217,12 +209,9 @@ org.danteplanner.backend.shared.sse.SseService.isEventAllowed(java.lang.Long, ja
 org.danteplanner.backend.shared.sse.SseService.isTypeAllowed(java.lang.Long, org.danteplanner.backend.shared.entity.SseEventType) # 3
 org.danteplanner.backend.shared.sse.SseService.sendToUser(java.lang.Long, java.lang.String, java.lang.Object) # 4
 org.danteplanner.backend.shared.sse.SseSubscription.connect() # 5
-org.danteplanner.backend.shared.util.ClientIpResolver.isPrivateIp(java.lang.String) # 3
 org.danteplanner.backend.shared.util.ClientIpResolver.resolveClientIdentifier(jakarta.servlet.http.HttpServletRequest, org.danteplanner.backend.shared.config.SecurityProperties, java.util.function.Supplier) # 2
 org.danteplanner.backend.shared.util.CookieUtils.buildCookie(java.lang.String, java.lang.String, int) # 1
 org.danteplanner.backend.shared.util.CookieUtils.getCookieValue(jakarta.servlet.http.HttpServletRequest, java.lang.String) # 2
-org.danteplanner.backend.shared.util.HtmlSanitizer.sanitize(java.lang.String) # 2
-org.danteplanner.backend.shared.util.PageWindow.pageable(org.danteplanner.backend.shared.util.PageWindow) # 1
 org.danteplanner.backend.user.scheduler.UserCleanupScheduler.cleanupExpiredUsers() # 2
 org.danteplanner.backend.user.security.PrivilegedRouteRules.liveActorAtLeast(org.danteplanner.backend.user.api.UserRole) # 2
 org.danteplanner.backend.user.service.RandomUsernameGenerator.selectWeightedEpithet() # 1
