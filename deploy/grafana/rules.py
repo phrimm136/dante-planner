@@ -335,14 +335,32 @@ def required_env(env_name, rule_entry):
     return env_text
 
 
+def last_value_node():
+    return {"refId": "B", "relativeTimeRange": {"from": 0, "to": 0}, "datasourceUid": "__expr__",
+            "model": {"refId": "B", "type": "reduce", "reducer": "last", "expression": "A",
+                      "datasource": dict(EXPR_DATASOURCE)}}
+
+
 def threshold_nodes(evaluator_type, evaluator_value):
     return [
-        {"refId": "B", "relativeTimeRange": {"from": 0, "to": 0}, "datasourceUid": "__expr__",
-         "model": {"refId": "B", "type": "reduce", "reducer": "last", "expression": "A",
-                   "datasource": dict(EXPR_DATASOURCE)}},
+        last_value_node(),
         {"refId": "C", "relativeTimeRange": {"from": 0, "to": 0}, "datasourceUid": "__expr__",
          "model": {"refId": "C", "type": "threshold", "expression": "B",
                    "conditions": [{"evaluator": {"type": evaluator_type, "params": [evaluator_value]}}],
+                   "datasource": dict(EXPR_DATASOURCE)}},
+    ]
+
+
+# A CloudWatch query that saw no points left this rule Normal with an empty panel, never NoData:
+# either the datasource returned a series with no points, whose `last` is NaN and which a
+# threshold reads as false, or the query errored under execErrState OK. The math condition and
+# execErrState Alerting cover both.
+def at_least_or_blind_nodes(threshold):
+    return [
+        last_value_node(),
+        {"refId": "C", "relativeTimeRange": {"from": 0, "to": 0}, "datasourceUid": "__expr__",
+         "model": {"refId": "C", "type": "math",
+                   "expression": f"$B >= {threshold} || is_nan($B) || is_null($B)",
                    "datasource": dict(EXPR_DATASOURCE)}},
     ]
 
@@ -362,11 +380,11 @@ def provisioning_body(rule_entry):
             "metricQueryType": 0, "metricEditorMode": 0, "expression": "", "id": "",
         }
         return {
-            **body_head, "noDataState": "Alerting", "execErrState": "OK",
+            **body_head, "noDataState": "Alerting", "execErrState": "Alerting",
             "data": [
                 {"refId": "A", "relativeTimeRange": dict(TIME_RANGE),
                  "datasourceUid": required_env("CW_DS_UID", rule_entry), "model": query_model},
-                *threshold_nodes("gte", rule_fields["threshold"]),
+                *at_least_or_blind_nodes(rule_fields["threshold"]),
             ],
         }
     query_model = {"refId": "A", "expr": rule_entry.provisioning_expr(), "instant": True}
