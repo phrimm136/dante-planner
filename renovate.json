@@ -111,12 +111,6 @@
     },
     {
       "matchDepNames": [
-        "traefik"
-      ],
-      "allowedVersions": "<3.2"
-    },
-    {
-      "matchDepNames": [
         "https://github.com/kubernetes-sigs/gateway-api"
       ],
       "groupName": "gateway-api"
