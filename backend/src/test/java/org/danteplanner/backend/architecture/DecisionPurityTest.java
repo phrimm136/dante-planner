@@ -32,14 +32,14 @@ import com.tngtech.archunit.core.domain.JavaFieldAccess;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.ClassReader;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.ClassVisitor;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.Handle;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.Label;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.MethodVisitor;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.Opcodes;
-import com.tngtech.archunit.thirdparty.org.objectweb.asm.Type;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 
 import org.danteplanner.backend.shared.failure.ReadResult;
 import org.danteplanner.backend.shared.lock.LockOrder;
@@ -232,7 +232,8 @@ class DecisionPurityTest {
         Map<String, Set<String>> offenders = offendersIn(FIXTURE_CLASSES, FIXTURE_PACKAGE);
 
         assertThat(offenders).doesNotContainKey("Vocabulary.decide");
-        assertThat(offenders).containsEntry("Pool.decide", Set.of("static-field Pool.NAMES"));
+        assertThat(offenders).containsEntry("Pool.decide",
+                Set.of("mutation java.util.Set.retainAll", "static-field Pool.NAMES"));
     }
 
     @Test
@@ -406,9 +407,8 @@ class DecisionPurityTest {
     }
 
     @Test
-    void redisStandaloneConfigurationSetter_WhenADecisionCallsIt_IsNamed() {
-        assertThat(PURE_OWNER_OFFENDERS).containsEntry("RedisConfigurationBuilder.decide", Set.of(
-                "external org.springframework.data.redis.connection.RedisStandaloneConfiguration.setPassword"));
+    void redisStandaloneConfigurationSetter_WhenADecisionCallsItOnAConfigurationItBuilt_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("RedisConfigurationBuilder.decide");
     }
 
     @Test
@@ -436,12 +436,6 @@ class DecisionPurityTest {
     }
 
     @Test
-    void cookieSetter_WhenADecisionCallsIt_IsNamed() {
-        assertThat(PURE_OWNER_OFFENDERS)
-                .containsEntry("CookieBuilder.decide", Set.of("external jakarta.servlet.http.Cookie.setDomain"));
-    }
-
-    @Test
     void pageRequest_WhenADecisionBuildsOneOrRefusesThePage_IsPure() {
         assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("PageBuilder.decide");
     }
@@ -449,6 +443,529 @@ class DecisionPurityTest {
     @Test
     void annotationAttribute_WhenADecisionReadsIt_IsPure() {
         assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("LabelReader.decide");
+    }
+
+    @Test
+    void localList_WhenADecisionBuildsAndAddsToIt_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("LocalListBuilder.decide");
+    }
+
+    @Test
+    void handedList_WhenADecisionAddsToIt_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedListFiller.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void handedStringBuilder_WhenADecisionAppendsToIt_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedTextAppender.decide", Set.of("mutation java.lang.StringBuilder.append"));
+    }
+
+    @Test
+    void localStringBuilder_WhenADecisionAppendsAndReadsIt_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("LocalTextJoiner.decide");
+    }
+
+    @Test
+    void localArray_WhenADecisionStoresIntoIt_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("LocalArrayFiller.decide");
+    }
+
+    @Test
+    void handedArray_WhenADecisionStoresIntoIt_IsNamedAsAnArrayWrite() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("HandedArrayWriter.decide", Set.of("array-write"));
+    }
+
+    @Test
+    void localList_WhenStoredInAFieldBeforeTheAdd_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("FieldListAdder.decide",
+                Set.of("field-write FieldListAdder.names", "mutation java.util.List.add"));
+    }
+
+    @Test
+    void localList_WhenPassedToAnotherMethodBeforeTheAdd_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("PassedListAdder.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void localList_WhenALambdaRunByForEachAddsToIt_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("LambdaListFiller.decide");
+    }
+
+    @Test
+    void handedList_WhenALambdaRunByForEachAddsToIt_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedLambdaFiller.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void localList_WhenALambdaThatAddsToItIsHandedElsewhere_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("StoredLambdaFiller.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void freshFactoryResults_WhenADecisionFillsThem_ArePure() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .doesNotContainKeys("EnumSetFiller.decide", "CollectedSetNarrower.decide", "BackedSetWalker.decide");
+    }
+
+    @Test
+    void callResult_WhenItIsAViewOfAHandedList_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("SubListAdder.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void loopAllocation_WhenEachIterationBuildsAndHandsOnItsOwnList_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("LoopAllocator.decide");
+    }
+
+    @Test
+    void loopAllocation_WhenTheSameListIsAddedToAfterItsHandOff_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("LoopHandedOffAdder.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void staticSortTarget_WhenTheListIsAddedToAfterTheSort_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("SortedThenAdded.decide");
+    }
+
+    @Test
+    void localList_WhenBuiltOnEveryBranchAndAddedInALoop_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("BranchedListBuilder.decide");
+    }
+
+    @Test
+    void list_WhenALocalAndAHandedOneMerge_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("MergedListAdder.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void localList_WhenFilledAndThenWrappedInTheResult_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("WrappedListBuilder.decide");
+    }
+
+    @Test
+    void varargsArray_WhenADecisionFillsAndPassesIt_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("VarargsFormatter.decide");
+    }
+
+    @Test
+    void boundReference_WhenItAddsToAHandedList_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("BoundReferenceFiller.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void boundReference_WhenItAddsToALocalList_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("LocalReferenceFiller.decide");
+    }
+
+    @Test
+    void unboundReference_WhenACollectorAppendsToItsOwnBuilder_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("UnboundReferenceCollector.decide");
+    }
+
+    @Test
+    void arrayFiller_WhenALocalListFillsAHandedArray_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedArrayFiller.decide", Set.of("mutation java.util.List.toArray"));
+    }
+
+    @Test
+    void arrayFiller_WhenAListFillsALocalArray_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("LocalArrayCopier.decide");
+    }
+
+    @Test
+    void handedIterator_WhenADecisionAdvancesIt_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedIteratorAdvancer.decide", Set.of("mutation java.util.Iterator.next"));
+    }
+
+    @Test
+    void defaultLocale_WhenADecisionSetsIt_IsNamed() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("DefaultLocaleSetter.decide", Set.of("jdk java.util.Locale.setDefault"));
+    }
+
+    @Test
+    void defaultLocale_WhenADecisionReadsIt_IsNamed() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("DefaultLocaleReader.decide", Set.of("jdk java.util.Locale.getDefault"));
+    }
+
+    @Test
+    void base64Encode_WhenItWritesIntoAHandedArray_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedArrayEncoder.decide", Set.of("mutation java.util.Base64$Encoder.encode"));
+    }
+
+    @Test
+    void appendReplacement_WhenItWritesIntoAHandedBuilder_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("HandedBuilderReplacer.decide",
+                Set.of("mutation java.util.regex.Matcher.appendReplacement"));
+    }
+
+    @Test
+    void appendReplacement_WhenItWritesIntoALocalBuilder_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("LocalBuilderReplacer.decide");
+    }
+
+    @Test
+    void getOrDefault_WhenTheDefaultIsHanded_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedDefaultEditor.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void runDuringLambda_WhenAHandedElementIsStoredBetweenItsCreationAndItsRun_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("EarlyLambdaElementEditor.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void runDuringLambda_WhenEveryElementIsBuiltLocally_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("InlineLambdaElementEditor.decide");
+    }
+
+    @Test
+    void getOrDefault_WhenTheDefaultIsBuiltLocally_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("LocalDefaultEditor.decide");
+    }
+
+    @Test
+    void computeIfAbsent_WhenTheFunctionReturnsAHandedElement_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("ComputedHandedElementEditor.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void collectionsAddAll_WhenItStoresAHandedElement_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("StaticAddedElementEditor.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void put_WhenALocalListIsStoredAndEdited_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("PutLocalElementEditor.decide");
+    }
+
+    @Test
+    void entrySet_WhenMergedWithAHandedSetBeforeASetValue_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("EntrySetChoice.decide",
+                Set.of("mutation java.util.Map$Entry.setValue", "mutation java.util.List.add"));
+    }
+
+    @Test
+    void view_WhenAHandedElementStoredThroughItIsEdited_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("ViewStoredElementEditor.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void listIterator_WhenAHandedElementAddedThroughItIsEdited_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("ListIteratorStoredElementEditor.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void mapEntry_WhenAHandedValueSetThroughItIsEdited_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("EntryStoredElementEditor.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void shallowCopy_WhenADecisionEditsAnElementItShares_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("ShallowCopyElementEditor.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void localList_WhenAHandedElementStoredInItIsEdited_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("StoredHandedElementEditor.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void record_WhenADecisionEditsTheHandedListItWraps_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("RecordFieldEditor.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void objectMapperUpdate_WhenItWritesIntoAHandedObject_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("HandedObjectUpdater.decide",
+                Set.of("mutation tools.jackson.databind.ObjectMapper.updateValue"));
+    }
+
+    @Test
+    void objectMapperWrite_WhenItWritesIntoAHandedGenerator_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("HandedGeneratorWriter.decide",
+                Set.of("mutation tools.jackson.databind.ObjectMapper.writeValue"));
+    }
+
+    @Test
+    void messageDigest_WhenADecisionUpdatesAHandedOne_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedDigestUpdater.decide", Set.of("mutation java.security.MessageDigest.update"));
+    }
+
+    @Test
+    void cipher_WhenADecisionInitializesAHandedOne_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedCipherInitializer.decide", Set.of("mutation javax.crypto.Cipher.init"));
+    }
+
+    @Test
+    void recursiveHandOff_WhenItsSummaryDoesNotSettleWithinTheRoundLimit_LetsEveryArgumentGo() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("RotatingHandOff.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void seededLambda_WhenAHelperAppliesItToAChildOfALocalDeepCopy_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("CopiedChildLambdaEditor.decide");
+    }
+
+    @Test
+    void seededLambda_WhenAHelperAppliesItToAChildOfAHandedNode_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("HandedChildLambdaEditor.decide",
+                Set.of("mutation tools.jackson.databind.node.ObjectNode.put"));
+    }
+
+    @Test
+    void streamElements_WhenADecisionEditsChildrenOfALocalDeepCopy_ArePure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("CopiedChildrenStreamer.decide");
+    }
+
+    @Test
+    void streamElements_WhenADecisionEditsChildrenOfAHandedNode_AreNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("HandedChildrenStreamer.decide",
+                Set.of("mutation tools.jackson.databind.node.ObjectNode.put"));
+    }
+
+    @Test
+    void constructor_WhenItFillsItsOwnBody_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("FilledProblemBuilder.decide");
+    }
+
+    @Test
+    void constructor_WhenItLeaksThisBeforeFillingItsBody_IsNamedAtTheMutationAfterTheLeak() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("LeakingProblemBuilder.decide",
+                Set.of("mutation org.springframework.http.ProblemDetail.setDetail"));
+    }
+
+    @Test
+    void jacksonNode_WhenADecisionPutsIntoAHandedOne_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("HandedNodePutter.decide",
+                Set.of("mutation tools.jackson.databind.node.ObjectNode.put"));
+    }
+
+    @Test
+    void jacksonChild_WhenAHelperEditsAChildOfALocalDeepCopy_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("CopiedChildEditor.decide");
+    }
+
+    @Test
+    void jacksonChild_WhenAHelperEditsAChildOfAHandedNode_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("HandedChildEditor.decide",
+                Set.of("mutation tools.jackson.databind.node.ObjectNode.put"));
+    }
+
+    @Test
+    void builderChain_WhenADecisionBuildsAFreshToken_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("FreshTokenBuilder.decide");
+    }
+
+    @Test
+    void builder_WhenADecisionChangesAHandedOne_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("HandedBuilderMutator.decide",
+                Set.of("mutation io.jsonwebtoken.JwtBuilder.subject"));
+    }
+
+    @Test
+    void thirdPartyType_WhenTheTableDoesNotNameIt_IsNamedAsExternal() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("UnlistedLibraryCaller.decide",
+                Set.of("external tools.jackson.core.JsonPointer.compile"));
+    }
+
+    @Test
+    void jsonMapperWriter_WhenADecisionSerializesIntoALocalStringWriter_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("JsonMapperSerializer.decide");
+    }
+
+    @Test
+    void claims_WhenADecisionReadsThemThroughMapAndTheirOwnGetter_ArePure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("ClaimsReader.decide");
+    }
+
+    @Test
+    void writerArgument_WhenADecisionSerializesIntoAHandedWriter_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("HandedWriterSerializer.decide",
+                Set.of("mutation tools.jackson.databind.ObjectMapper.writeValue"));
+    }
+
+    @Test
+    void writerArgument_WhenADecisionSerializesIntoALocalStringWriter_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("LocalWriterSerializer.decide");
+    }
+
+    @Test
+    void pathArgument_WhenAPureOwnerTakesIt_IsNamedAsIo() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("PathSerializer.decide", Set.of("io tools.jackson.databind.ObjectMapper.writeValue"));
+    }
+
+    @Test
+    void digestOverload_WhenItWritesIntoAHandedArray_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedDigestOutput.decide", Set.of("mutation java.security.MessageDigest.digest"));
+    }
+
+    @Test
+    void base64BufferOverload_WhenItConsumesAHandedBuffer_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedBufferEncoder.decide", Set.of("mutation java.util.Base64$Encoder.encode"));
+    }
+
+    @Test
+    void stringGetChars_WhenItWritesIntoAHandedArray_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedCharsCopier.decide", Set.of("mutation java.lang.String.getChars"));
+    }
+
+    @Test
+    void handedSpliterator_WhenADecisionAdvancesIt_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("HandedSpliteratorAdvancer.decide",
+                Set.of("mutation java.util.Spliterator.tryAdvance"));
+    }
+
+    @Test
+    void handedEnumeration_WhenADecisionTakesTheNextElement_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("HandedEnumerationReader.decide",
+                Set.of("mutation java.util.Enumeration.nextElement"));
+    }
+
+    @Test
+    void collectionsList_WhenADecisionDrainsAHandedEnumeration_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("CollectionsListDrainer.decide", Set.of("mutation java.util.Collections.list"));
+    }
+
+    @Test
+    void utilType_WhenTheTableDoesNotNameIt_IsNamedAsExternal() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("UnlistedTypeFormatter.decide", Set.of(
+                "external java.util.Formatter.<init>", "external java.util.Formatter.format",
+                "external java.util.Formatter.toString"));
+    }
+
+    @Test
+    void valueType_WhenADecisionReadsAHandedUuid_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("UuidPrinter.decide");
+    }
+
+    @Test
+    void iteratorRemove_WhenTheIteratorWalksAHandedList_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedIteratorRemover.decide", Set.of("mutation java.util.Iterator.remove"));
+    }
+
+    @Test
+    void iteratorRemove_WhenTheIteratorWalksALocalList_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("LocalIteratorRemover.decide");
+    }
+
+    @Test
+    void listIteratorSet_WhenTheIteratorWalksAHandedList_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedListIteratorSetter.decide", Set.of("mutation java.util.ListIterator.set"));
+    }
+
+    @Test
+    void forEachLoop_WhenADecisionReadsAHandedList_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("LoopReader.decide");
+    }
+
+    @Test
+    void collectAccumulator_WhenTheReferenceIsAlsoInvokedOnAHandedList_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("StoredReferenceCollector.decide", Set.of("mutation java.util.List.add"));
+    }
+
+    @Test
+    void unboundReference_WhenItClearsHandedLists_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedListsClearer.decide", Set.of("mutation java.util.List.clear"));
+    }
+
+    @Test
+    void staticSortReference_WhenItSortsHandedArrays_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedArraysSorter.decide", Set.of("mutation java.util.Arrays.sort"));
+    }
+
+    @Test
+    void handedStringBuilder_WhenADecisionAppendsACodePoint_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("HandedCodePointAppender.decide",
+                Set.of("mutation java.lang.StringBuilder.appendCodePoint"));
+    }
+
+    @Test
+    void handedSequencedMap_WhenADecisionPutsFirst_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedMapPrepender.decide", Set.of("mutation java.util.SequencedMap.putFirst"));
+    }
+
+    @Test
+    void handedStringJoiner_WhenADecisionAddsToIt_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedJoinerAdder.decide", Set.of("mutation java.util.StringJoiner.add"));
+    }
+
+    @Test
+    void handedBitSet_WhenADecisionSetsABit_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedBitSetter.decide", Set.of("mutation java.util.BitSet.set"));
+    }
+
+    @Test
+    void staticReplaceAll_WhenADecisionReplacesInAHandedList_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedListReplacer.decide", Set.of("mutation java.util.Collections.replaceAll"));
+    }
+
+    @Test
+    void staticSort_WhenADecisionSortsAHandedList_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedListSorter.decide", Set.of("mutation java.util.Collections.sort"));
+    }
+
+    @Test
+    void staticSort_WhenADecisionSortsALocalList_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("LocalListSorter.decide");
+    }
+
+    @Test
+    void arraycopy_WhenADecisionCopiesIntoAHandedArray_IsNamedAsAMutation() {
+        assertThat(PURE_OWNER_OFFENDERS)
+                .containsEntry("HandedArrayCopier.decide", Set.of("mutation java.lang.System.arraycopy"));
+    }
+
+    @Test
+    void cookieSetter_WhenADecisionCallsItOnACookieItBuilt_IsPure() {
+        assertThat(PURE_OWNER_OFFENDERS).doesNotContainKey("CookieBuilder.decide");
+    }
+
+    @Test
+    void cookieSetter_WhenADecisionCallsItOnAHandedCookie_IsNamed() {
+        assertThat(PURE_OWNER_OFFENDERS).containsEntry("HandedCookieConfigurer.decide",
+                Set.of("external jakarta.servlet.http.Cookie.setDomain"));
     }
 
     @Test

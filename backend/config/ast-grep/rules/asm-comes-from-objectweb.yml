@@ -1,0 +1,9 @@
+id: asm-comes-from-objectweb
+language: Java
+severity: error
+message: 'Tests read bytecode through org.objectweb.asm (asm, asm-tree, asm-analysis at one version in build.gradle.kts), not through the copy another library repackages.'
+files:
+  - src/test/java/**
+rule:
+  kind: import_declaration
+  regex: ^import\s+(static\s+)?(com\.tngtech\.archunit\.thirdparty\.|org\.springframework\.asm\.)
