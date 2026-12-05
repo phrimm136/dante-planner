@@ -357,7 +357,7 @@ def test_many_claims_in_one_second_do_not_reprobe_the_names_already_taken(tmp_pa
     monkeypatch.setattr(Path, "open", counted_open)
     claimed_names = [checks_cli.claim_log_path(tmp_path, ("be", "test"), run_moment).name for _ in range(200)]
     assert len(set(claimed_names)) == 200
-    assert len(create_attempts) <= 2 * 200
+    assert len(create_attempts) == 200
 
 
 def test_claims_past_the_highest_suffix_create_each_next_name_and_overwrite_nothing(tmp_path):
