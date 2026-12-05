@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-exporter-auth
+  labels:
+    helm.sh/chart: prometheus-redis-exporter-6.37.0
+    app.kubernetes.io/name: prometheus-redis-exporter
+    app.kubernetes.io/instance: redis-exporter-auth
+    app.kubernetes.io/version: v1.97.0
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    prometheus.io/job: redis-auth
+    prometheus.io/path: /metrics
+    prometheus.io/port: '9121'
+    prometheus.io/scrape: 'true'
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus-redis-exporter
+      app.kubernetes.io/instance: redis-exporter-auth
+  template:
+    metadata:
+      annotations:
+        prometheus.io/job: redis-auth
+        prometheus.io/path: /metrics
+        prometheus.io/port: '9121'
+        prometheus.io/scrape: 'true'
+      labels:
+        helm.sh/chart: prometheus-redis-exporter-6.37.0
+        app.kubernetes.io/name: prometheus-redis-exporter
+        app.kubernetes.io/instance: redis-exporter-auth
+        app.kubernetes.io/version: v1.97.0
+        app.kubernetes.io/managed-by: Helm
+        app: redis-exporter-auth
+    spec:
+      serviceAccountName: default
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: prometheus-redis-exporter
+        image: oliver006/redis_exporter:v1.97.0
+        imagePullPolicy: IfNotPresent
+        args: null
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        ports:
+        - name: exporter-port
+          containerPort: 9121
+        env:
+        - name: REDIS_ADDR
+          value: redis://redis-auth:6379
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: backend-runtime-config
+              key: AUTH_REDIS_PASSWORD
+        volumeMounts: null
+        livenessProbe:
+          httpGet:
+            path: /
+            port: exporter-port
+        readinessProbe:
+          httpGet:
+            path: /
+            port: exporter-port
+        resources:
+          limits:
+            memory: 64Mi
+          requests:
+            cpu: 10m
+            memory: 32Mi
+      volumes: null
+      nodeSelector:
+        role: data
