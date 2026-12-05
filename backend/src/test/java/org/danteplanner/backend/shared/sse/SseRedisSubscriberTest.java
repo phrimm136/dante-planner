@@ -1,6 +1,7 @@
 package org.danteplanner.backend.shared.sse;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -42,6 +43,19 @@ class SseRedisSubscriberTest {
         assertThat(sseService.userSends).isEmpty();
         assertThat(sseService.broadcasts).isEmpty();
         assertThat(commentDeliveries).isEmpty();
+    }
+
+    @Test
+    void envelope_WhenItsTypeIsUnknown_IsDroppedWithoutThrowingAndSendsNothing() {
+        byte[] body = "{\"type\":\"notify:something-this-node-cannot-name\",\"userId\":7,\"entityId\":\"n1\",\"payload\":{}}"
+                .getBytes(StandardCharsets.UTF_8);
+
+        assertThatCode(() -> subscriber.onMessage(
+                new DefaultMessage(SseChannel.USER.topic().getBytes(StandardCharsets.UTF_8), body), null))
+                .doesNotThrowAnyException();
+
+        assertThat(sseService.userSends).isEmpty();
+        assertThat(sseService.sessionEnds).isEmpty();
     }
 
     @Test

@@ -51,6 +51,7 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
+import static org.danteplanner.backend.support.WireTypes.client;
 
 @ExtendWith(MockitoExtension.class)
 class AccountSuspendedEffectTest {
@@ -149,7 +150,7 @@ class AccountSuspendedEffectTest {
             FreshnessDeclarations.clear();
         }
         assertThat(sseChannel.envelopes(SseChannel.USER)).containsExactly(new SseEnvelope.Wire(
-                SseEventType.ACCOUNT_SUSPENDED.getValue(), timedOut.getId(), null, null, null, Map.of(
+                client(SseEventType.ACCOUNT_SUSPENDED), timedOut.getId(), null, null, null, Map.of(
                         "suspensionType", "TIMEOUT", "reason", REASON, "durationMinutes", TIMEOUT_MINUTES), null));
     }
 

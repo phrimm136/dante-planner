@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import org.danteplanner.backend.shared.entity.SseEventType;
@@ -121,13 +122,13 @@ class SseEnvelopeTest {
     }
 
     @Test
-    void userEnvelope_WhenItsTypeIsUnknown_IsRefused() {
-        SseEnvelope.Wire wire = objectMapper.readValue(
-                USER_EVENT.replace("notify:comment", "notify:something-this-node-cannot-name"), SseEnvelope.Wire.class);
+    void userEnvelope_WhenItsTypeIsUnknown_IsRefusedWhileBeingRead() {
+        String unknown = USER_EVENT.replace("notify:comment", "notify:something-this-node-cannot-name");
 
-        assertThatThrownBy(() -> wire.on(SseChannel.USER))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("unknown SSE envelope type notify:something-this-node-cannot-name");
+        assertThatThrownBy(() -> objectMapper.readValue(unknown, SseEnvelope.Wire.class))
+                .isInstanceOf(JacksonException.class)
+                .hasRootCauseInstanceOf(IllegalArgumentException.class)
+                .hasRootCauseMessage("unknown SSE envelope type notify:something-this-node-cannot-name");
     }
 
     @Test

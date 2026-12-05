@@ -70,7 +70,7 @@ public class SseService extends AbstractSseService<Long> {
 
     public void sendToUser(Long userId, SseEventType eventType, Object data) {
         if (!isTypeAllowed(userId, eventType)) {
-            log.debug("Event {} blocked by settings for user {}", eventType.getValue(), userId);
+            log.debug("Event {} blocked by settings for user {}", eventType, userId);
             return;
         }
 
@@ -83,14 +83,14 @@ public class SseService extends AbstractSseService<Long> {
         try {
             jsonData = objectMapper.writeValueAsString(data);
         } catch (JacksonException e) {
-            log.error("Failed to serialize event data for type {}", eventType.getValue(), e);
+            log.error("Failed to serialize event data for type {}", eventType, e);
             return;
         }
 
         for (EmitterEntry entry : userEmitters) {
             switch (deliver(userId, entry, SseEmitter.event().name(eventType.getValue()).data(jsonData),
                     StreamEnd.SEND_FAILED)) {
-                case SENT -> log.debug("Sent {} to user {} device {}", eventType.getValue(), userId, entry.deviceId());
+                case SENT -> log.debug("Sent {} to user {} device {}", eventType, userId, entry.deviceId());
                 case FAILED -> { }
             }
         }
@@ -101,7 +101,7 @@ public class SseService extends AbstractSseService<Long> {
         try {
             jsonData = objectMapper.writeValueAsString(data);
         } catch (JacksonException e) {
-            log.error("Failed to serialize broadcast data for type {}", eventType.getValue(), e);
+            log.error("Failed to serialize broadcast data for type {}", eventType, e);
             return;
         }
 
@@ -127,7 +127,7 @@ public class SseService extends AbstractSseService<Long> {
         }
 
         log.info("Broadcast {} to {} devices (excluding user {}, total connected users: {})",
-                eventType.getValue(), sentCount, exclusion.describe(), emitters.size());
+                eventType, sentCount, exclusion.describe(), emitters.size());
     }
 
     public void notifyAccountSuspended(Long userId, Object payload) {

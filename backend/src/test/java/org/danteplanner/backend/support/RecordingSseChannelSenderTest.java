@@ -18,6 +18,7 @@ import org.danteplanner.backend.support.RecordingSseChannelSender.Failed;
 import org.danteplanner.backend.support.RecordingSseChannelSender.Operation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.danteplanner.backend.support.WireTypes.client;
 
 @ExtendWith(ScriptedFailuresCheck.class)
 class RecordingSseChannelSenderTest {
@@ -33,7 +34,7 @@ class RecordingSseChannelSenderTest {
         publisher.publishUserEvent(USER_ID, SseEventType.NOTIFY_COMMENT, "comment-1", Map.of("title", "Planner"));
 
         assertThat(sender.envelopes(SseChannel.USER)).singleElement().satisfies(envelope -> {
-            assertThat(envelope.type()).isEqualTo(SseEventType.NOTIFY_COMMENT.getValue());
+            assertThat(envelope.type()).isEqualTo(client(SseEventType.NOTIFY_COMMENT));
             assertThat(envelope.userId()).isEqualTo(USER_ID);
             assertThat(envelope.entityId()).isEqualTo("comment-1");
         });

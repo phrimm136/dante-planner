@@ -43,6 +43,7 @@ import org.danteplanner.backend.user.entity.User;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
+import static org.danteplanner.backend.support.WireTypes.client;
 
 @ExtendWith(MockitoExtension.class)
 @ExtendWith(ScriptedFailuresCheck.class)
@@ -79,7 +80,7 @@ class RecordingNotificationsTest {
 
         assertThat(notifications.calls()).containsExactly(new PlannerRecommended(PLANNER_ID, TITLE, OWNER_ID));
         assertThat(sender.envelopes(SseChannel.USER)).singleElement().satisfies(envelope -> {
-            assertThat(envelope.type()).isEqualTo(SseEventType.NOTIFY_RECOMMENDED.getValue());
+            assertThat(envelope.type()).isEqualTo(client(SseEventType.NOTIFY_RECOMMENDED));
             assertThat(envelope.userId()).isEqualTo(OWNER_ID);
         });
     }

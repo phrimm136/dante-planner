@@ -76,7 +76,7 @@ public class PlannerCommentSseService extends AbstractSseService<UUID> implement
     public void broadcast(UUID plannerId, SseEventType eventType, Object payload, SseEnvelope.UserExclusion exclusion) {
         var subscribers = emitters.get(plannerId);
         if (subscribers == null || subscribers.isEmpty()) {
-            log.debug("No subscribers for planner {} comment event {}", plannerId, eventType.getValue());
+            log.debug("No subscribers for planner {} comment event {}", plannerId, eventType);
             return;
         }
 
@@ -84,7 +84,7 @@ public class PlannerCommentSseService extends AbstractSseService<UUID> implement
         try {
             jsonData = objectMapper.writeValueAsString(payload);
         } catch (JacksonException e) {
-            log.error("Failed to serialize comment event {} for planner {}", eventType.getValue(), plannerId, e);
+            log.error("Failed to serialize comment event {} for planner {}", eventType, plannerId, e);
             return;
         }
 

@@ -50,6 +50,7 @@ import tools.jackson.databind.ObjectMapper;
 import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.danteplanner.backend.support.WireTypes.server;
 
 /**
  * Dispatching the same event twice derives its effect once.
@@ -231,7 +232,7 @@ class DomainEventDispatchIT extends SharedMySqlContainerSupport {
         recorder.fence();
         assertThat(recorder.userEvents(owner.getId())).extracting(SseEnvelope.Wire::type)
                 .as("the deactivation's own session end, and no notification")
-                .containsExactly(ServerEventType.SESSION_ENDED.getValue());
+                .containsExactly(server(ServerEventType.SESSION_ENDED));
     }
 
     @Test
@@ -264,7 +265,7 @@ class DomainEventDispatchIT extends SharedMySqlContainerSupport {
         recorder.fence();
         assertThat(recorder.userEvents(parentAuthor.getId())).extracting(SseEnvelope.Wire::type)
                 .as("the deactivation's own session end, and no notification")
-                .containsExactly(ServerEventType.SESSION_ENDED.getValue());
+                .containsExactly(server(ServerEventType.SESSION_ENDED));
     }
 
     @Test
