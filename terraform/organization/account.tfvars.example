@@ -52,15 +52,16 @@ nonprod_accounts = {
 # operator_group_name = "Operators"
 
 # Account NAME to permission set. Names, not ids, so nothing here identifies an account.
-# Read-only is the default and the wider sets are the exception: Terraform reaches an account
-# through an assumed role, so a console session is for looking rather than changing. The
-# management account is where this stack is applied from, so it takes the administrator set.
+# The everyday set is Operator in the workload accounts, read-only in the security accounts;
+# writes go through the TerraformApply set below. The management account keeps the
+# administrator set until the apply profiles have carried its writes for a while: losing access
+# there leaves only its root user to recover.
 # assignments = {
 #   "REPLACE_WITH_MANAGEMENT_ACCOUNT_NAME" = "AdministratorAccess"
 #   "log-archive"                          = "ReadOnlyAccess"
 #   "audit"                                = "ReadOnlyAccess"
-#   "danteplanner-staging"                 = "AdministratorAccess"
-#   "danteplanner-prod"                    = "ReadOnlyAccess"
+#   "danteplanner-staging"                 = "Operator"
+#   "danteplanner-prod"                    = "Operator"
 # }
 
 # A second assignment per account, beside the one above. TerraformApply (administrator, 1-hour

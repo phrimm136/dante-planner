@@ -20,6 +20,8 @@ aws_account_id = "REPLACE_WITH_ACCOUNT_ID"
 #   IAM user:      arn:aws:iam::<account-id>:user/<name>
 #   IAM role:      arn:aws:iam::<account-id>:role/<name>
 #   SSO/Identity:  arn:aws:iam::<account-id>:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_<permset>_<hash>
+# With Identity Center, name the TerraformApply set's role: the everyday Operator set is
+# read-only and is not meant to assume a role that writes.
 trusted_admin_principal_arns = ["REPLACE_WITH_ADMIN_PRINCIPAL_ARN"]
 
 # --- Optional overrides (defaults in variables.tf are sensible) --------------

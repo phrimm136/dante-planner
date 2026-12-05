@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "provision" / "seed-tf-inputs.sh"
+CONSTANTS = Path(__file__).resolve().parents[1] / "lib" / "constants.sh"
 ACCOUNT = "111122223333"
 VPC = "vpc-0a1b2c3d4e5f60718"
 OPERATOR_CIDR = "198.51.100.7/32"
@@ -36,6 +37,9 @@ class SeedTfInputsTest(unittest.TestCase):
         provision = self.work / "scripts" / "ops" / "provision"
         provision.mkdir(parents=True)
         shutil.copy(SCRIPT, provision / SCRIPT.name)
+        lib = self.work / "scripts" / "ops" / "lib"
+        lib.mkdir(parents=True)
+        shutil.copy(CONSTANTS, lib / CONSTANTS.name)
         self.script = provision / SCRIPT.name
         self.fake_dir = self.work / "fake"
         bin_dir = self.fake_dir / "bin"
@@ -101,7 +105,7 @@ class SeedTfInputsTest(unittest.TestCase):
         self.env["FAKE_ACCOUNT"] = "444455556666"
         result = self.run_seed("--env", "prod", "--apply")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("set AWS_PROFILE to the prod profile", result.stderr)
+        self.assertIn("set AWS_PROFILE to the prod-apply profile", result.stderr)
         self.assertEqual(self.calls(), ["sts get-caller-identity --query Account --output text"])
         self.assert_no_values(result)
 

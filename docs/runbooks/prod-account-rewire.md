@@ -6,7 +6,7 @@ in the management account is modified or removed at any step — every copy leav
 standing as the rollback path. Moving the *resources* (RDS, the fleets, the registries) is the
 prod-migration phase proper and is not this runbook.
 
-Prerequisites: the account exists under Workloads/Prod with AdministratorAccess assigned;
+Prerequisites: the account exists under Workloads/Prod with the TerraformApply set assigned;
 AWS profiles for the management account and the prod account are configured locally.
 
 ## 1. State bucket (terraform/state-backend)
@@ -42,7 +42,7 @@ scripts/ops/provision/bootstrap-state-to-s3.sh --remove-local
 
 State goes straight to the prod bucket. Creates the GitHub OIDC provider and the
 `prod-provisioner` role inside the prod account. Its trust has exactly two doors: the
-AdministratorAccess permission-set role (a laptop session) and the OIDC subject scoped to the
+TerraformApply permission-set role (a laptop session through the `-apply` profile) and the OIDC subject scoped to the
 GitHub `production` environment.
 
 ```bash
@@ -59,7 +59,7 @@ the role ARN goes into `AWS_PROVISIONER_ROLE_ARN` at cutover.
 Verify the trust wiring without deploying anything:
 
 ```bash
-AWS_PROFILE=<prod> aws sts assume-role \
+AWS_PROFILE=<prod>-apply aws sts assume-role \
   --role-arn "$(terraform -chdir=terraform/iam-bootstrap output -raw provisioner_role_arn)" \
   --role-session-name wiring-check --query 'Credentials.Expiration'
 ```
@@ -121,8 +121,8 @@ disappearing — means the copied state and the live resources disagree. Stop an
   is the drill ground; its rollback is the management copy this runbook preserved).
 - Fleets: fresh `oregon`/`seoul` applies against `backend.prod.hcl`; ESO follows the fleet
   and reads the secrets copied in step 4.
-- Identity Center session profile: consider PowerUserAccess for daily prod work once
-  workloads land, keeping AdministratorAccess for provisioning sessions.
+- Identity Center: the everyday profile holds the read-only Operator set, and writes run through
+  the TerraformApply set's `-apply` profile.
 
 ## When this is done
 

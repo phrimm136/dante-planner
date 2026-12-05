@@ -69,7 +69,7 @@ row_lines() {
 }
 
 action_lines() {
-    jq -r --arg region "$1" --arg group "$2" --arg profile "${AWS_PROFILE:+AWS_PROFILE=$AWS_PROFILE }" '
+    jq -r --arg region "$1" --arg group "$2" --arg profile "${AWS_PROFILE:+AWS_PROFILE=$AWS_PROFILE-apply }" '
         select(.state == "NOT JOINED")
         | if .surge | not then "\(.id): no terminate command, it has no Surge=true tag"
           elif .member | not then "\(.id): no terminate command, it is not in the ASG \($group)"
