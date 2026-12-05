@@ -12,7 +12,11 @@ K3S_TAG=${K3S_TAG%@*}
 KUBERNETES_VERSION=${K3S_TAG#v}
 KUBERNETES_VERSION=${KUBERNETES_VERSION%%-*}
 KUBERNETES_SCHEMAS=https://raw.githubusercontent.com/yannh/kubernetes-json-schema/89a35a5e9a1412a692a2603d79c3786f602238a4
-GATEWAY_API_CRDS=https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/690f754646e8326128fd686e3e46117ac479cfdf/config/crd/standard
+GATEWAY_API_CRDS=https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.6.3/config/crd/standard
+GATEWAY_API_FILES="gateway.networking.k8s.io_backendtlspolicies gateway.networking.k8s.io_gatewayclasses
+  gateway.networking.k8s.io_gateways gateway.networking.k8s.io_grpcroutes gateway.networking.k8s.io_httproutes
+  gateway.networking.k8s.io_listenersets gateway.networking.k8s.io_referencegrants gateway.networking.k8s.io_tcproutes
+  gateway.networking.k8s.io_tlsroutes gateway.networking.k8s.io_udproutes gateway.networking.k8s.io_vap_safeupgrades"
 ACCEPT_LANGUAGE='ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7,ja;q=0.6,zh-CN;q=0.5,zh;q=0.4,de;q=0.3,fr;q=0.2,es;q=0.1,it;q=0.05'
 PROBE_ATTEMPTS=30
 LOKI_READY_ATTEMPTS=90
@@ -196,7 +200,7 @@ validate() {
 }
 
 charts() {
-  local report drift region chart crds exporters summary files=() renders=()
+  local report drift region chart crds exporters gateway_tags summary files=() renders=()
   for region in "${regions[@]}"; do renders+=("$work/$region.yaml"); done
   drift=$(python3 - "${renders[@]}" <<'PY'
 import pathlib
@@ -237,9 +241,28 @@ PY
     echo "$exporters" >&2
     fail charts "the exporters no longer render what their metrics depend on (listed above): the scrape annotations and the app label that name the series and logs, the args of node-exporter and mysqld-exporter, the mysqld-exporter endpoint, credentials, my.cnf and CA, the args, address and password of the Redis exporters, or the Secret and CA ConfigMap that mysqld-exporter reads from a region render. Helm ignores a value that a chart raise renamed: set the new name in the Application under deploy/chart/templates"
   fi
+  gateway_tags=$(gateway_api_tags "${renders[0]}")
+  [ "$(printf '%s\n' "$gateway_tags" | awk '{ print $2 }' | sort -u | wc -l)" -eq 1 ] \
+    || fail charts "the Gateway API versions disagree: $(printf '%s\n' "$gateway_tags" | paste -sd ',' - | sed 's/,/, /g'); the Application gateway-api-crds, GATEWAY_API_CRDS in .github/scripts/deploy-test.sh and the SOURCES of .github/deploy-test/vendor-schemas.py name one tag (rerun vendor-schemas.py after a raise)"
   # The schema set holds none for CustomResourceDefinition.
   summary=$(validate charts -skip CustomResourceDefinition "${files[@]}")
-  pass charts "$(printf '%s\n' "$report" | paste -sd ',' - | sed 's/,/, /g'); every custom kind in use has its CRD; the exporters keep their contract; $summary"
+  pass charts "$(printf '%s\n' "$report" | paste -sd ',' - | sed 's/,/, /g'); every custom kind in use has its CRD; the exporters keep their contract; Gateway API $(printf '%s\n' "$gateway_tags" | awk 'NR == 1 { print $2 }') everywhere; $summary"
+}
+
+gateway_api_tags() {
+  local application_tag
+  application_tag=$(python3 -c '
+import sys
+
+import yaml
+
+for manifest in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
+    if manifest and manifest.get("kind") == "Application" and manifest["metadata"]["name"] == "gateway-api-crds":
+        print(manifest["spec"]["source"]["targetRevision"])
+' "$1")
+  echo "Application-gateway-api-crds ${application_tag:-(none)}"
+  echo "GATEWAY_API_CRDS $(printf '%s\n' "$GATEWAY_API_CRDS" | sed -n 's|.*/gateway-api/\([^/]*\)/.*|\1|p')"
+  sed -n 's|.*raw\.githubusercontent\.com/kubernetes-sigs/gateway-api/\([^/]*\)/.*|vendor-schemas.py \1|p' "$harness/vendor-schemas.py"
 }
 
 schema() {
@@ -282,9 +305,9 @@ start_cluster() {
   retry 60 sh -c "docker exec $cluster kubectl get nodes -o name | awk 'END { exit NR == 0 }'" \
     || fail behavior "no k3s node registered within 60s"
   kube wait --for=condition=Ready node --all --timeout=120s >/dev/null
-  local crd
-  for crd in gatewayclasses gateways httproutes referencegrants grpcroutes; do
-    kube apply --server-side -f "$GATEWAY_API_CRDS/gateway.networking.k8s.io_$crd.yaml" >/dev/null
+  local gateway_file
+  for gateway_file in $GATEWAY_API_FILES; do
+    kube apply --server-side -f "$GATEWAY_API_CRDS/$gateway_file.yaml" >/dev/null
   done
   kube wait --for=condition=Established crd --all --timeout=60s >/dev/null
   kube create namespace danteplanner >/dev/null

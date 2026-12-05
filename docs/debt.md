@@ -1585,22 +1585,15 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   a reader with access. Worth doing with the ESO entry above, or before anyone else gets read
   access to the snapshot bucket: enable k3s secrets encryption and rotate the existing secrets.
   re-check: `.claude/skills/debt-ledger/bin/debt absent terraform/modules/fleet/user-data/cp.sh.tftpl 'secrets-encryption'`
-- **The ingress node still accepts public 443, and the mTLS gate the docs rely on is off.**
-  Every public hostname is a proxied CNAME to a `cfargotunnel.com` tunnel
-  (`terraform/cloudflare/dns.tf`, `load-balancer.tf`), and `tunnels.tf:1-2` states the fleet
-  needs no public inbound. The user confirmed on 2026-11-19 that no A record points at an
-  origin IP. The ingress security group still admits 443 from `ingress_allowed_cidrs`
-  (`terraform/modules/fleet/network.tf:99-107`), a leftover of the Global Accelerator and
-  Authenticated Origin Pull design. The Gateway comment and the `ingress_allowed_cidrs`
-  descriptions call the origin-pull mTLS "the real gate", but the Traefik TLSOption is
-  `VerifyClientCertIfGiven` and its `origin-client-ca` Secret has no producer, so the only
-  control left is the IP allowlist that the entry-plane requirements call spoofable by any
-  Cloudflare tenant. Traefik also listens on `:443` on every interface of a hostNetwork pod, so
-  other nodes and pods in the VPC reach it directly. The fix: delete the `ingress_https` rule
-  and the variable, bind Traefik to `127.0.0.1:443` (cloudflared shares the host network),
-  delete the TLSOption, and rewrite the comments to name the tunnel as the gate. The security
-  group change needs a `terraform apply`. Worth doing at the next change to the ingress
-  stack, or before the next security review.
+- **The ingress node still accepts public 443.** Every public hostname is a proxied CNAME to a
+  `cfargotunnel.com` tunnel (`terraform/cloudflare/dns.tf`, `load-balancer.tf`), `tunnels.tf:1-2`
+  states the fleet needs no public inbound, and the user confirmed on 2026-11-19 that no A record
+  points at an origin IP. The ingress security group still admits 443 from `ingress_allowed_cidrs`
+  (`terraform/modules/fleet/network.tf`, `ingress_https`), and Traefik listens on `:443` on every
+  interface of its hostNetwork pod, so other nodes and pods in the VPC reach it directly. The fix:
+  delete the `ingress_https` rule and the variable (the security group change needs an apply by the
+  user), and take Traefik off the host network behind a ClusterIP Service, which the edge unit's
+  upstream-chart cutover does. Worth doing with that cutover.
   re-check: `rg -q 'resource "aws_vpc_security_group_ingress_rule" "ingress_https"' terraform/modules/fleet/network.tf`
 - **Traefik can read every Secret in the cluster.** Its ClusterRole
   (`deploy/chart/templates/traefik-controller.yaml`) grants get, list and watch on `secrets` in all
@@ -1651,9 +1644,8 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
 - **The CP runs Helm's installer from the tip of Helm's main branch.**
   `cp.sh.tftpl` downloads `raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3` and runs
   it, so the code that runs as root at boot is whatever that branch holds at that moment,
-  with no version and no checksum. The Traefik CRDs in the same file are pinned to
-  `${traefik_version}`, which shows the pattern to follow: download a pinned Helm release
-  tarball and check its published SHA-256. Worth doing with the k3s pin above.
+  with no version and no checksum. The fix: download a pinned Helm release tarball and check its
+  published SHA-256. Worth doing with the k3s pin above.
   re-check: `rg -qF 'helm/helm/main/scripts/get-helm-3' terraform/modules/fleet/user-data/cp.sh.tftpl`
 - **The auth Redis keeps its data only on the data node's disk.** `deploy/chart/templates/redis-auth.yaml`
   is a one-replica StatefulSet on `role=data` with an 8Gi `volumeClaimTemplates` entry and no

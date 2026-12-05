@@ -30,7 +30,7 @@ variable "availability_zones" {
 }
 
 variable "public_subnet_cidrs" {
-  description = "Public subnet CIDRs, one per AZ in availability_zones order. Public (no NAT gateway) is a deliberate cost choice; SGs are the boundary and Cloudflare mTLS is the real gate."
+  description = "Public subnet CIDRs, one per AZ in availability_zones order. Public (no NAT gateway) is a deliberate cost choice; SGs are the boundary, and public traffic reaches the origin only through the Cloudflare tunnel."
   type        = list(string)
   default     = ["10.20.0.0/24", "10.20.1.0/24"]
 }
@@ -109,12 +109,6 @@ variable "argocd_version" {
   default     = "v2.13.2"
 }
 
-variable "gateway_api_version" {
-  description = "Pinned Gateway API CRD release. The CP applies the standard CRDs at bootstrap (k3s ships none; --disable traefik removes the bundled path) so Traefik's Gateway/HTTPRoute resources have their kinds."
-  type        = string
-  default     = "v1.1.0"
-}
-
 variable "external_secrets_chart_version" {
   description = "Pinned External Secrets Operator Helm chart version. The CP installs ESO (CRDs + controller) at bootstrap, pinned to role=app nodes so its SDK-default-chain credential is the app node role granted secretsmanager:GetSecretValue."
   type        = string
@@ -148,12 +142,6 @@ variable "tags" {
     Project = "danteplanner"
     Phase   = "oregon-k3s-fleet"
   }
-}
-
-variable "enable_global_accelerator" {
-  description = "Allowlist the GA managed prefix list on the ingress SG (443) for GA direct health checks. Set true when applying terraform/global-accelerator. Default false = unchanged SG."
-  type        = bool
-  default     = false
 }
 
 variable "seoul_region" {

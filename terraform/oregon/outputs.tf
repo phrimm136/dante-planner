@@ -24,7 +24,7 @@ output "internal_zone_id_for_seoul" {
 }
 
 output "ingress_instance_id" {
-  description = "Oregon ingress EC2 instance id — read by terraform/global-accelerator (remote state) as the Oregon GA endpoint."
+  description = "Oregon ingress EC2 instance id."
   value       = module.fleet.ingress_instance_id
 }
 
@@ -34,7 +34,7 @@ output "cluster_security_group_id" {
 }
 
 output "ingress_public_ip" {
-  description = "Ingress node public IP — the Global Accelerator endpoint target in Phase 14."
+  description = "Ingress node public IP. Public traffic reaches the origin only through the Cloudflare tunnel, not this address."
   value       = module.fleet.ingress_public_ip
 }
 

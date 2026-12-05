@@ -6,15 +6,15 @@ node, an app ASG, one data node, the backend ECR repo, the etcd-snapshot bucket,
 CloudWatch auto-recovery alarms. The cluster is GitOps-managed by ArgoCD core, which
 the CP bootstraps from `deploy/`.
 
-This stack is **Oregon-only**. Global Accelerator, VPC peering, ECR cross-region replication,
-Seoul, and the RDS read replica are **Phase 14** and are not authored here.
+This stack is **Oregon-only**: Seoul and its RDS read replica live in `terraform/seoul`.
+Public traffic reaches the origin only through the Cloudflare tunnel.
 
 ## Fleet shape
 
 | Node | Type | k3s role | Lifecycle | Workload (pinned in `deploy/`) |
 |------|------|----------|-----------|-------------------------------|
 | CP | `t4g.small` | server, embedded etcd, `NoSchedule` taint | pet (auto-recovery) | ArgoCD core |
-| ingress | `t4g.small` | agent, `role=ingress` | pet (auto-recovery) | Traefik Gateway (GA endpoint in P14) |
+| ingress | `t4g.small` | agent, `role=ingress` | pet (auto-recovery) | Traefik Gateway |
 | app | `t4g.small` ×(1→2) | agent, `role=app` | cattle (ASG + SSM join) | Spring DaemonSet |
 | data | `t4g.small` | agent, `role=data` | pet (auto-recovery) | auth Redis, rate-limit Redis, Prometheus |
 
@@ -74,8 +74,8 @@ terraform output backend_ecr_repository_url
   the data node's IMDS hop limit of 2 lets every pod on a `role=data` node use it. Documented,
   accepted.
 - **Public subnets, no NAT gateway.** A NAT gateway is ~$32/mo/AZ against a ~$145-190/mo budget.
-  Nodes sit in public subnets; the cluster SG is the boundary and Cloudflare mTLS is the real
-  origin gate.
+  Nodes sit in public subnets; the cluster SG is the boundary, and public traffic reaches
+  the origin only through the Cloudflare tunnel.
 - **No autonomous writer promotion.** The Redis StatefulSet has no Sentinel/auto-promote; a
   Redis outage is a typed 503 + auto-recovery + AOF replay. EC2 auto-recovery restarts the same
   instance (same identity) — it is not a promotion.
