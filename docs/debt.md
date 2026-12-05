@@ -1778,3 +1778,7 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   The re-check guards only the assumption that the pools set no probe regions; the entry goes
   after an `ops metrics` read shows the rate gone.
   re-check: `.claude/skills/debt-ledger/bin/debt absent terraform/cloudflare/load-balancer.tf 'check_regions'`
+- `read_schema_change_retries_total` (ADR 601) is not on the list of app metrics production keeps
+  (the keep regex in `deploy/chart/templates/prometheus.yaml`), so a deploy's retried reads are
+  counted in the pod and dropped before Mimir. Worth doing with the next change to that list.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent deploy/chart/templates/prometheus.yaml 'read_schema_change_retries'`
