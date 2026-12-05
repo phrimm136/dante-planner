@@ -19,6 +19,7 @@ import org.danteplanner.backend.planner.api.PlannerAccess;
 import org.danteplanner.backend.planner.api.PlannerThread;
 import org.danteplanner.backend.shared.freshness.ScopedRead;
 import org.danteplanner.backend.shared.security.Viewer;
+import org.danteplanner.backend.support.FakeStreamSessions;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.danteplanner.backend.shared.dto.NotificationSetting.ON;
@@ -27,11 +28,13 @@ class SseConnectionsGaugeTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Clock CLOCK = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
+    private static final StreamSessionProvider.PresentedTokens NO_TOKEN =
+            new StreamSessionProvider.PresentedTokens.NoToken();
 
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final SseService userStreams = new SseService(MAPPER,
             userId -> new NotificationPreferenceProvider.Preferences(ON, ON, ON), userId -> "ab12c",
-            new SyncTaskExecutor(), new UniformStreamSpread(), CLOCK);
+            new FakeStreamSessions(), new SyncTaskExecutor(), new UniformStreamSpread(), CLOCK);
     private final PlannerCommentSseService commentStreams = new PlannerCommentSseService(MAPPER,
             new PublishedPlanners(), new SyncTaskExecutor(), new UniformStreamSpread(), CLOCK);
 
@@ -49,8 +52,8 @@ class SseConnectionsGaugeTest {
 
     @Test
     void connectionsGauge_WhenTwoUserStreamsAndOneCommentStreamAreOpen_ReadsEachKindsCount() throws Exception {
-        userStreams.subscribe(1L, UUID.randomUUID());
-        userStreams.subscribe(2L, UUID.randomUUID());
+        userStreams.subscribe(1L, UUID.randomUUID(), NO_TOKEN);
+        userStreams.subscribe(2L, UUID.randomUUID(), NO_TOKEN);
         commentStreams.subscribe(UUID.randomUUID(), UUID.randomUUID(), new Viewer.Guest());
 
         assertThat(connections("user")).isEqualTo(2.0);
@@ -59,8 +62,8 @@ class SseConnectionsGaugeTest {
 
     @Test
     void connectionsGauge_WhenOneOfTwoUserStreamsEnds_ReadsOne() throws Exception {
-        SseEmitter ending = userStreams.subscribe(1L, UUID.randomUUID());
-        userStreams.subscribe(2L, UUID.randomUUID());
+        SseEmitter ending = userStreams.subscribe(1L, UUID.randomUUID(), NO_TOKEN);
+        userStreams.subscribe(2L, UUID.randomUUID(), NO_TOKEN);
 
         ending.complete();
         userStreams.cleanupZombieConnections();
