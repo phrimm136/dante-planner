@@ -6,6 +6,8 @@ org.danteplanner.backend.auth.oauth.GoogleOAuthProvider.getUserInfo(org.dantepla
 org.danteplanner.backend.auth.security.AccessTokenAuthenticator.perform(org.danteplanner.backend.auth.security.AccessTokenAuthenticator$AccessDecision, org.danteplanner.backend.auth.token.AccessClaims, jakarta.servlet.http.HttpServletRequest) # 3
 org.danteplanner.backend.auth.security.AccessTokenAuthenticator.refuseInvalid(org.danteplanner.backend.auth.exception.InvalidTokenException$Reason, jakarta.servlet.http.HttpServletRequest) # 1
 org.danteplanner.backend.auth.security.AccessTokenAuthenticator.revocationOf(java.lang.String, org.danteplanner.backend.auth.token.AccessClaims) # 1
+org.danteplanner.backend.auth.security.AccessTokenStreamSessionProvider.refreshRevocationOf(org.danteplanner.backend.auth.token.RefreshClaims) # 1
+org.danteplanner.backend.auth.security.AccessTokenStreamSessionProvider.sessionOf(org.danteplanner.backend.shared.sse.StreamSessionProvider$PresentedTokens) # 2
 org.danteplanner.backend.auth.security.JwtAuthenticationFilter.abandonSession(org.danteplanner.backend.auth.security.JwtAuthenticationFilter$RefreshCheck$Abandon, jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse) # 3
 org.danteplanner.backend.auth.security.JwtAuthenticationFilter.attemptAutoRefresh(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse) # 1
 org.danteplanner.backend.auth.security.JwtAuthenticationFilter.doFilterInternal(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse, jakarta.servlet.FilterChain) # 3
@@ -14,7 +16,7 @@ org.danteplanner.backend.auth.security.JwtAuthenticationFilter.proceed(org.dante
 org.danteplanner.backend.auth.security.JwtAuthenticationFilter.refreshExpiredSession(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse) # 3
 org.danteplanner.backend.auth.security.JwtAuthenticationFilter.shouldNotFilter(jakarta.servlet.http.HttpServletRequest) # 1
 org.danteplanner.backend.auth.service.AuthenticationService.openAccount(org.danteplanner.backend.auth.service.AuthenticationService$AccountCheck, org.danteplanner.backend.auth.service.AuthenticationService$Login) # 3
-org.danteplanner.backend.auth.service.SessionRevocationService.logout(java.util.List) # 1
+org.danteplanner.backend.auth.service.SessionRevocationService.logout(java.util.List, java.util.UUID) # 1
 org.danteplanner.backend.auth.service.SessionRevocationService.logoutAll(java.lang.Long, java.util.List) # 1
 org.danteplanner.backend.auth.token.RefreshRotationService.rotatePresented(org.danteplanner.backend.auth.token.RefreshClaims) # 5
 org.danteplanner.backend.auth.token.TokenBlacklistService.blacklistToken(java.lang.String, java.util.Date) # 1
@@ -36,9 +38,9 @@ org.danteplanner.backend.comment.service.CommentEngagementService.castUpvote(jav
 org.danteplanner.backend.comment.service.CommentEngagementService.setNotifications(java.util.UUID, java.lang.Long, org.danteplanner.backend.shared.dto.NotificationSetting) # 1
 org.danteplanner.backend.comment.service.CommentQueryService.getCommentTree(java.util.UUID, org.danteplanner.backend.shared.security.Viewer) # 1
 org.danteplanner.backend.comment.service.CommentQueryService.upvotedIds(java.util.List, org.danteplanner.backend.shared.security.Viewer) # 1
-org.danteplanner.backend.comment.service.PlannerCommentSseService.broadcast(java.util.UUID, java.lang.String, java.lang.Object, org.danteplanner.backend.shared.sse.SseEnvelope$UserExclusion) # 2
+org.danteplanner.backend.comment.service.PlannerCommentSseService.broadcast(java.util.UUID, org.danteplanner.backend.shared.entity.SseEventType, java.lang.Object, org.danteplanner.backend.shared.sse.SseEnvelope$UserExclusion) # 2
 org.danteplanner.backend.comment.service.PlannerCommentSseService.cleanupZombieConnections() # 1
-org.danteplanner.backend.comment.service.PlannerCommentSseService.sendToSubscribers(java.util.UUID, java.util.concurrent.CopyOnWriteArrayList, java.lang.String, java.lang.String, org.danteplanner.backend.shared.sse.SseEnvelope$UserExclusion) # 2
+org.danteplanner.backend.comment.service.PlannerCommentSseService.sendToSubscribers(java.util.UUID, java.util.concurrent.CopyOnWriteArrayList, org.danteplanner.backend.shared.entity.SseEventType, java.lang.String, org.danteplanner.backend.shared.sse.SseEnvelope$UserExclusion) # 2
 org.danteplanner.backend.moderation.api.StaffMember.parse(org.danteplanner.backend.user.api.HeldAccount, org.danteplanner.backend.user.api.UserRole, java.time.Instant) # 2
 org.danteplanner.backend.moderation.api.UnrestrictedMember.parse(org.danteplanner.backend.user.api.HeldAccount, java.time.Instant) # 1
 org.danteplanner.backend.moderation.dto.ModerationActionResponse.fromEntity(org.danteplanner.backend.moderation.entity.ModerationAction, java.lang.String, java.lang.String) # 2
@@ -217,12 +219,12 @@ org.danteplanner.backend.shared.sse.AbstractSseService.connectionCount(java.lang
 org.danteplanner.backend.shared.sse.AbstractSseService.detach(java.lang.Object, org.danteplanner.backend.shared.sse.AbstractSseService$EmitterEntry, org.danteplanner.backend.shared.sse.AbstractSseService$StreamEnd, java.lang.Runnable) # 3
 org.danteplanner.backend.shared.sse.AbstractSseService.open(java.lang.Object, java.util.UUID, org.danteplanner.backend.shared.security.Viewer, org.springframework.web.servlet.mvc.method.annotation.SseEmitter) # 2
 org.danteplanner.backend.shared.sse.AbstractSseService.register(java.lang.Object, java.util.UUID, org.danteplanner.backend.shared.security.Viewer) # 1
-org.danteplanner.backend.shared.sse.SseRedisSubscriber.onMessage(org.springframework.data.redis.connection.Message, [B) # 4
-org.danteplanner.backend.shared.sse.SseService.broadcastToAll(org.danteplanner.backend.shared.sse.SseEnvelope$UserExclusion, java.lang.String, java.lang.Object) # 3
+org.danteplanner.backend.shared.sse.SseRedisSubscriber.onMessage(org.springframework.data.redis.connection.Message, [B) # 5
+org.danteplanner.backend.shared.sse.SseService.broadcastToAll(org.danteplanner.backend.shared.sse.SseEnvelope$UserExclusion, org.danteplanner.backend.shared.entity.SseEventType, java.lang.Object) # 3
 org.danteplanner.backend.shared.sse.SseService.cleanupZombieConnections() # 1
-org.danteplanner.backend.shared.sse.SseService.isEventAllowed(java.lang.Long, java.lang.String) # 1
 org.danteplanner.backend.shared.sse.SseService.isTypeAllowed(java.lang.Long, org.danteplanner.backend.shared.entity.SseEventType) # 3
-org.danteplanner.backend.shared.sse.SseService.sendToUser(java.lang.Long, java.lang.String, java.lang.Object) # 4
+org.danteplanner.backend.shared.sse.SseService.sendToUser(java.lang.Long, org.danteplanner.backend.shared.entity.SseEventType, java.lang.Object) # 4
+org.danteplanner.backend.shared.sse.SseService.subscribe(java.lang.Long, java.util.UUID, org.danteplanner.backend.shared.sse.StreamSessionProvider$PresentedTokens) # 1
 org.danteplanner.backend.shared.sse.SseSubscription.connect() # 5
 org.danteplanner.backend.shared.util.ClientIpResolver.resolveClientIdentifier(jakarta.servlet.http.HttpServletRequest, org.danteplanner.backend.shared.config.SecurityProperties, java.util.function.Supplier) # 2
 org.danteplanner.backend.shared.util.CookieUtils.buildCookie(java.lang.String, java.lang.String, int) # 1
