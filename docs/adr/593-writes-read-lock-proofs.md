@@ -92,8 +92,10 @@ epic: none · pr: none · supersedes: 590 @locks @proof, 001 @users @role-change
 - @users @moderation @lock-order — A staff action on an account (role change, ban, unban,
   timeout, clear-timeout) locks the actor shared and the target exclusive, ascending by id,
   through one function (`AccountLocks.lockActorAndTarget`); an actor who is the target takes one
-  exclusive lock. The rank rule reads the locked target's role, and the write takes the target's
-  `OwnedAccount`. The role change keeps its exclusive target read under `SERIALIZABLE` (001): two
+  exclusive lock. Both locks answer with a value when the account is inactive (`HoldOutcome`,
+  `OwnOutcome`), so the staff admission is answered first: an inactive actor gets the route's
+  403 whatever the target is, and only a healthy actor is told the target does not exist (404).
+  The rank rule reads the locked target's role, and the write takes the target's `OwnedAccount`. The role change keeps its exclusive target read under `SERIALIZABLE` (001): two
   changes to one target would otherwise both hold shared locks and deadlock on the write. Before
   this, moderation did not lock its target and arbitrated by a role predicate in the update, so
   a moderation racing a role change answered 404 for a user who existed.

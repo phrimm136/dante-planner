@@ -18,6 +18,7 @@ import org.danteplanner.backend.support.ProofScope;
 import org.danteplanner.backend.support.Proofs;
 import org.danteplanner.backend.user.api.AnyLifeOutcome;
 import org.danteplanner.backend.user.api.HeldAccount;
+import org.danteplanner.backend.user.api.OwnOutcome;
 import org.danteplanner.backend.user.api.OwnedAccount;
 import org.danteplanner.backend.user.api.PurgeableOutcome;
 import org.danteplanner.backend.user.api.UserNotFoundException;
@@ -175,6 +176,27 @@ class AccountLocksImplTest {
         OwnedAccount owned = locks().ownNamed(USER_ID);
 
         assertThat(owned.role()).isEqualTo(UserRole.ADMIN);
+        verify(query).setLockMode(LockModeType.PESSIMISTIC_WRITE);
+    }
+
+    @Test
+    void ownIfActive_WhenTheAccountIsActive_ReadsTheRowUnderAnExclusiveLockAndAnswersOwned() {
+        rowReads(USER_ID, UserRole.MODERATOR, BANNED_AT, TIMEOUT_UNTIL);
+
+        OwnOutcome outcome = locks().ownIfActive(USER_ID);
+
+        assertThat(outcome).isEqualTo(new OwnOutcome.Owned(Proofs.underLock(
+                new LockRequest.Account(USER_ID, Mode.EXCLUSIVE),
+                witness -> OwnedAccount.of(witness, USER_ID, UserRole.MODERATOR, BANNED_AT, TIMEOUT_UNTIL))));
+        verify(query).setParameter("id", USER_ID);
+        verify(query).setLockMode(LockModeType.PESSIMISTIC_WRITE);
+    }
+
+    @Test
+    void ownIfActive_WhenTheAccountIsDeactivatedOrMissing_AnswersInactive() {
+        queryAnswers(List.of());
+
+        assertThat(locks().ownIfActive(USER_ID)).isEqualTo(new OwnOutcome.Inactive());
         verify(query).setLockMode(LockModeType.PESSIMISTIC_WRITE);
     }
 

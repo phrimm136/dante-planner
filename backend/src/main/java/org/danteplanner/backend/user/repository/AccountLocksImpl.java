@@ -20,6 +20,7 @@ import org.danteplanner.backend.user.api.AnyLifeOutcome;
 import org.danteplanner.backend.user.api.DeactivatedAccount;
 import org.danteplanner.backend.user.api.HeldAccount;
 import org.danteplanner.backend.user.api.HoldOutcome;
+import org.danteplanner.backend.user.api.OwnOutcome;
 import org.danteplanner.backend.user.api.OwnedAccount;
 import org.danteplanner.backend.user.api.PurgeableAccount;
 import org.danteplanner.backend.user.api.PurgeableOutcome;
@@ -76,6 +77,15 @@ class AccountLocksImpl implements AccountLocks {
     @Override
     public OwnedAccount ownNamed(long userId) {
         return owned(userId, UserNotFoundException::new);
+    }
+
+    @Override
+    public OwnOutcome ownIfActive(long userId) {
+        return LockOrder.acquire(new LockRequest.Account(userId, Mode.EXCLUSIVE), witness -> switch (Option.from(
+                lockedRows(ACTIVE_ROW, userId, LockModeType.PESSIMISTIC_WRITE).stream().findFirst())) {
+            case Option.Some<Tuple>(Tuple row) -> new OwnOutcome.Owned(ownedOf(witness, row));
+            case Option.None<Tuple> none -> new OwnOutcome.Inactive();
+        });
     }
 
     @Override

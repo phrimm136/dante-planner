@@ -1,4 +1,4 @@
 package org.danteplanner.backend.user.api;
 
-public record ActorAndTarget(HoldOutcome actor, OwnedAccount target) {
+public record ActorAndTarget(HoldOutcome actor, OwnOutcome target) {
 }

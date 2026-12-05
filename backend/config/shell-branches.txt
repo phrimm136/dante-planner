@@ -229,9 +229,10 @@ org.danteplanner.backend.shared.sse.SseSubscription.connect() # 5
 org.danteplanner.backend.shared.util.ClientIpResolver.resolveClientIdentifier(jakarta.servlet.http.HttpServletRequest, org.danteplanner.backend.shared.config.SecurityProperties, java.util.function.Supplier) # 2
 org.danteplanner.backend.shared.util.CookieUtils.buildCookie(java.lang.String, java.lang.String, int) # 1
 org.danteplanner.backend.shared.util.CookieUtils.getCookieValue(jakarta.servlet.http.HttpServletRequest, java.lang.String) # 2
-org.danteplanner.backend.user.api.AccountLocks.lockActorAndTarget(long, long) # 2
+org.danteplanner.backend.user.api.AccountLocks.lockActorAndTarget(long, long) # 3
 org.danteplanner.backend.user.repository.AccountLocksImpl.holdIfActive(long) # 1
 org.danteplanner.backend.user.repository.AccountLocksImpl.ownAnyLife(long) # 1
+org.danteplanner.backend.user.repository.AccountLocksImpl.ownIfActive(long) # 1
 org.danteplanner.backend.user.repository.AccountLocksImpl.ownPurgeable(long, java.time.Instant) # 1
 org.danteplanner.backend.user.scheduler.UserCleanupScheduler.cleanupExpiredUsers() # 2
 org.danteplanner.backend.user.security.PrivilegedRouteRules.liveActorAtLeast(org.danteplanner.backend.user.api.UserRole) # 2

@@ -494,6 +494,19 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
     }
 
     @Test
+    void changeRole_WhenTheAdminIsDeactivatedAfterTheRouteCheckAndChangesTheirOwnRole_RefusesAsForbiddenAndKeepsTheRole()
+            throws Exception {
+        MvcResult refused = changeRoleAfterTheActorsRowChanges(admin, DEACTIVATE,
+                Timestamp.from(Instant.now().plus(30, ChronoUnit.DAYS)), admin.getId());
+
+        assertThat(refused.getResponse().getStatus()).isEqualTo(403);
+        assertThat(objectMapper.readTree(refused.getResponse().getContentAsString()).path("code").asString())
+                .isEqualTo("FORBIDDEN");
+        assertThat(userRepository.findById(admin.getId()).orElseThrow().getRole()).isEqualTo(UserRole.ADMIN);
+        assertThat(auditRowsOn(admin)).isZero();
+    }
+
+    @Test
     void changeRole_WhenItHoldsTheAdminBeforeABan_ChangesTheRoleAuditsOnceAndTheBanWaitsForIt() throws Exception {
         User later = TestDataFactory.createTestUser(userRepository, "later@example.com");
         CompletableFuture<MvcResult> change;
