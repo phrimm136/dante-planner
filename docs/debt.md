@@ -1763,12 +1763,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   locks deadlock or slow saves, or when a deactivated user's planners must reappear without a
   restore pass.
   re-check: `rg -q 'lockAllOwnedBy\(DeactivatedAccount' backend/src/main/java/org/danteplanner/backend/planner/repository/PlannerLocks.java`
-- The gated repository rule (ADR 593 @proof) checks a hand-written repository fragment's write
-  only for reading its proof: the selection and `<>` checks read a `@Query` string, which a
-  fragment does not have, so a fragment that reads its proof only in a log argument passes. No
-  fragment does today. Worth doing when a gated fragment write is next added: make the write a
-  `@Query` method, or teach the rule to follow the proof's key into the statement's parameters.
-  re-check: `rg -qF 'query == null ? proofs : selecting(proofs, query.value())' backend/src/test/java/org/danteplanner/backend/architecture/UnprovenWrites.java`
 - `Effects` admits mutable library types as pure whatever the receiver: `java.lang.StringBuilder`,
   every `java.util.` collection mutator and lettuce's `RedisURI$Builder`, so a decision that changes
   a builder or collection its caller handed it is reported pure, while the same change to a

@@ -33,8 +33,10 @@ class GatedRepositoryRuleTest {
                     .should(writeOnlyWithAReadProofOrADecision())
                     .as("every write of a repository a lock proof gates takes a proof and reads it (its @Query names"
                             + " #<parameter>. or its body calls the proof), selects its rows by a proof's key in an"
-                            + " equality, compares no proof by inequality and, on a planner aggregate table, selects"
-                            + " by LockedPlanner or LockedPlanners; or it carries @UnlockedByDecision");
+                            + " equality (a fragment's body passes the key into a statement parameter, an entity's"
+                            + " constructor, factory, builder or setter, or a check that throws), compares no proof by"
+                            + " inequality and, on a planner aggregate table, keys by LockedPlanner or LockedPlanners;"
+                            + " or it carries @UnlockedByDecision");
 
     static final ArchRule DECISIONS_GIVE_A_REASON_OFF_THE_PLANNER_AGGREGATE =
             classes()
@@ -98,6 +100,10 @@ class GatedRepositoryRuleTest {
                         + " modifies",
                 "BareGatedRepository.insertAggregate(org.danteplanner.backend.user.api.HeldAccount, "
                         + FIXTURE + "$AggregateRow) modifies",
+                "BareGatedRepository.insertChecked(org.danteplanner.backend.planner.repository.LockedPlanner, "
+                        + FIXTURE + "$GatedRow) modifies",
+                "BareGatedRepository.insertLogged(org.danteplanner.backend.planner.repository.LockedPlanner, "
+                        + FIXTURE + "$GatedRow) modifies",
                 "BareGatedRepository.insertRow(org.danteplanner.backend.planner.repository.LockedPlanner, "
                         + FIXTURE + "$GatedRow) modifies",
                 "BareGatedRepository.insertUnread(org.danteplanner.backend.planner.repository.LockedPlanner, "
@@ -141,6 +147,16 @@ class GatedRepositoryRuleTest {
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining("selecting without its proof " + FIXTURE + "$BareGatedRepository.forAnotherRow(")
                 .hasMessageNotContaining("selecting without its proof " + FIXTURE + "$BareGatedRepository.proven(");
+    }
+
+    @Test
+    void fixture_WhenAFragmentReadsItsProofOnlyIntoALog_FailsNamingTheWrite() {
+        assertThatThrownBy(() -> WRITES_READ_A_PROOF_OR_CARRY_A_DECISION.check(FIXTURE_CLASSES))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("writing without its proof's key " + FIXTURE
+                        + "$BareGatedRepository.insertLogged(")
+                .hasMessageNotContaining("BareGatedRepository.insertChecked(")
+                .hasMessageNotContaining("BareGatedRepository.insertRow(");
     }
 
     @Test

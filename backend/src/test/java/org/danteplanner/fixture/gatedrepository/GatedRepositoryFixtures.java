@@ -1,6 +1,7 @@
 package org.danteplanner.fixture.gatedrepository;
 
 import java.util.Optional;
+import java.util.UUID;
 
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityManager;
@@ -12,6 +13,9 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import org.danteplanner.backend.planner.repository.LockedPlanner;
 import org.danteplanner.backend.shared.lock.UnlockedByDecision;
@@ -29,6 +33,15 @@ public final class GatedRepositoryFixtures {
 
         @Id
         private Long id;
+
+        private UUID plannerId;
+
+        protected GatedRow() {
+        }
+
+        GatedRow(UUID plannerId) {
+            this.plannerId = plannerId;
+        }
     }
 
     @Entity
@@ -37,6 +50,13 @@ public final class GatedRepositoryFixtures {
 
         @Id
         private Long id;
+
+        protected AggregateRow() {
+        }
+
+        AggregateRow(Long id) {
+            this.id = id;
+        }
     }
 
     @Entity
@@ -57,12 +77,18 @@ public final class GatedRepositoryFixtures {
 
         void insertRow(LockedPlanner planner, GatedRow row);
 
+        void insertChecked(LockedPlanner planner, GatedRow row);
+
+        void insertLogged(LockedPlanner planner, GatedRow row);
+
         void insertUnread(LockedPlanner planner, GatedRow row);
 
         void insertAggregate(HeldAccount held, AggregateRow row);
     }
 
     public static final class RowInsertsImpl implements RowInserts {
+
+        private static final Logger LOG = LoggerFactory.getLogger(RowInsertsImpl.class);
 
         private final EntityManager entityManager;
 
@@ -72,7 +98,20 @@ public final class GatedRepositoryFixtures {
 
         @Override
         public void insertRow(LockedPlanner planner, GatedRow row) {
-            planner.id();
+            entityManager.persist(new GatedRow(planner.id()));
+        }
+
+        @Override
+        public void insertChecked(LockedPlanner planner, GatedRow row) {
+            if (!planner.id().equals(row.plannerId)) {
+                throw new IllegalStateException("row of planner " + row.plannerId + " under " + planner);
+            }
+            entityManager.persist(row);
+        }
+
+        @Override
+        public void insertLogged(LockedPlanner planner, GatedRow row) {
+            LOG.info("inserting a row under planner {}", planner.id());
             entityManager.persist(row);
         }
 
@@ -83,8 +122,7 @@ public final class GatedRepositoryFixtures {
 
         @Override
         public void insertAggregate(HeldAccount held, AggregateRow row) {
-            held.userId();
-            entityManager.persist(row);
+            entityManager.persist(new AggregateRow(held.userId()));
         }
     }
 

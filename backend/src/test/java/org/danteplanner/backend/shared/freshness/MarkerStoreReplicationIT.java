@@ -41,6 +41,7 @@ import org.danteplanner.backend.shared.config.BoundedRedisConnections;
 import org.danteplanner.backend.shared.failure.OnUndeclared;
 import org.danteplanner.backend.shared.redis.RedisRoleHealth;
 import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.OwnThread;
 import org.danteplanner.backend.support.RealClockBounds;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -265,7 +266,7 @@ class MarkerStoreReplicationIT {
             Map<Object, Object> duringTheWait;
             holdReplicaAcks();
             try {
-                raise = CompletableFuture.runAsync(() -> roomy.raise(Set.of(scope), server + ":1-13"));
+                raise = OwnThread.run(() -> roomy.raise(Set.of(scope), server + ":1-13"));
                 Hang.until(() -> ONE.equals(info(primary, "clients").getProperty(BLOCKED_CLIENTS)),
                         "the raise's WAIT blocking one client on the primary");
 

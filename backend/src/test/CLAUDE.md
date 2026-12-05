@@ -73,10 +73,11 @@ what keeps the suite passing. Breaking one costs a debugging session in somebody
 - A lock race waits through `support/LockWaits.waiting` (or `secondWaitsForFirst`, built on it): it tags the waiter thread's statements and counts a `LOCK WAIT` only for that tag, in an `information_schema.innodb_trx` snapshot taken during the poll itself. `innodb_trx` is a cache InnoDB refreshes at most every 0.1 s, and `performance_schema` is off, so a bare count (`LockWaits.await`) can see another class's waiter or a finished transaction's stale row on a pooled connection reused by the next waiter; that let a waiter read before the holder committed.
 - A waiter that blocks (a row lock, a socket, a latch) runs on its own thread, never on the ForkJoin common
   pool: the pool has one worker fewer than the cores, so on CI's four cores the fourth blocked waiter never
-  starts, and every other test that hands work to the common pool stalls with it. `LockWaits.waiting` starts a
-  thread per waiter, and ast-grep `no-common-pool-in-tests` refuses `supplyAsync` and `runAsync` without an
-  executor, `defaultExecutor()` and `ForkJoinPool.commonPool()` outside a shrink-only list of files; the other
-  `…Async` forms without an executor reach the same pool and are not checked. Pin a new race test to CI's cores with `taskset -c 0-3` before pushing; two
+  starts, and every other test that hands work to the common pool stalls with it. `support/OwnThread` runs a
+  task on a daemon platform thread of its own (`LockWaits.waiting` starts its waiters there), and ast-grep
+  `no-common-pool-in-tests` refuses every form that reaches the pool: each `CompletableFuture` `…Async` method
+  and `delayedExecutor` called without an executor, `defaultExecutor()`, `ForkJoinPool.commonPool()`,
+  `parallelStream()` and `.parallel()`, with no exceptions list. Pin a new race test to CI's cores with `taskset -c 0-3` before pushing; two
   cores hide this, because a common pool of one worker starts a thread per task.
 - `support/ProofScope` fakes an active transaction around a unit test body so proofs can be made. It never wraps a real repository or JDBC call: the fake leaks the resources those calls bind into later tests. A test that touches the database takes its proofs inside a real READ COMMITTED transaction.
 - Gradle does not capture application stdout in this project's test output — localize a failing integration test by assertion-based bisection, not log statements.

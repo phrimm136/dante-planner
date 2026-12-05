@@ -62,7 +62,7 @@ class PongRedisTest {
     }
 
     private static CompletableFuture<String> reply(Socket socket) {
-        return CompletableFuture.supplyAsync(() -> {
+        return OwnThread.supply(() -> {
             try {
                 socket.getOutputStream().write(PING.getBytes(StandardCharsets.UTF_8));
                 socket.getOutputStream().flush();

@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -42,6 +41,7 @@ import org.danteplanner.backend.shared.redis.RedisRoleHealth;
 import org.danteplanner.backend.shared.redis.RedisRoleProbe;
 import org.danteplanner.backend.support.Hang;
 import org.danteplanner.backend.support.LogCapture;
+import org.danteplanner.backend.support.OwnThread;
 import org.danteplanner.backend.support.RedisEndpoints;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -262,7 +262,7 @@ class MarkerStoreIT {
                 stalling.getDockerClient().pauseContainerCmd(stalling.getContainerId()).exec();
                 try {
                     Map<FreshnessScope, MarkerStore.MarkerView> views =
-                            Hang.get(CompletableFuture.supplyAsync(() -> store.read(List.of(scope))), "a stalled read");
+                            Hang.get(OwnThread.supply(() -> store.read(List.of(scope))), "a stalled read");
 
                     assertThat(views).containsExactly(Map.entry(scope, new MarkerStore.MarkerView.At(serverA + ":1-6")));
                 } finally {

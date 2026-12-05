@@ -7,7 +7,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.function.ToIntFunction;
 import javax.sql.DataSource;
@@ -31,6 +30,7 @@ import org.danteplanner.backend.comment.dto.CreateCommentRequest;
 import org.danteplanner.backend.comment.service.CommentCommandService;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.OwnThread;
 import org.danteplanner.backend.support.PlannerSeeds;
 import org.danteplanner.backend.support.StoredComments;
 import org.danteplanner.backend.support.TestDataFactory;
@@ -491,7 +491,7 @@ class CommentReconcileMigrationIT extends ExclusiveDatabaseSupport {
         new TransactionTemplate(new DataSourceTransactionManager(dataSource)).executeWithoutResult(status -> {
             jdbc.queryForList(lockingRead + " FOR UPDATE", parameters);
             try {
-                Hang.get(CompletableFuture.runAsync(work), "the migration beside a held lock");
+                Hang.get(OwnThread.run(work), "the migration beside a held lock");
             } catch (ExecutionException e) {
                 throw new AssertionError(e.getCause());
             }

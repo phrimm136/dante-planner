@@ -55,11 +55,7 @@ public final class LockWaits {
     }
 
     public static <T> CompletableFuture<T> waiting(JdbcTemplate holder, Supplier<T> waiter, String what) {
-        return waiting(holder, LockWaits::onItsOwnThread, waiter, what);
-    }
-
-    private static void onItsOwnThread(Runnable waiter) {
-        Thread.ofPlatform().daemon().name("lock-waiter").start(waiter);
+        return waiting(holder, OwnThread::start, waiter, what);
     }
 
     public static <T> CompletableFuture<T> waiting(JdbcTemplate holder, Executor executor, Supplier<T> waiter,

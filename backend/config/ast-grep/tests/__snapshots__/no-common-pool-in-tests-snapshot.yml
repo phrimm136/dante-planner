@@ -12,6 +12,18 @@ snapshots:
       style: primary
       start: 70
       end: 113
+  "class A {\n  @Test\n  void m() {\n    CompletableFuture<String> answer = supplyAsync(() -> read());\n  }\n}\n":
+    labels:
+    - source: supplyAsync(() -> read())
+      style: primary
+      start: 70
+      end: 95
+  "class A {\n  @Test\n  void m() {\n    Executor later = CompletableFuture.delayedExecutor(1, TimeUnit.SECONDS);\n  }\n}\n":
+    labels:
+    - source: CompletableFuture.delayedExecutor(1, TimeUnit.SECONDS)
+      style: primary
+      start: 52
+      end: 106
   "class A {\n  @Test\n  void m() {\n    Executor shared = new CompletableFuture<Void>().defaultExecutor();\n  }\n}\n":
     labels:
     - source: new CompletableFuture<Void>().defaultExecutor()
@@ -24,3 +36,123 @@ snapshots:
       style: primary
       start: 35
       end: 60
+  "class A {\n  @Test\n  void m() {\n    IntStream.range(0, ROUNDS).parallel().forEach(round -> race(round));\n  }\n}\n":
+    labels:
+    - source: IntStream.range(0, ROUNDS).parallel()
+      style: primary
+      start: 35
+      end: 72
+  "class A {\n  @Test\n  void m() {\n    future.acceptEitherAsync(other, value -> record(value));\n  }\n}\n":
+    labels:
+    - source: future.acceptEitherAsync(other, value -> record(value))
+      style: primary
+      start: 35
+      end: 90
+  "class A {\n  @Test\n  void m() {\n    future.applyToEitherAsync(other, value -> value);\n  }\n}\n":
+    labels:
+    - source: future.applyToEitherAsync(other, value -> value)
+      style: primary
+      start: 35
+      end: 83
+  "class A {\n  @Test\n  void m() {\n    future.completeAsync(() -> read());\n  }\n}\n":
+    labels:
+    - source: future.completeAsync(() -> read())
+      style: primary
+      start: 35
+      end: 69
+  "class A {\n  @Test\n  void m() {\n    future.exceptionallyAsync(failure -> fallback());\n  }\n}\n":
+    labels:
+    - source: future.exceptionallyAsync(failure -> fallback())
+      style: primary
+      start: 35
+      end: 83
+  "class A {\n  @Test\n  void m() {\n    future.exceptionallyComposeAsync(failure -> retry());\n  }\n}\n":
+    labels:
+    - source: future.exceptionallyComposeAsync(failure -> retry())
+      style: primary
+      start: 35
+      end: 87
+  "class A {\n  @Test\n  void m() {\n    future.handleAsync((value, failure) -> value);\n  }\n}\n":
+    labels:
+    - source: future.handleAsync((value, failure) -> value)
+      style: primary
+      start: 35
+      end: 80
+  "class A {\n  @Test\n  void m() {\n    future.runAfterBothAsync(other, () -> write());\n  }\n}\n":
+    labels:
+    - source: future.runAfterBothAsync(other, () -> write())
+      style: primary
+      start: 35
+      end: 81
+  "class A {\n  @Test\n  void m() {\n    future.runAfterEitherAsync(other, () -> write());\n  }\n}\n":
+    labels:
+    - source: future.runAfterEitherAsync(other, () -> write())
+      style: primary
+      start: 35
+      end: 83
+  "class A {\n  @Test\n  void m() {\n    future.thenAcceptAsync(value -> record(value));\n  }\n}\n":
+    labels:
+    - source: future.thenAcceptAsync(value -> record(value))
+      style: primary
+      start: 35
+      end: 81
+  "class A {\n  @Test\n  void m() {\n    future.thenAcceptBothAsync(other, (left, right) -> record(left));\n  }\n}\n":
+    labels:
+    - source: future.thenAcceptBothAsync(other, (left, right) -> record(left))
+      style: primary
+      start: 35
+      end: 99
+  "class A {\n  @Test\n  void m() {\n    future.thenApply(value -> value + 1).thenRunAsync(() -> write());\n  }\n}\n":
+    labels:
+    - source: future.thenApply(value -> value + 1).thenRunAsync(() -> write())
+      style: primary
+      start: 35
+      end: 99
+  "class A {\n  @Test\n  void m() {\n    future.thenApplyAsync(value -> value + 1);\n  }\n}\n":
+    labels:
+    - source: future.thenApplyAsync(value -> value + 1)
+      style: primary
+      start: 35
+      end: 76
+  "class A {\n  @Test\n  void m() {\n    future.thenCombineAsync(other, (left, right) -> left + right);\n  }\n}\n":
+    labels:
+    - source: future.thenCombineAsync(other, (left, right) -> left + right)
+      style: primary
+      start: 35
+      end: 96
+  "class A {\n  @Test\n  void m() {\n    future.thenComposeAsync(value -> next(value));\n  }\n}\n":
+    labels:
+    - source: future.thenComposeAsync(value -> next(value))
+      style: primary
+      start: 35
+      end: 80
+  "class A {\n  @Test\n  void m() {\n    future.whenCompleteAsync((value, failure) -> record(value));\n  }\n}\n":
+    labels:
+    - source: future.whenCompleteAsync((value, failure) -> record(value))
+      style: primary
+      start: 35
+      end: 94
+  "class A {\n  @Test\n  void m() {\n    java.util.concurrent.CompletableFuture.supplyAsync(() -> read());\n  }\n}\n":
+    labels:
+    - source: java.util.concurrent.CompletableFuture.supplyAsync(() -> read())
+      style: primary
+      start: 35
+      end: 99
+  "class A {\n  @Test\n  void m() {\n    java.util.concurrent.ForkJoinPool.commonPool().submit(() -> write());\n  }\n}\n":
+    labels:
+    - source: java.util.concurrent.ForkJoinPool.commonPool()
+      style: primary
+      start: 35
+      end: 81
+  "class A {\n  @Test\n  void m() {\n    rows.parallelStream().map(row -> row.id()).toList();\n  }\n}\n":
+    labels:
+    - source: rows.parallelStream()
+      style: primary
+      start: 35
+      end: 56
+  "class A {\n  @Test\n  void m() {\n    runAsync(this::write);\n  }\n}\n":
+    labels:
+    - source: runAsync(this::write)
+      style: primary
+      start: 35
+      end: 56

@@ -11,6 +11,7 @@ import org.danteplanner.backend.planner.repository.PlannerKeywordFilterRepositor
 import org.danteplanner.backend.planner.repository.PlannerModerationRepository;
 import org.danteplanner.backend.planner.repository.PlannerPublicationRepository;
 import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
+import org.danteplanner.backend.support.OwnThread;
 import org.danteplanner.backend.user.api.PurgeableAccount;
 import org.springframework.data.jpa.repository.Query;
 import org.danteplanner.backend.planner.repository.PlannerSubscriptionRepository;
@@ -313,12 +314,12 @@ class DeactivatedOwnerVisibilityIT extends ExclusiveDatabaseSupport {
                 lock.executeQuery().close();
             }
 
-            deactivation = CompletableFuture.runAsync(() -> lifecycleService.deleteAccount(owner.getId()));
+            deactivation = OwnThread.run(() -> lifecycleService.deleteAccount(owner.getId()));
             LockWaits.await(new JdbcTemplate(dataSource), 1, deactivation::isDone,
                     "the deactivation queueing on the holder's lock");
             assertThat(deactivation).as("the deactivation must be held behind the holder's lock").isNotDone();
 
-            publication = CompletableFuture.runAsync(() -> publishingService.publish(owner.getId(), draft.id()));
+            publication = OwnThread.run(() -> publishingService.publish(owner.getId(), draft.id()));
             LockWaits.await(new JdbcTemplate(dataSource), 2, publication::isDone,
                     "the publication queueing on the holder's lock");
 
