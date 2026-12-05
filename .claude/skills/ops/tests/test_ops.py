@@ -515,9 +515,6 @@ class RunTest(RepoCase):
         claimed_path = ops_cli.claim_log_path(self.log_dir, ("tf", "rds"), RUN_MOMENT, (".plan",))
         self.assertEqual(claimed_path.name, f"ops-tf-rds-{STAMP_TEXT}-2.log")
 
-
-class FleetReadTest(RepoCase):
-
     def test_many_claims_in_one_second_do_not_reprobe_the_names_already_taken(self):
         create_attempts = []
         real_open = Path.open
@@ -530,7 +527,9 @@ class FleetReadTest(RepoCase):
         with unittest.mock.patch.object(Path, "open", counted_open):
             claimed_names = [ops_cli.claim_log_path(self.log_dir, ("logs",), RUN_MOMENT).name for _ in range(200)]
         self.assertEqual(len(set(claimed_names)), 200)
-        self.assertLessEqual(len(create_attempts), 2 * 200)
+        self.assertEqual(len(create_attempts), 200)
+
+class FleetReadTest(RepoCase):
 
     def test_nodes_and_app_pass_the_site_and_need_its_stack_initialized(self):
         for command_name, script_path in (("nodes", ops_cli.NODES_SCRIPT), ("app", ops_cli.APP_SCRIPT)):
