@@ -1,5 +1,9 @@
 package org.danteplanner.backend.service;
 
+import org.danteplanner.backend.moderation.service.RestrictionCheckService;
+import org.danteplanner.backend.moderation.api.UnrestrictedMember;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.FakeAccountLocks;
 import org.danteplanner.backend.planner.api.Visibility;
 import org.danteplanner.backend.comment.repository.PlannerCommentStatsRepository;
 import org.danteplanner.backend.comment.repository.PlannerCommentContentRepository;
@@ -52,7 +56,7 @@ import static org.mockito.Mockito.when;
  * the arm that reads the row — the write cannot answer them without holding the answer open across
  * a commit it might not survive.</p>
  */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class CommentCommandServiceNotificationTest {
 
     private static final long PLANNER_OWNER_ID = 41L;
@@ -92,19 +96,19 @@ class CommentCommandServiceNotificationTest {
         service = new CommentCommandService(
                 commentRepository, contentRepository, statsRepository,
                 new CommentQueryService(commentRepository, commentVoteRepository, users,
-                        new PlannerAccessGuard(users, plannerRepository),
+                        new PlannerAccessGuard(plannerRepository),
                         new CommentAccessValidator()),
                 new DomainEventRecorder(domainEventRepository, new ObjectMapper(), event -> { }),
-                new PlannerAccessGuard(users, plannerRepository),
+                new PlannerAccessGuard(plannerRepository),
                 new PlannerStatsService(plannerStatsRepository),
-                Clock.systemUTC());
+                new FakeAccountLocks(users), new RestrictionCheckService(Clock.systemUTC()), Clock.systemUTC());
     }
 
     @Test
     void createComment_WhenTopLevel_RecordsOneCommentReceivedEvent() {
         givenAPublishedPlanner();
         givenEventRowsAreStored();
-        when(commentRepository.insert(any(PlannerComment.class))).thenAnswer(CommentRows.insertedAs(1L));
+        when(commentRepository.insert(any(UnrestrictedMember.class), any(PlannerComment.class))).thenAnswer(CommentRows.insertedAs(1L));
 
         service.createComment(PLANNER_ID, COMMENTER_ID, UUID.randomUUID(),
                 new CreateCommentRequest("Top level", null));
@@ -117,7 +121,7 @@ class CommentCommandServiceNotificationTest {
         givenAPublishedPlanner();
         givenEventRowsAreStored();
         when(commentRepository.findByPublicId(PARENT_PUBLIC_ID)).thenReturn(Optional.of(parent()));
-        when(commentRepository.insert(any(PlannerComment.class))).thenAnswer(CommentRows.insertedAs(101L));
+        when(commentRepository.insert(any(UnrestrictedMember.class), any(PlannerComment.class))).thenAnswer(CommentRows.insertedAs(101L));
 
         service.createComment(PLANNER_ID, COMMENTER_ID, UUID.randomUUID(),
                 new CreateCommentRequest("Reply", PARENT_PUBLIC_ID));
@@ -130,7 +134,7 @@ class CommentCommandServiceNotificationTest {
         givenAPublishedPlanner();
         givenEventRowsAreStored();
         when(commentRepository.findByPublicId(PARENT_PUBLIC_ID)).thenReturn(Optional.of(parent()));
-        when(commentRepository.insert(any(PlannerComment.class))).thenAnswer(CommentRows.insertedAs(101L));
+        when(commentRepository.insert(any(UnrestrictedMember.class), any(PlannerComment.class))).thenAnswer(CommentRows.insertedAs(101L));
 
         service.createReply(PARENT_PUBLIC_ID, COMMENTER_ID, UUID.randomUUID(), "Reply");
 

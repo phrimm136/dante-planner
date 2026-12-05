@@ -1,5 +1,11 @@
 package org.danteplanner.backend.planner.validation;
 
+import org.danteplanner.backend.planner.repository.PlannerLockOutcome;
+import org.danteplanner.backend.support.FakeAccountLocks;
+import org.danteplanner.backend.support.OwnershipRows;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.Proofs;
+
 import org.danteplanner.backend.planner.service.SaveOutcome;
 import org.danteplanner.backend.planner.repository.PlannerContentRepository;
 import tools.jackson.databind.ObjectMapper;
@@ -46,7 +52,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class CategoryChangeFloorRulesTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -82,6 +88,9 @@ class CategoryChangeFloorRulesTest {
     @BeforeEach
     void setUp() {
         lenient().when(contentRepository.replaceAtVersion(any(), anyLong(), any())).thenReturn(1);
+        lenient().when(contentRepository.replacePublishedAtVersion(any(), any(), anyLong(), any())).thenReturn(1);
+        lenient().when(plannerRepository.lock(any())).thenAnswer(
+                invocation -> new PlannerLockOutcome.Locked(Proofs.lockedPlanner(invocation.getArgument(0))));
         GameDataRegistry registry = new GameDataRegistry(new GameDataLoader(MAPPER), STATIC_DATA);
         registry.init();
         PlannerContentValidator contentValidator = new PlannerContentValidator(MAPPER,
@@ -90,13 +99,13 @@ class CategoryChangeFloorRulesTest {
         commandService = new PlannerCommandService(
                 plannerRepository,
                 contentRepository,
-                statsRepository,
+                new FakeAccountLocks(users),
                 null,
                 contentValidator,
                 null,
                 null,
-                new PlannerAccessGuard(users, plannerRepository),
-                new RestrictionCheckService(users, Clock.systemUTC()),
+                new PlannerAccessGuard(plannerRepository),
+                new RestrictionCheckService(Clock.systemUTC()),
                 new PlannerCategoryValidator(),
                 new PlannerLimitValidator(),
                 new PlannerOwnershipValidator(),
@@ -109,6 +118,7 @@ class CategoryChangeFloorRulesTest {
     private StoredPlanner stored(StoredPlanner planner) {
         when(plannerRepository.findAggregateForOwner(planner.id(), owner.getId()))
                 .thenReturn(Optional.of(planner));
+        lenient().when(plannerRepository.findOwnershipById(planner.id())).thenReturn(Optional.of(OwnershipRows.of(planner)));
         return planner;
     }
 

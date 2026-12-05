@@ -1,5 +1,9 @@
 package org.danteplanner.backend.integration;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import org.danteplanner.backend.support.ModerationActions;
+import org.danteplanner.backend.support.AccountRestrictions;
 import org.danteplanner.backend.moderation.api.ModerationActionType;
 import org.danteplanner.backend.moderation.api.ModerationTargetType;
 import org.danteplanner.backend.moderation.entity.ModerationAction;
@@ -23,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import tools.jackson.databind.ObjectMapper;
@@ -68,6 +73,9 @@ class AccountEffectPlacementIT extends ExclusiveDatabaseSupport {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -134,7 +142,7 @@ class AccountEffectPlacementIT extends ExclusiveDatabaseSupport {
     @Test
     void crashWindow_WhenTheEagerHopNeverRuns_TheRelayStillSendsTheNotice() {
         long actionId = transaction().execute(status -> {
-            userRepository.ban(target.getId(), target.getRole(), admin.getId(), Instant.now());
+            AccountRestrictions.ban(jdbcTemplate, target, Instant.now(), admin.getId());
             return recordAction(ModerationAction.builder().actionType(ModerationActionType.BAN).reason("spam"));
         });
         recordEventDirectly("ACCOUNT_SUSPENDED", target,
@@ -164,8 +172,7 @@ class AccountEffectPlacementIT extends ExclusiveDatabaseSupport {
     @Test
     void suspension_WhenLiftedBeforeDispatch_SendsNoNotice() {
         long actionId = transaction().execute(status -> {
-            userRepository.timeOut(target.getId(), target.getRole(),
-                    Instant.now().plus(TIMEOUT_MINUTES, ChronoUnit.MINUTES), Instant.now());
+            AccountRestrictions.timeOut(jdbcTemplate, target, Instant.now().plus(TIMEOUT_MINUTES, ChronoUnit.MINUTES));
             return recordAction(ModerationAction.builder()
                     .actionType(ModerationActionType.TIMEOUT)
                     .durationMinutes(TIMEOUT_MINUTES)
@@ -173,8 +180,7 @@ class AccountEffectPlacementIT extends ExclusiveDatabaseSupport {
         });
         recordEventDirectly("ACCOUNT_SUSPENDED", target,
                 "JSON_OBJECT('userId', " + target.getId() + ", 'actionId', " + actionId + ")");
-        transaction().executeWithoutResult(status ->
-                userRepository.clearTimeout(target.getId(), target.getRole(), Instant.now()));
+        AccountRestrictions.clearTimeout(jdbcTemplate, target);
 
         domainEventRelay.dispatchPendingEvents();
 
@@ -195,7 +201,7 @@ class AccountEffectPlacementIT extends ExclusiveDatabaseSupport {
     }
 
     private long recordAction(ModerationAction.ModerationActionBuilder action) {
-        return moderationActionRepository.insert(action
+        return ModerationActions.insert(entityManager, action
                 .actorId(admin.getId())
                 .targetUuid(target.getPublicId().toString())
                 .targetType(ModerationTargetType.USER)
@@ -226,6 +232,8 @@ class AccountEffectPlacementIT extends ExclusiveDatabaseSupport {
     }
 
     private TransactionTemplate transaction() {
-        return new TransactionTemplate(transactionManager);
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return template;
     }
 }

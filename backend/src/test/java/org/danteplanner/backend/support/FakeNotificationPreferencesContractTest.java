@@ -54,10 +54,9 @@ class FakeNotificationPreferencesContractTest implements NotificationPreferences
     @Test
     void preferencesOf_WhenNeitherSideHoldsSettings_AnswersWhatTheRealServiceCreates() {
         User user = persisted(UsersContract.newUser().build());
-        when(userSettingsRepository.findByUserId(user.getId())).thenReturn(Optional.empty());
+        when(userSettingsRepository.findByUserId(user.getId())).thenReturn(Optional.empty(),
+                Optional.of(UserSettings.builder().userId(user.getId()).build()));
         when(userSettingsRepository.insertDefaults(user.getId())).thenReturn(1);
-        when(userSettingsRepository.findWithLockByUserId(user.getId()))
-                .thenReturn(Optional.of(UserSettings.builder().userId(user.getId()).build()));
         UserSettingsService real = new UserSettingsService(userSettingsRepository, userRepository,
                 new DomainEventRecorder(domainEventRepository, new ObjectMapper(), event -> { }));
 

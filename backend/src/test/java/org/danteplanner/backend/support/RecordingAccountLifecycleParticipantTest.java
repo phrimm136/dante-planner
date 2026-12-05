@@ -5,7 +5,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,10 +23,9 @@ import org.danteplanner.backend.user.validation.RoleChangeValidator;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 @ExtendWith(ScriptedFailuresCheck.class)
 class RecordingAccountLifecycleParticipantTest {
 
@@ -37,14 +35,18 @@ class RecordingAccountLifecycleParticipantTest {
     @Mock
     private UserRepository userRepository;
 
+    private final FakeUsers accounts = new FakeUsers();
+
+    private final FakeAccountLocks accountLocks = new FakeAccountLocks(accounts);
+
     private final List<Object> journal = new ArrayList<>();
     private final RecordingAccountLifecycleParticipant first = new RecordingAccountLifecycleParticipant(journal);
     private final RecordingAccountLifecycleParticipant second = new RecordingAccountLifecycleParticipant(journal);
 
     @Test
     void calls_WhenTheRealLifecycleDeletesAnAccount_RecordEachParticipantBeforeTheSessionsEnd() {
-        when(userRepository.findWithLockById(USER_ID)).thenReturn(Optional.of(TestDataFactory.unsavedUser(USER_ID)));
-        when(userRepository.softDelete(eq(USER_ID), any(), any())).thenReturn(1);
+        accounts.add(TestDataFactory.unsavedUser(USER_ID));
+        when(userRepository.softDelete(AccountMatchers.owned(USER_ID), any(), any())).thenReturn(1);
 
         lifecycle().deleteAccount(USER_ID);
 
@@ -59,8 +61,8 @@ class RecordingAccountLifecycleParticipantTest {
     void calls_WhenTheRealLifecycleReactivatesADeletedAccount_RecordTheReactivation() {
         User user = TestDataFactory.unsavedUser(USER_ID);
         TestDataFactory.softDelete(user, Instant.now(), Instant.now().plus(Duration.ofDays(GRACE_PERIOD_DAYS)));
-        when(userRepository.findWithLockById(USER_ID)).thenReturn(Optional.of(user));
-        when(userRepository.reactivate(eq(USER_ID), any())).thenReturn(1);
+        accounts.add(user);
+        when(userRepository.reactivate(AccountMatchers.deactivated(USER_ID), any())).thenReturn(1);
 
         lifecycle().reactivateAccount(USER_ID);
 
@@ -72,15 +74,15 @@ class RecordingAccountLifecycleParticipantTest {
     void failNext_WhenScripted_FailsOneCallAndThenRecovers() {
         User user = TestDataFactory.unsavedUser(USER_ID);
         TestDataFactory.softDelete(user, Instant.now(), Instant.now().plus(Duration.ofDays(GRACE_PERIOD_DAYS)));
-        when(userRepository.findWithLockById(USER_ID)).thenReturn(Optional.of(user));
-        when(userRepository.reactivate(eq(USER_ID), any())).thenReturn(1);
+        accounts.add(user);
+        when(userRepository.reactivate(AccountMatchers.deactivated(USER_ID), any())).thenReturn(1);
         IllegalStateException down = new IllegalStateException("participant down");
         second.failNext(Event.REACTIVATED, down);
 
         assertThatThrownBy(() -> lifecycle().reactivateAccount(USER_ID))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("participant down");
-        second.accountReactivated(USER_ID);
+        second.accountReactivated(Proofs.deactivatedAccount(USER_ID, Instant.now()));
 
         assertThat(journal).containsExactly(
                 new Call(first, Event.REACTIVATED, USER_ID, null),
@@ -90,7 +92,7 @@ class RecordingAccountLifecycleParticipantTest {
     }
 
     private UserAccountLifecycleService lifecycle() {
-        return new UserAccountLifecycleService(userRepository, List.of(first, second),
+        return new UserAccountLifecycleService(userRepository, accountLocks, List.of(first, second),
                 new RecordingSessionEndHandler(journal), new RoleChangeValidator(userRepository), Clock.systemUTC(), GRACE_PERIOD_DAYS);
     }
 }

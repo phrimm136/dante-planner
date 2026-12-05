@@ -63,7 +63,7 @@ class CommentThreadNotFoundContractTest {
     void setUp() {
         queryService = new CommentQueryService(
                 commentRepository, null, users,
-                new PlannerAccessGuard(users, plannerRepository), new CommentAccessValidator());
+                new PlannerAccessGuard(plannerRepository), new CommentAccessValidator());
         mockMvc = standaloneSetup(new CommentController(queryService, null, null))
                 .setCustomArgumentResolvers(new ViewerArgumentResolver())
                 .setControllerAdvice(new ApiExceptionHandler())

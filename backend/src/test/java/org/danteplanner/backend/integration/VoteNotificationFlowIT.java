@@ -92,12 +92,11 @@ class VoteNotificationFlowIT extends ExclusiveDatabaseSupport {
                 .content("{\"data\":\"test\"}")
                 .published(true)
                 .save(plannerSeeds);
-        plannerRepository.flush();
         entityManager.clear();
     }
 
     private void seedStats(int upvotes, Instant recommendedNotifiedAt) {
-        plannerStatsRepository.save(PlannerStats.builder()
+        plannerSeeds.persist(PlannerStats.builder()
                 .plannerId(testPlanner.id())
                 .upvotes(upvotes)
                 .recommendedNotifiedAt(recommendedNotifiedAt)
@@ -148,7 +147,6 @@ class VoteNotificationFlowIT extends ExclusiveDatabaseSupport {
     void castVote_WhenCrossingThreshold_CreatesNotification() {
         // Arrange - Set planner to 1 vote below threshold
         seedStats(recommendedThreshold - 1, null);
-        plannerStatsRepository.flush();
         entityManager.clear();
 
         // Verify no notification exists before
@@ -181,7 +179,6 @@ class VoteNotificationFlowIT extends ExclusiveDatabaseSupport {
     void castVote_WhenBelowThreshold_NoNotification() {
         // Arrange - Set planner to 2 votes below threshold
         seedStats(recommendedThreshold - 2, null);
-        plannerStatsRepository.flush();
         entityManager.clear();
 
         // Act - Cast vote that doesn't cross threshold
@@ -203,7 +200,6 @@ class VoteNotificationFlowIT extends ExclusiveDatabaseSupport {
     void castVote_WhenExactlyAtThreshold_CreatesNotification() {
         // Arrange - Set planner to 1 vote below threshold
         seedStats(recommendedThreshold - 1, null);
-        plannerStatsRepository.flush();
         entityManager.clear();
 
         // Act - Cast vote that exactly meets threshold
@@ -341,7 +337,6 @@ class VoteNotificationFlowIT extends ExclusiveDatabaseSupport {
     void castVote_WhenCrossingThreshold_CommitsVoteAndNotificationTogether() {
         // Arrange - Set planner to 1 below threshold
         seedStats(recommendedThreshold - 1, null);
-        plannerStatsRepository.flush();
         entityManager.clear();
 
         // Act - Cast vote crossing threshold

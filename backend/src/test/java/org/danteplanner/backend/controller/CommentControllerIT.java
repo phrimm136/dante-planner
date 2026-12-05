@@ -22,6 +22,7 @@ import org.danteplanner.backend.user.repository.UserRepository;
 import org.danteplanner.backend.shared.util.CommentConstants;
 import org.danteplanner.backend.auth.token.JwtTokenService;
 import org.danteplanner.backend.support.AuthCookies;
+import org.danteplanner.backend.support.AccountRows;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -140,9 +141,8 @@ class CommentControllerIT extends SharedMySqlContainerSupport {
         void getComments_WhenLeafAuthorDeactivated_ServesTheLeafWithHiddenBodyAndMaskedNameAndKeepsTheRowContent() throws Exception {
             PlannerComment leaf = StoredComments.save(commentRepository, new JdbcTemplate(dataSource), new PlannerComment(
                     publishedPlanner.id(), otherUser.getId(), null, 0), "still here");
-            transactionTemplate.executeWithoutResult(status ->
-                    userRepository.softDelete(
-                            otherUser.getId(), Instant.now(), Instant.now().plus(Duration.ofDays(30))));
+            AccountRows.softDelete(transactionTemplate, userRepository,
+                    otherUser.getId(), Instant.now(), Instant.now().plus(Duration.ofDays(30)));
 
             mockMvc.perform(get("/api/planner/{id}/comments", publishedPlanner.id()))
                     .andExpect(status().isOk())
@@ -162,9 +162,8 @@ class CommentControllerIT extends SharedMySqlContainerSupport {
                     publishedPlanner.id(), otherUser.getId(), null, 0), "still here");
             PlannerComment reply = StoredComments.save(commentRepository, new JdbcTemplate(dataSource), new PlannerComment(
                     publishedPlanner.id(), testUser.getId(), parent.getId(), 1), "a reply");
-            transactionTemplate.executeWithoutResult(status ->
-                    userRepository.softDelete(
-                            otherUser.getId(), Instant.now(), Instant.now().plus(Duration.ofDays(30))));
+            AccountRows.softDelete(transactionTemplate, userRepository,
+                    otherUser.getId(), Instant.now(), Instant.now().plus(Duration.ofDays(30)));
 
             mockMvc.perform(get("/api/planner/{id}/comments", publishedPlanner.id()))
                     .andExpect(status().isOk())

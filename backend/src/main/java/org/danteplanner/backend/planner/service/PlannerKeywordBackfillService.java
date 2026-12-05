@@ -13,6 +13,7 @@ import org.danteplanner.backend.planner.repository.PlannerKeywordBackfillReposit
 import org.danteplanner.backend.planner.repository.PlannerKeywordBackfillRepository.KeywordColumn;
 import org.danteplanner.backend.planner.repository.PlannerKeywordBackfillRepository.PublishState;
 import org.danteplanner.backend.planner.repository.LockedPlanner;
+import org.danteplanner.backend.planner.repository.PlannerLockOutcome;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.shared.failure.WriteOutcome;
 import org.springframework.stereotype.Service;
@@ -77,22 +78,24 @@ public class PlannerKeywordBackfillService {
     }
 
     private int correctUnderLock(KeywordBackfillRow candidate) {
-        LockedPlanner _ = plannerRepository.lock(candidate.plannerId());
-        return repository.keywordRowOf(candidate.plannerId())
-                .map(row -> correct(row, candidate.syncVersion()))
-                .orElse(0);
-    }
-
-    private int correct(KeywordBackfillRow row, long pageVersion) {
-        return switch (stateOf(row)) {
-            case RowState.Current current -> 0;
-            case RowState.Stale(List<Correction> corrections) -> applied(row.plannerId(), pageVersion, corrections);
+        return switch (plannerRepository.lock(candidate.plannerId())) {
+            case PlannerLockOutcome.Locked(LockedPlanner planner) -> repository.keywordRowOf(candidate.plannerId())
+                    .map(row -> correct(planner, row, candidate.syncVersion()))
+                    .orElse(0);
+            case PlannerLockOutcome.Absent absent -> 0;
         };
     }
 
-    private int applied(UUID plannerId, long pageVersion, List<Correction> corrections) {
+    private int correct(LockedPlanner planner, KeywordBackfillRow row, long pageVersion) {
+        return switch (stateOf(row)) {
+            case RowState.Current current -> 0;
+            case RowState.Stale(List<Correction> corrections) -> applied(planner, pageVersion, corrections);
+        };
+    }
+
+    private int applied(LockedPlanner planner, long pageVersion, List<Correction> corrections) {
         for (Correction correction : corrections) {
-            switch (apply(plannerId, pageVersion, correction)) {
+            switch (apply(planner, pageVersion, correction)) {
                 case APPLIED -> { }
                 case NOTHING -> {
                     return 0;
@@ -102,22 +105,22 @@ public class PlannerKeywordBackfillService {
         return 1;
     }
 
-    private WriteOutcome apply(UUID plannerId, long pageVersion, Correction correction) {
+    private WriteOutcome apply(LockedPlanner planner, long pageVersion, Correction correction) {
         return switch (correction) {
             case Correction.Content(KeywordColumn.Json json) ->
-                    WriteOutcome.of(repository.refreshContentKeywords(plannerId, pageVersion, json.text()));
+                    WriteOutcome.of(repository.refreshContentKeywords(planner, pageVersion, json.text()));
             case Correction.Content(KeywordColumn.Empty empty) ->
-                    WriteOutcome.of(repository.clearContentKeywords(plannerId, pageVersion));
+                    WriteOutcome.of(repository.clearContentKeywords(planner, pageVersion));
             case Correction.FilterRows filterRows -> {
-                plannerCatalogService.syncFilterRows(plannerId);
+                plannerCatalogService.syncFilterRows(planner);
                 yield WriteOutcome.APPLIED;
             }
             case Correction.Catalog(KeywordColumn.Json json) -> {
-                repository.refreshCatalogKeywords(plannerId, json.text());
+                repository.refreshCatalogKeywords(planner, json.text());
                 yield WriteOutcome.APPLIED;
             }
             case Correction.Catalog(KeywordColumn.Empty empty) -> {
-                repository.clearCatalogKeywords(plannerId);
+                repository.clearCatalogKeywords(planner);
                 yield WriteOutcome.APPLIED;
             }
         };

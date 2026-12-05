@@ -46,7 +46,7 @@ class PlannerQueryServiceTest {
 
     @BeforeEach
     void setUp() {
-        PlannerAccessGuard accessGuard = new PlannerAccessGuard(null, plannerRepository);
+        PlannerAccessGuard accessGuard = new PlannerAccessGuard(plannerRepository);
         queryService = new PlannerQueryService(plannerRepository, accessGuard);
 
         testUser = TestDataFactory.unsavedUser(1L);

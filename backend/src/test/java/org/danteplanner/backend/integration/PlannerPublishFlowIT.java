@@ -136,10 +136,10 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
                 .title("Before Edit")
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        TestDataFactory.addToCatalog(catalogService, planner);
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
-        PlannerEntityFilter planted = entityFilterRepository.save(
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
+        PlannerEntityFilter planted = plannerSeeds.persist(
                 new PlannerEntityFilter(ContentEntityType.THEME_PACK, UNREACHABLE_ENTITY_ID,
                         TestDataFactory.firstPublishedAt(planner), planner.id()));
         long filterRowsBefore = entityFilterRows(planner.id());
@@ -339,8 +339,8 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
                 .title("Published Title")
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        TestDataFactory.addToCatalog(catalogService, planner);
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
 
         for (String blank : List.of("", "   ", "<script>alert('xss')</script>")) {
             UpsertPlannerRequest blanking = UpsertRequests.resending(planner)
@@ -369,8 +369,8 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
                 .title("Published Title")
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        TestDataFactory.addToCatalog(catalogService, planner);
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
         UpsertPlannerRequest rename = UpsertRequests.resending(planner)
                 .title("Renamed Title")
                 .status(PlannerStatus.SAVED)
@@ -470,8 +470,8 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
         StoredPlanner planner = TestDataFactory.planner(owner)
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        TestDataFactory.addToCatalog(catalogService, planner);
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
         JsonNode received = ownerCopy(planner.id());
         assertThat(entityFilterRows(planner.id())).isZero();
 
@@ -487,8 +487,8 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
         StoredPlanner planner = TestDataFactory.planner(owner)
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        TestDataFactory.addToCatalog(catalogService, planner);
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
         JsonNode received = ownerCopy(planner.id());
         PlannerEntityFilterId added = new PlannerEntityFilterId(ContentEntityType.IDENTITY, 10102,
                 TestDataFactory.firstPublishedAt(planner), planner.id());
@@ -513,9 +513,9 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
                 .selectedKeywords(Set.of("Sinking"))
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        TestDataFactory.addToCatalog(catalogService, planner);
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
         Instant firstPublishedAt = TestDataFactory.firstPublishedAt(planner);
 
         mockMvc.perform(post("/api/planner/md/{id}/unpublish", planner.id())
@@ -542,14 +542,14 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
         StoredPlanner planner = TestDataFactory.planner(owner)
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        TestDataFactory.addToCatalog(catalogService, planner);
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
         Instant firstPublishedAt = TestDataFactory.firstPublishedAt(planner);
 
         jdbcTemplate.update("UPDATE planner_content SET content = ? WHERE planner_id = UUID_TO_BIN(?)",
                 planner.content().json().replace("{\"id\":\"10101\"", "{\"id\":\"10102\""), planner.id().toString());
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
 
         assertThat(entityFilterRepository.findAll().stream()
                 .filter(row -> row.getPlannerId().equals(planner.id()))
@@ -573,10 +573,10 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
     void publish_WhenStoredContentSelectsAnUnknownKeyword_Returns400UnknownKeywordAndStaysUnpublished() throws Exception {
         StoredPlanner known = TestDataFactory.planner(owner).title("Known Keyword Draft")
                 .selectedKeywords(Set.of("Sinking")).save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(known.id()).build());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(known.id()).build());
         StoredPlanner unknown = TestDataFactory.planner(owner).title("Unknown Keyword Draft")
                 .selectedKeywords(Set.of("Sinking", "NotAKeyword")).save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(unknown.id()).build());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(unknown.id()).build());
 
         mockMvc.perform(post("/api/planner/md/{id}/publish", known.id())
                         .cookie(AuthCookies.accessToken(token))
@@ -596,9 +596,9 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
     private StoredPlanner publishedWithUnknownKeyword(String title) {
         StoredPlanner planner = TestDataFactory.planner(owner).title(title)
                 .selectedKeywords(Set.of("Sinking", "NotAKeyword")).published(true).save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        TestDataFactory.addToCatalog(catalogService, planner);
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
         return stored(planner.id());
     }
 
@@ -626,7 +626,7 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
     void publishWithContent_WhenTheDraftSelectsAnUnknownKeyword_Returns400AndRollsBackTheSave() throws Exception {
         StoredPlanner draft = TestDataFactory.planner(owner).title("Draft Before Publish")
                 .selectedKeywords(Set.of("Sinking")).save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(draft.id()).build());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(draft.id()).build());
         UpsertPlannerRequest publishBody = UpsertRequests.resending(draft)
                 .title("Draft Published With Unknown")
                 .status(PlannerStatus.SAVED)

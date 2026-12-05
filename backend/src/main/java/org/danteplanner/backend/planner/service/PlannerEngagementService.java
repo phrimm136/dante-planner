@@ -16,7 +16,11 @@ import org.danteplanner.backend.shared.freshness.FreshnessScope;
 import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
 import org.danteplanner.backend.shared.outbox.service.DomainEventRecorder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.danteplanner.backend.moderation.api.RestrictionCheck;
+import org.danteplanner.backend.moderation.api.UnrestrictedMember;
+import org.danteplanner.backend.user.api.AccountLocks;
 
 import java.time.Clock;
 import java.util.Map;
@@ -31,7 +35,8 @@ public class PlannerEngagementService {
 
     private final PlannerVoteRepository plannerVoteRepository;
     private final PlannerStatsService plannerStatsService;
-    private final PlannerCatalogService plannerCatalogService;
+    private final AccountLocks accountLocks;
+    private final RestrictionCheck restrictionCheck;
     private final DomainEventRecorder domainEventRecorder;
     private final PlannerAccessGuard accessGuard;
     private final PlannerReports reportService;
@@ -42,7 +47,8 @@ public class PlannerEngagementService {
     public PlannerEngagementService(
             PlannerVoteRepository plannerVoteRepository,
             PlannerStatsService plannerStatsService,
-            PlannerCatalogService plannerCatalogService,
+            AccountLocks accountLocks,
+            RestrictionCheck restrictionCheck,
             DomainEventRecorder domainEventRecorder,
             PlannerAccessGuard accessGuard,
             PlannerReports reportService,
@@ -50,7 +56,8 @@ public class PlannerEngagementService {
             @Value("${planner.recommended-threshold}") int recommendedThreshold) {
         this.plannerVoteRepository = plannerVoteRepository;
         this.plannerStatsService = plannerStatsService;
-        this.plannerCatalogService = plannerCatalogService;
+        this.accountLocks = accountLocks;
+        this.restrictionCheck = restrictionCheck;
         this.domainEventRecorder = domainEventRecorder;
         this.accessGuard = accessGuard;
         this.reportService = reportService;
@@ -58,12 +65,13 @@ public class PlannerEngagementService {
         this.recommendedThreshold = recommendedThreshold;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public VoteResponse castVote(Long userId, UUID plannerId, VoteType voteType) {
+        UnrestrictedMember voter = restrictionCheck.clear(accountLocks.hold(userId));
         StoredPlanner planner = accessGuard.requirePublished(plannerId);
 
         WriteOutcome inserted = WriteOutcome.of(
-                plannerVoteRepository.insertIgnore(userId, plannerId, voteType.name(), clock.instant()));
+                plannerVoteRepository.insertIgnore(voter, plannerId, voteType.name(), clock.instant()));
         switch (inserted) {
             case APPLIED -> plannerStatsService.incrementUpvotes(plannerId);
             case NOTHING -> throw VoteUniquenessValidator.alreadyVoted(plannerId, userId);
@@ -74,7 +82,6 @@ public class PlannerEngagementService {
         int upvotesBefore = upvotesAfter - 1;
 
         if (upvotesAfter == recommendedThreshold) {
-            plannerCatalogService.refreshRecommended(plannerId);
             switch (plannerStatsService.trySetRecommendedNotified(plannerId, recommendedThreshold)) {
                 case APPLIED -> {
                     domainEventRecorder.recordDomainEvent(DomainEventType.PLANNER_RECOMMENDED, plannerId,

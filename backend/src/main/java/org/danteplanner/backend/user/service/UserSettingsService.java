@@ -23,6 +23,8 @@ import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
 import org.danteplanner.backend.shared.freshness.ScopedRead;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -57,7 +59,7 @@ public class UserSettingsService implements NotificationPreferenceProvider {
         return new ScopedRead<>(settings, Set.of(new FreshnessScope.User(userId)));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public UserSettingsResponse updateSettings(Long userId, UpdateUserSettingsRequest request) {
         SettingsChange change = request.change();
         UserSettings settings = getOrCreateEntity(userId);
@@ -77,7 +79,7 @@ public class UserSettingsService implements NotificationPreferenceProvider {
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Preferences preferencesOf(Long userId) {
         return preferencesOf(getOrCreateEntity(userId));
     }
@@ -87,18 +89,23 @@ public class UserSettingsService implements NotificationPreferenceProvider {
                 settings.getNotifyNewPublications());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public UserSettings getOrCreateEntity(Long userId) {
         return userSettingsRepository.findByUserId(userId)
                 .orElseGet(() -> createDefaultSettings(userId));
     }
 
-    private UserSettings createDefaultSettings(Long userId) {
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void insertDefaults(Long userId) {
         WrittenAccount written = WrittenAccount.of(userId,
                 WriteOutcome.of(userSettingsRepository.insertDefaults(userId)));
         FreshnessDeclarations.declare(new FreshnessScope.User(written.userId()));
         log.info("Created default settings for user {}", written.userId());
-        return userSettingsRepository.findWithLockByUserId(written.userId())
+    }
+
+    private UserSettings createDefaultSettings(Long userId) {
+        insertDefaults(userId);
+        return userSettingsRepository.findByUserId(userId)
                 .orElseThrow(() -> new UserNotFoundException(userId));
     }
 }

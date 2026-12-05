@@ -10,7 +10,6 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import org.danteplanner.fixture.moduleboundary.backend.archive.service.ArchivedUserReaderFixture;
 import org.danteplanner.fixture.moduleboundary.backend.comment.service.PlannerCallerFixture;
 import org.danteplanner.fixture.moduleboundary.backend.comment.service.PlannerReaderFixture;
-import org.danteplanner.fixture.moduleboundary.backend.moderation.service.ModerationPolicy;
 import org.danteplanner.fixture.moduleboundary.backend.moderation.service.UserModerationService;
 import org.danteplanner.fixture.moduleboundary.backend.planner.entity.LabeledEnumFixture;
 import org.danteplanner.fixture.moduleboundary.backend.planner.entity.LabeledRecordFixture;
@@ -68,7 +67,7 @@ class FeatureBoundaryRuleTest {
 
     @Test
     void frozenClass_WhenItReachesOnlyTheFrozenModulesInternals_Passes() {
-        JavaClasses fixture = new ClassFileImporter().importClasses(ModerationPolicy.class);
+        JavaClasses fixture = new ClassFileImporter().importClasses(UserModerationService.class);
 
         assertThatCode(() -> FeatureBoundaryTest.modules_meet_only_through_published_apis.check(fixture))
                 .doesNotThrowAnyException();
@@ -141,25 +140,22 @@ class FeatureBoundaryRuleTest {
 
         assertThatThrownBy(() -> FeatureBoundaryTest.frozenInternalEdges_WhenScanned_AreStillLive(fixture))
                 .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("moderation.service.ModerationPolicy");
+                .hasMessageContaining("moderation.service.UserModerationService");
     }
 
     @Test
     void frozenEntry_WhenItsFileReachesOnlyAnotherModulesInternals_FailsNamingTheEntry() {
         JavaClasses fixture = new ClassFileImporter().importClasses(
-                org.danteplanner.fixture.moduleboundary.stale.backend.moderation.service.ModerationPolicy.class,
-                UserModerationService.class);
+                org.danteplanner.fixture.moduleboundary.stale.backend.moderation.service.UserModerationService.class);
 
         assertThatThrownBy(() -> FeatureBoundaryTest.frozenInternalEdges_WhenScanned_AreStillLive(fixture))
                 .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("moderation.service.ModerationPolicy")
-                .hasMessageNotContaining("moderation.service.UserModerationService");
+                .hasMessageContaining("moderation.service.UserModerationService");
     }
 
     @Test
     void frozenEntries_WhenEachFileStillReachesTheFrozenModule_Pass() {
-        JavaClasses fixture = new ClassFileImporter().importClasses(
-                ModerationPolicy.class, UserModerationService.class);
+        JavaClasses fixture = new ClassFileImporter().importClasses(UserModerationService.class);
 
         assertThatCode(() -> FeatureBoundaryTest.frozenInternalEdges_WhenScanned_AreStillLive(fixture))
                 .doesNotThrowAnyException();

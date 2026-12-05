@@ -3,6 +3,7 @@ package org.danteplanner.backend.controller;
 import javax.sql.DataSource;
 
 import jakarta.servlet.http.Cookie;
+import org.danteplanner.backend.support.AccountRestrictions;
 import org.danteplanner.backend.support.PlannerSeeds;
 import org.danteplanner.backend.support.StoredComments;
 import org.danteplanner.backend.integration.SharedMySqlContainerSupport;
@@ -26,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
@@ -173,8 +175,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void timeoutUser_WhenActorBanned_Returns403() throws Exception {
-            transactionTemplate.executeWithoutResult(status ->
-                    userRepository.ban(moderatorUser.getId(), moderatorUser.getRole(), adminUser.getId(), Instant.now()));
+            AccountRestrictions.ban(new JdbcTemplate(dataSource), moderatorUser, Instant.now(), adminUser.getId());
 
             mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withCsrf())
                             .cookie(moderatorCookie())
@@ -185,9 +186,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void timeoutUser_WhenActorTimedOut_Returns403() throws Exception {
-            transactionTemplate.executeWithoutResult(status ->
-                    userRepository.timeOut(
-                            moderatorUser.getId(), moderatorUser.getRole(), Instant.now().plus(1, ChronoUnit.HOURS), Instant.now()));
+            AccountRestrictions.timeOut(new JdbcTemplate(dataSource), moderatorUser, Instant.now().plus(1, ChronoUnit.HOURS));
 
             mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withCsrf())
                             .cookie(moderatorCookie())
@@ -199,8 +198,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
         @Test
         void removeTimeout_WhenActorBanned_Returns403() throws Exception {
             timeoutRegularUser();
-            transactionTemplate.executeWithoutResult(status ->
-                    userRepository.ban(moderatorUser.getId(), moderatorUser.getRole(), adminUser.getId(), Instant.now()));
+            AccountRestrictions.ban(new JdbcTemplate(dataSource), moderatorUser, Instant.now(), adminUser.getId());
 
             mockMvc.perform(post("/api/moderation/user/{suffix}/clear-timeout", regularUser.getUsernameSuffix()).with(withCsrf())
                             .cookie(moderatorCookie())
@@ -506,6 +504,142 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Content violates community guidelines\"}"))
                     .andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Nested
+    class RepeatedPlannerModerationTests {
+
+        private static final String TAKEDOWN_REASON = "{\"reason\":\"Content violates community guidelines\"}";
+
+        private static final String HIDE_REASON = "{\"reason\":\"Low effort planner\"}";
+
+        private String answered(MockHttpServletRequestBuilder request) throws Exception {
+            return mockMvc.perform(request.with(withCsrf()).cookie(moderatorCookie()))
+                    .andExpect(status().isOk())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString();
+        }
+
+        private MockHttpServletRequestBuilder takedown() {
+            return post("/api/moderation/planner/{id}/takedown", testPlanner.id())
+                    .contentType(APPLICATION_JSON)
+                    .content(TAKEDOWN_REASON);
+        }
+
+        private MockHttpServletRequestBuilder hide(String body) {
+            return post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id())
+                    .contentType(APPLICATION_JSON)
+                    .content(body);
+        }
+
+        private MockHttpServletRequestBuilder unhide() {
+            return post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id());
+        }
+
+        private int audits(String actionType) {
+            return new JdbcTemplate(dataSource).queryForObject(
+                    "SELECT COUNT(*) FROM moderation_actions WHERE target_uuid = ? AND action_type = ?",
+                    Integer.class, testPlanner.id().toString(), actionType);
+        }
+
+        @Test
+        void takedownPlanner_WhenRepeated_AnswersTheSameBodyAndAuditsOnce() throws Exception {
+            String first = answered(takedown());
+
+            assertThat(answered(takedown())).isEqualTo(first);
+            assertThat(audits("DELETE_PLANNER")).isOne();
+        }
+
+        @Test
+        void unpublishPlanner_WhenRepeated_AnswersTheSameBodyAndAuditsOnce() throws Exception {
+            String first = answered(put("/api/moderation/planner/{id}/unpublish", testPlanner.id()));
+
+            assertThat(answered(put("/api/moderation/planner/{id}/unpublish", testPlanner.id()))).isEqualTo(first);
+            assertThat(audits("UNPUBLISH_PLANNER")).isOne();
+        }
+
+        @Test
+        void hideFromRecommended_WhenRepeated_AnswersTheSameBodyAndAuditsOnce() throws Exception {
+            String first = answered(hide(HIDE_REASON));
+
+            assertThat(answered(hide(HIDE_REASON))).isEqualTo(first);
+            assertThat(audits("HIDE_FROM_RECOMMENDED")).isOne();
+        }
+
+        @Test
+        void hideFromRecommended_WhenRepeatedWithAnotherReason_KeepsTheFirstReasonAndAuditsOnce() throws Exception {
+            String first = answered(hide(HIDE_REASON));
+
+            assertThat(answered(hide("{\"reason\":\"A different reason\"}"))).isEqualTo(first);
+            assertThat(audits("HIDE_FROM_RECOMMENDED")).isOne();
+            assertThat(new JdbcTemplate(dataSource).queryForObject(
+                    "SELECT hidden_reason FROM planner_moderation WHERE planner_id = UUID_TO_BIN(?)",
+                    String.class, testPlanner.id().toString())).isEqualTo("Low effort planner");
+        }
+
+        @Test
+        void unhideFromRecommended_WhenRepeated_AnswersTheSameBodyAndAuditsOnce() throws Exception {
+            answered(hide(HIDE_REASON));
+            String first = answered(unhide());
+
+            assertThat(answered(unhide())).isEqualTo(first);
+            assertThat(audits("UNHIDE_FROM_RECOMMENDED")).isOne();
+        }
+    }
+
+    @Nested
+    class AlreadyLiftedRestrictionTests {
+
+        private static final String LIFT_REASON = "{\"reason\":\"Appeal upheld, restriction lifted\"}";
+
+        private String answered(String action, Cookie actor) throws Exception {
+            return mockMvc.perform(post("/api/moderation/user/{suffix}/" + action, regularUser.getUsernameSuffix())
+                            .with(withCsrf())
+                            .cookie(actor)
+                            .contentType(APPLICATION_JSON)
+                            .content(LIFT_REASON))
+                    .andExpect(status().isOk())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString();
+        }
+
+        private int audits(String actionType) {
+            return new JdbcTemplate(dataSource).queryForObject(
+                    "SELECT COUNT(*) FROM moderation_actions WHERE target_uuid = ? AND action_type = ?",
+                    Integer.class, regularUser.getPublicId().toString(), actionType);
+        }
+
+        private int events() {
+            return new JdbcTemplate(dataSource).queryForObject(
+                    "SELECT COUNT(*) FROM domain_events WHERE aggregate_id = UUID_TO_BIN(?)",
+                    Integer.class, regularUser.getPublicId().toString());
+        }
+
+        @Test
+        void unbanUser_WhenTheUserWasNeverBanned_AnswersTheUnbanBodyAndAuditsNothing() throws Exception {
+            String unchanged = answered("unban", adminCookie());
+
+            assertThat(audits("UNBAN")).isZero();
+            assertThat(events()).isZero();
+
+            answered("ban", adminCookie());
+            assertThat(answered("unban", adminCookie())).isEqualTo(unchanged);
+            assertThat(audits("UNBAN")).isOne();
+        }
+
+        @Test
+        void removeTimeout_WhenTheUserWasNeverTimedOut_AnswersTheClearBodyAndAuditsNothing() throws Exception {
+            String unchanged = answered("clear-timeout", moderatorCookie());
+
+            assertThat(audits("CLEAR_TIMEOUT")).isZero();
+            assertThat(events()).isZero();
+
+            timeoutRegularUser();
+            assertThat(answered("clear-timeout", moderatorCookie())).isEqualTo(unchanged);
+            assertThat(audits("CLEAR_TIMEOUT")).isOne();
         }
     }
 

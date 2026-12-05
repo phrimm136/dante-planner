@@ -114,9 +114,9 @@ class PlannerKeywordFacetIT extends ExclusiveDatabaseSupport {
                 .selectedKeywords(keywords)
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        TestDataFactory.addToCatalog(catalogService, planner);
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
         return planner;
     }
 
@@ -131,9 +131,9 @@ class PlannerKeywordFacetIT extends ExclusiveDatabaseSupport {
                         + "\"comprehensiveGiftIds\":[],\"floorSelections\":[]}")
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(empty.id()).build());
-        TestDataFactory.addToCatalog(catalogService, empty);
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, empty.id());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(empty.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, empty);
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, empty.id());
 
         mockMvc.perform(get("/api/planner/md/published").param("identity", "10101"))
                 .andExpect(status().isOk())
@@ -351,10 +351,10 @@ class PlannerKeywordFacetIT extends ExclusiveDatabaseSupport {
                 .content(TestDataFactory.withSelectedKeywords(TestDataFactory.VALID_CONTENT, contentKeywords))
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        TestDataFactory.addToCatalog(catalogService, planner);
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
         clearColumns(planner.id());
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
         return planner;
     }
 
@@ -414,7 +414,7 @@ class PlannerKeywordFacetIT extends ExclusiveDatabaseSupport {
                 planner.id().toString());
         jdbc().update("UPDATE planner_catalog SET selected_keywords = '[\"Sinking\"]' WHERE planner_id = UUID_TO_BIN(?)",
                 planner.id().toString());
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
         assertThat(indexedKeywords(planner.id())).containsExactly("Sinking");
 
         runBackfill();
@@ -429,7 +429,7 @@ class PlannerKeywordFacetIT extends ExclusiveDatabaseSupport {
         StoredPlanner planner = publishedWithoutColumn("Backfill Legacy Column", List.of("ChargeLoad"));
         jdbc().update("UPDATE planner_content SET selected_keywords = '[\"ChargeLoad\"]' WHERE planner_id = UUID_TO_BIN(?)",
                 planner.id().toString());
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
         assertThat(indexedKeywords(planner.id())).containsExactly("ChargeLoad");
 
         runBackfill();
@@ -510,9 +510,9 @@ class PlannerKeywordFacetIT extends ExclusiveDatabaseSupport {
                 .content(TestDataFactory.VALID_CONTENT.replace("{\"id\":\"10101\"", "{\"id\":\"10102\""))
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(without.id()).build());
-        TestDataFactory.addToCatalog(catalogService, without);
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, without.id());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(without.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, without);
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, without.id());
 
         mockMvc.perform(get("/api/planner/md/published").param("q", "bleed").param("identity", "10101"))
                 .andExpect(status().isOk())
@@ -556,8 +556,8 @@ class PlannerKeywordFacetIT extends ExclusiveDatabaseSupport {
                 .firstPublishedAt(firstPublishedAt)
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        TestDataFactory.addToCatalog(catalogService, planner);
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
     }
 }

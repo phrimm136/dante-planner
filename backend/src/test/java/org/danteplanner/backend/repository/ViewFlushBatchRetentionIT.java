@@ -87,7 +87,7 @@ class ViewFlushBatchRetentionIT extends ExclusiveDatabaseSupport {
     void applyBatch_WhenItsKeptRecordIsReplayedAfterAPurge_AddsNoViews() {
         User owner = TestDataFactory.createTestUser(userRepository, "view-batch-retention@example.com");
         StoredPlanner planner = TestDataFactory.planner(owner).published(true).save(plannerSeeds);
-        plannerStatsRepository.save(PlannerStats.builder().plannerId(planner.id()).viewCount(5).build());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).viewCount(5).build());
         UUID pending = batch(daysAgo(30));
 
         purgeExpired(Set.of(pending));

@@ -4,9 +4,12 @@ import java.util.function.Supplier;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import org.danteplanner.backend.support.UsersRoleChangeContract;
+import org.danteplanner.backend.user.api.AccountLocks;
 import org.danteplanner.backend.user.api.Users;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
@@ -23,11 +26,19 @@ class UsersRoleChangeContractIT extends ExclusiveDatabaseSupport implements User
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
-    private TransactionTemplate transactionTemplate;
+    private AccountLocks accountLocks;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Override
     public Users users() {
         return users;
+    }
+
+    @Override
+    public AccountLocks accountLocks() {
+        return accountLocks;
     }
 
     @Override
@@ -42,6 +53,8 @@ class UsersRoleChangeContractIT extends ExclusiveDatabaseSupport implements User
 
     @Override
     public <T> T inTransaction(Supplier<T> work) {
-        return transactionTemplate.execute(status -> work.get());
+        TransactionTemplate serializable = new TransactionTemplate(transactionManager);
+        serializable.setIsolationLevel(TransactionDefinition.ISOLATION_SERIALIZABLE);
+        return serializable.execute(status -> work.get());
     }
 }

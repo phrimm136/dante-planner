@@ -154,7 +154,9 @@ class PlannerAuthorJoinIT extends SharedMySqlContainerSupport {
                 "SELECT user_id FROM planner WHERE id = UUID_TO_BIN(?)", Long.class, planner.id().toString()))
                 .isEqualTo(owner.getId());
         assertThat(plannerRepository.findIdsByUserId(owner.getId())).containsExactly(planner.id());
-        assertThat(plannerRepository.countActiveByUserId(owner.getId())).isEqualTo(1);
+        Long active = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM planner p JOIN planner_content c"
+                + " ON c.planner_id = p.id WHERE p.user_id = ? AND c.deleted_at IS NULL", Long.class, owner.getId());
+        assertThat(active).isEqualTo(1);
         assertThat(plannerRepository.findOwnerSummaries(owner.getId(), PageRequest.of(0, 20))
                 .map(PlannerSummaryRow::getId).getContent())
                 .containsExactly(planner.id());

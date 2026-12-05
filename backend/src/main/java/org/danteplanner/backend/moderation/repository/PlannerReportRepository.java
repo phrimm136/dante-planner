@@ -1,33 +1,27 @@
 package org.danteplanner.backend.moderation.repository;
 
+import org.springframework.data.repository.Repository;
 import org.danteplanner.backend.moderation.entity.PlannerReport;
-import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.stereotype.Repository;
-import org.springframework.util.Assert;
 
-import java.util.Collection;
+import org.danteplanner.backend.user.api.PurgeableAccount;
+
 import java.util.UUID;
 
-@Repository
-public interface PlannerReportRepository extends JpaRepository<PlannerReport, Long> {
+public interface PlannerReportRepository extends Repository<PlannerReport, Long>, PlannerReportInserts {
 
     boolean existsByUserIdAndPlannerId(Long userId, UUID plannerId);
 
     long countByPlannerId(UUID plannerId);
 
     /**
-     * Hard-delete sweep by planner ids (user account deletion): reports carry a
-     * no-action FK to the planner core, so they must go before the core cascade.
+     * Hard-delete sweep by owner (user account deletion): reports carry a no-action FK to the
+     * planner core, so they must go before the core cascade.
      */
     @Modifying
-    @Query("DELETE FROM PlannerReport r WHERE r.plannerId IN :plannerIds")
-    void deleteAllByPlannerIds(@Param("plannerIds") Collection<UUID> plannerIds);
-
-    default PlannerReport insert(PlannerReport report) {
-        Assert.isNull(report.getId(), "insert() takes new rows only");
-        return save(report);
-    }
+    @Query(value = "DELETE r FROM planner o STRAIGHT_JOIN planner_reports r ON r.planner_id = o.id"
+            + " WHERE o.user_id = :#{#purged.userId()}", nativeQuery = true)
+    int deleteAllOnPlannersOf(@Param("purged") PurgeableAccount purged);
 }

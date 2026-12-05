@@ -141,8 +141,11 @@ class AuditedTimestampIT extends SharedMySqlContainerSupport {
 
     @Test
     void newComment_WhenTheClockIsFixed_IsStampedWithItsInstant() {
-        Long id = transactionTemplate.execute(status -> commentRepository.insert(
-                new PlannerComment(planner.id(), owner.getId(), null, 0)).getId());
+        Long id = transactionTemplate.execute(status -> {
+            PlannerComment comment = new PlannerComment(planner.id(), owner.getId(), null, 0);
+            entityManager.persist(comment);
+            return comment.getId();
+        });
 
         PlannerComment stored = commentRepository.findById(id).orElseThrow();
 
@@ -161,7 +164,8 @@ class AuditedTimestampIT extends SharedMySqlContainerSupport {
 
     @Test
     void newSubscription_WhenTheClockIsFixed_IsStampedWithItsInstant() {
-        subscriptionService.createSubscription(owner.getId(), planner.id());
+        plannerSeeds.asOwner(owner.getId(), planner.id(),
+                (member, locked) -> subscriptionService.createSubscription(locked, member));
 
         PlannerSubscription stored = subscriptionRepository
                 .findById(new PlannerSubscriptionId(owner.getId(), planner.id())).orElseThrow();
@@ -170,8 +174,8 @@ class AuditedTimestampIT extends SharedMySqlContainerSupport {
 
     @Test
     void newCommentReport_WhenTheClockIsFixed_IsStampedWithItsInstant() {
-        PlannerComment comment = commentRepository.save(
-                new PlannerComment(planner.id(), owner.getId(), null, 0));
+        PlannerComment comment = new PlannerComment(planner.id(), owner.getId(), null, 0);
+        transactionTemplate.executeWithoutResult(status -> entityManager.persist(comment));
         PlannerCommentReport report = new PlannerCommentReport(comment.getId(), owner.getId(), "SPAM");
 
         transactionTemplate.executeWithoutResult(status -> entityManager.persist(report));
@@ -266,8 +270,8 @@ class AuditedTimestampIT extends SharedMySqlContainerSupport {
         Instant before = lastModifiedAt(planner.id());
         clock.set(LATER);
 
-        transactionTemplate.executeWithoutResult(status ->
-                publicationRepository.setOwnerNotifications(planner.id(), NotificationSetting.OFF));
+        plannerSeeds.underLock(planner.id(),
+                locked -> publicationRepository.setOwnerNotifications(locked, NotificationSetting.OFF));
 
         StoredPlanner stored = plannerRepository.findAggregate(planner.id()).orElseThrow();
         assertThat(stored.ownerNotifications()).isEqualTo(NotificationSetting.OFF);

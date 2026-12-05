@@ -1,4 +1,8 @@
 package org.danteplanner.backend.service;
+import org.danteplanner.backend.moderation.service.RestrictionCheckService;
+import org.danteplanner.backend.moderation.api.UnrestrictedMember;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.FakeAccountLocks;
 import org.danteplanner.backend.planner.api.Visibility;
 import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
@@ -74,7 +78,7 @@ import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
  * Unit tests for the comment service layer.
  * Tests CRUD operations and the one-time upvote.
  */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class CommentServiceLayerTest {
 
     private static final long PLANNER_OWNER_ID = 41L;
@@ -121,17 +125,17 @@ class CommentServiceLayerTest {
     void setUp() {
         queryService = new CommentQueryService(
                 commentRepository, commentVoteRepository, users,
-                new PlannerAccessGuard(users, plannerRepository),
+                new PlannerAccessGuard(plannerRepository),
                 new CommentAccessValidator());
         commandService = new CommentCommandService(
                 commentRepository, contentRepository, statsRepository, queryService,
                 new DomainEventRecorder(domainEventRepository, new ObjectMapper(), event -> { }),
-                new PlannerAccessGuard(users, plannerRepository),
+                new PlannerAccessGuard(plannerRepository),
                 new PlannerStatsService(plannerStatsRepository),
-                Clock.systemUTC());
+                new FakeAccountLocks(users), new RestrictionCheckService(Clock.systemUTC()), Clock.systemUTC());
         engagementService = new CommentEngagementService(
                 contentRepository, statsRepository, commentVoteRepository, queryService,
-                null);
+                null, new FakeAccountLocks(users), new RestrictionCheckService(Clock.systemUTC()));
 
         testUser = TestDataFactory.unsavedUser(UserRole.NORMAL);
 
@@ -171,7 +175,7 @@ class CommentServiceLayerTest {
             AtomicReference<PlannerComment> persisted = new AtomicReference<>();
             when(plannerRepository.findThread(plannerId))
                 .thenReturn(Optional.of(new PlannerThread(plannerId, PLANNER_OWNER_ID, Visibility.SHOWN)));
-            when(commentRepository.insert(any(PlannerComment.class)))
+            when(commentRepository.insert(any(UnrestrictedMember.class), any(PlannerComment.class)))
                     .thenAnswer(i -> {
                         PlannerComment c = CommentRows.insertedAs(100L).answer(i);
                         persisted.set(c);
@@ -186,7 +190,7 @@ class CommentServiceLayerTest {
             PlannerComment stored = persisted.get();
             assertThat(stored.getPlannerId()).isEqualTo(plannerId);
             assertThat(stored.getUserId()).isEqualTo(testUser.getId());
-            verify(contentRepository).insertContent(stored.getId(), "Test comment");
+            verify(contentRepository).insertContent(any(UnrestrictedMember.class), eq(stored.getId()), eq("Test comment"));
             assertThat(stored.getDepth()).isEqualTo(0);
             assertThat(stored.getParentCommentId()).isNull();
             assertThat(response.id()).isEqualTo(stored.getPublicId());
@@ -206,7 +210,7 @@ class CommentServiceLayerTest {
                 .thenReturn(Optional.of(new PlannerThread(plannerId, PLANNER_OWNER_ID, Visibility.SHOWN)));
             when(commentRepository.findByPublicId(parentPublicId))
                     .thenReturn(Optional.of(parentComment));
-            when(commentRepository.insert(any(PlannerComment.class)))
+            when(commentRepository.insert(any(UnrestrictedMember.class), any(PlannerComment.class)))
                     .thenAnswer(i -> {
                         PlannerComment c = CommentRows.insertedAs(101L).answer(i);
                         persisted.set(c);
@@ -219,7 +223,7 @@ class CommentServiceLayerTest {
 
             // Assert
             PlannerComment stored = persisted.get();
-            verify(contentRepository).insertContent(stored.getId(), "Reply comment");
+            verify(contentRepository).insertContent(any(UnrestrictedMember.class), eq(stored.getId()), eq("Reply comment"));
             assertThat(stored.getDepth()).isEqualTo(1);
             assertThat(stored.getParentCommentId()).isEqualTo(50L);
             assertThat(response.id()).isEqualTo(stored.getPublicId());
@@ -268,7 +272,7 @@ class CommentServiceLayerTest {
                 .thenReturn(Optional.of(new PlannerThread(plannerId, PLANNER_OWNER_ID, Visibility.SHOWN)));
             when(commentRepository.findByPublicId(parentPublicId))
                     .thenReturn(Optional.of(depth5Parent));
-            when(commentRepository.insert(any(PlannerComment.class)))
+            when(commentRepository.insert(any(UnrestrictedMember.class), any(PlannerComment.class)))
                     .thenAnswer(i -> {
                         PlannerComment c = CommentRows.insertedAs(102L).answer(i);
                         persisted.set(c);
@@ -300,14 +304,14 @@ class CommentServiceLayerTest {
 
             UpdateCommentRequest request = new UpdateCommentRequest("Updated content");
             when(commentRepository.findByPublicId(commentPublicId)).thenReturn(Optional.of(comment));
-            when(contentRepository.edit(any(), any(), any())).thenReturn(1);
+            when(contentRepository.edit(any(), any(), any(), any())).thenReturn(1);
 
             // Act
             UpdateCommentResponse response = commandService.updateComment(commentPublicId, testUser.getId(), request);
 
             // Assert
             assertThat(response.editedAt()).isNotNull();
-            verify(contentRepository).edit(100L, "Updated content", response.editedAt());
+            verify(contentRepository).edit(any(UnrestrictedMember.class), eq(100L), eq("Updated content"), eq(response.editedAt()));
         }
 
         @Test
@@ -315,7 +319,7 @@ class CommentServiceLayerTest {
             UUID commentPublicId = UUID.randomUUID();
             when(commentRepository.findByPublicId(commentPublicId)).thenReturn(Optional.of(
                     CommentRows.live(100L, commentPublicId, plannerId, testUser.getId(), "Original", null, 0)));
-            when(contentRepository.edit(any(), any(), any())).thenReturn(0);
+            when(contentRepository.edit(any(), any(), any(), any())).thenReturn(0);
             FreshnessDeclarations.begin();
             try {
                 assertRejected(() -> commandService.updateComment(
@@ -519,20 +523,20 @@ class CommentServiceLayerTest {
         void castUpvote_WhenVoteCast_ReportsTheReReadCount() {
             UUID commentPublicId = UUID.randomUUID();
             givenALiveComment(commentPublicId);
-            when(commentVoteRepository.insertIgnore(10L, testUser.getId(), "UP")).thenReturn(1);
+            when(commentVoteRepository.insertIgnore(any(UnrestrictedMember.class), eq(10L), eq("UP"))).thenReturn(1);
             when(statsRepository.upvoteCountOf(10L)).thenReturn(8);
 
             var response = engagementService.castUpvote(commentPublicId, testUser.getId());
 
             assertThat(response.upvoteCount()).isEqualTo(8);
-            verify(statsRepository).incrementUpvoteCount(10L);
+            verify(statsRepository).incrementUpvoteCount(any(UnrestrictedMember.class), eq(10L));
         }
 
         @Test
         void castUpvote_WhenTheVoteIsAlreadyStored_IsRefusedAndCountsNothing() {
             UUID commentPublicId = UUID.randomUUID();
             givenALiveComment(commentPublicId);
-            when(commentVoteRepository.insertIgnore(10L, testUser.getId(), "UP")).thenReturn(0);
+            when(commentVoteRepository.insertIgnore(any(UnrestrictedMember.class), eq(10L), eq("UP"))).thenReturn(0);
 
             assertRejected(() -> engagementService.castUpvote(commentPublicId, testUser.getId()))
                     .withCode("VOTE_ALREADY_EXISTS")

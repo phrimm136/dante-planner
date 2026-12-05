@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import ch.qos.logback.classic.Level;
@@ -89,6 +90,7 @@ class CommentVoteRaceIT extends SharedMySqlContainerSupport {
     void setUp() {
         jdbc = new JdbcTemplate(dataSource);
         transaction = new TransactionTemplate(transactionManager);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         author = TestDataFactory.createTestUser(userRepository, "vote-race-author@example.com");
         first = TestDataFactory.createTestUser(userRepository, "vote-race-first@example.com");
         second = TestDataFactory.createTestUser(userRepository, "vote-race-second@example.com");

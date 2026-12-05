@@ -24,6 +24,9 @@ import org.danteplanner.backend.config.TestConfig;
 import org.danteplanner.backend.planner.entity.PlannerKeywords;
 import org.danteplanner.backend.planner.service.PlannerEngagementService;
 import org.danteplanner.backend.support.PlannerSeeds;
+import org.danteplanner.backend.support.FilterRowsSync;
+import org.danteplanner.backend.user.api.PurgeableAccount;
+import org.danteplanner.backend.support.Proofs;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
@@ -126,7 +129,7 @@ class MySQLIT extends SharedMySqlContainerSupport {
                         startLatch.await();
 
                         PlannerVote vote = new PlannerVote(user.getId(), testPlanner.id(), VoteType.UP);
-                        voteRepository.save(vote);
+                        plannerSeeds.persist(vote);
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     } catch (RuntimeException e) {
@@ -250,13 +253,13 @@ class MySQLIT extends SharedMySqlContainerSupport {
         @Test
         void uniqueConstraint_WhenDuplicateVote_ThrowsException() {
             PlannerVote vote1 = new PlannerVote(testUser.getId(), testPlanner.id(), VoteType.UP);
-            voteRepository.save(vote1);
+            plannerSeeds.persist(vote1);
 
             // Try to create duplicate vote - will hit MySQL constraint
             PlannerVote vote2 = new PlannerVote(testUser.getId(), testPlanner.id(), VoteType.UP);
 
             assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status -> {
-                voteRepository.save(vote2);
+                plannerSeeds.persist(vote2);
                 entityManager.flush();
             }))
                     .hasMessageContaining("Duplicate entry"); // MySQL-specific error message
@@ -337,14 +340,15 @@ class MySQLIT extends SharedMySqlContainerSupport {
 
             // Sentinel and the leaving user both voted on sharedPlanner -> collision on (user_id, planner_id).
             // The leaving user also voted on soloPlanner -> must be reassigned cleanly.
-            voteRepository.save(new PlannerVote(sentinel.getId(), sharedPlanner.id(), VoteType.UP));
-            voteRepository.save(new PlannerVote(leaving.getId(), sharedPlanner.id(), VoteType.UP));
-            voteRepository.save(new PlannerVote(leaving.getId(), soloPlanner.id(), VoteType.UP));
+            plannerSeeds.persist(new PlannerVote(sentinel.getId(), sharedPlanner.id(), VoteType.UP));
+            plannerSeeds.persist(new PlannerVote(leaving.getId(), sharedPlanner.id(), VoteType.UP));
+            plannerSeeds.persist(new PlannerVote(leaving.getId(), soloPlanner.id(), VoteType.UP));
 
             // Replicates the hard-delete vote step: drop collisions, then reassign the rest.
-            transactionTemplate.executeWithoutResult(status -> {
-                voteRepository.deleteVotesCollidingWithSentinel(leaving.getId(), sentinel.getId());
-                voteRepository.reassignUserVotes(leaving.getId(), sentinel.getId());
+            FilterRowsSync.readCommitted(transactionTemplate.getTransactionManager()).executeWithoutResult(status -> {
+                PurgeableAccount purged = Proofs.purgeableAccount(leaving.getId());
+                voteRepository.deleteVotesCollidingWithSentinel(purged, sentinel.getId());
+                voteRepository.reassignUserVotes(purged, sentinel.getId());
             });
 
             assertThat(voteRepository.findByUserIdAndPlannerId(leaving.getId(), sharedPlanner.id())).isEmpty();

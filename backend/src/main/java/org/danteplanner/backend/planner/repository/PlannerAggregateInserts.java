@@ -4,5 +4,5 @@ import org.danteplanner.backend.planner.entity.PlannerContent;
 
 public interface PlannerAggregateInserts {
 
-    void insertSatellites(PlannerContent content);
+    void insertSatellites(LockedPlanner planner, PlannerContent content);
 }

@@ -2,6 +2,7 @@ package org.danteplanner.backend.planner.precondition;
 
 import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.planner.exception.PlannerConcurrentWriteException;
+import org.danteplanner.backend.planner.exception.PlannerIdCollisionException;
 import org.danteplanner.backend.planner.exception.PlannerForbiddenException;
 import org.danteplanner.backend.planner.api.PlannerMiss;
 import org.danteplanner.backend.planner.api.PlannerNotFoundException;
@@ -69,14 +70,12 @@ public class PlannerOwnershipValidator {
     }
 
     @Parsed
-    public record AvailableId(UUID plannerId) {
+    public record OwnLive(UUID plannerId) {
 
-        private static AvailableId parse(UUID id, Long userId, Option<StoredOwner> stored) {
+        private static OwnLive parse(UUID id, Long userId, Option<StoredOwner> stored) {
             return switch (stored) {
-                case Option.Some<StoredOwner>(StoredOwner owner) when owner.isUser(userId) && owner.isLive() -> {
-                    log.warn("Planner {} is already live for user {} - a concurrent first save created it", id, userId);
-                    throw new PlannerConcurrentWriteException(id);
-                }
+                case Option.Some<StoredOwner>(StoredOwner owner) when owner.isUser(userId) && owner.isLive() ->
+                        new OwnLive(id);
                 case Option.Some<StoredOwner>(StoredOwner owner) when owner.isUser(userId) -> {
                     log.warn("Planner {} is soft-deleted for user {} - cannot recreate", id, userId);
                     throw absent(id);
@@ -85,21 +84,12 @@ public class PlannerOwnershipValidator {
                     log.warn("Planner {} exists but belongs to another user (ID collision)", id);
                     throw new PlannerForbiddenException(id);
                 }
-                case Option.Some<StoredOwner> foreignDeleted -> new AvailableId(id);
-                case Option.None<StoredOwner> vacant -> new AvailableId(id);
+                case Option.Some<StoredOwner> foreignDeleted -> throw new PlannerIdCollisionException(id);
+                case Option.None<StoredOwner> vacant -> {
+                    log.warn("Planner {} was neither claimed nor found for user {}", id, userId);
+                    throw new PlannerConcurrentWriteException(id);
+                }
             };
-        }
-    }
-
-    @Parsed
-    public record UpsertableId(UUID plannerId) {
-
-        private static UpsertableId parse(UUID id, Long userId, Option<StoredOwner> stored) {
-            if (stored instanceof Option.Some<StoredOwner>(StoredOwner owner) && owner.isUser(userId) && owner.isLive()) {
-                return new UpsertableId(id);
-            }
-            AvailableId available = AvailableId.parse(id, userId, stored);
-            return new UpsertableId(available.plannerId());
         }
     }
 
@@ -115,12 +105,8 @@ public class PlannerOwnershipValidator {
         return LiveOwned.parse(id, userId, ownership.map(StoredOwner::from));
     }
 
-    public AvailableId requireIdAvailable(UUID id, Long userId, Option<PlannerOwnershipRow> ownership) {
-        return AvailableId.parse(id, userId, ownership.map(StoredOwner::from));
-    }
-
-    public UpsertableId requireUpsertableId(UUID id, Long userId, Option<PlannerOwnershipRow> ownership) {
-        return UpsertableId.parse(id, userId, ownership.map(StoredOwner::from));
+    public OwnLive requireOwnLive(UUID id, Long userId, Option<PlannerOwnershipRow> ownership) {
+        return OwnLive.parse(id, userId, ownership.map(StoredOwner::from));
     }
 
     private static PlannerNotFoundException absent(UUID id) {

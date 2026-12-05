@@ -1,5 +1,12 @@
 package org.danteplanner.backend.support;
 
+import org.danteplanner.backend.planner.repository.PlannerCatalogRepository;
+import org.danteplanner.backend.planner.repository.PlannerLockOutcome;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+
+import org.danteplanner.backend.planner.service.PlannerCatalogService;
+
 import org.danteplanner.backend.planner.api.Visibility;
 import java.time.Duration;
 import java.time.Instant;
@@ -44,6 +51,11 @@ class RecordingNotificationsTest {
     private static final UUID PLANNER_ID = UUID.randomUUID();
     private static final long OWNER_ID = 7L;
     private static final String TITLE = "Recommended Planner";
+
+    @Mock
+
+    private PlannerCatalogRepository catalogRepository;
+
 
     @Mock
     private PlannerRepository plannerRepository;
@@ -107,9 +119,14 @@ class RecordingNotificationsTest {
     private void recommend() {
         EffectPushQueue pushes = new EffectPushQueue(
                 new SsePublisher(sender, new ObjectMapper(), new SimpleMeterRegistry()));
-        new PlannerRecommendedEffect(plannerRepository, notifications, new DomainEventPayloadReader(new ObjectMapper()))
+        new PlannerRecommendedEffect(plannerRepository, recommendedRefresh(), notifications, new DomainEventPayloadReader(new ObjectMapper()))
                 .applyEffect(DomainEvent.of(DomainEventType.PLANNER_RECOMMENDED, PLANNER_ID,
                         "{\"ownerId\":" + OWNER_ID + "}"), pushes);
         pushes.flush();
+    }
+
+    private PlannerCatalogService recommendedRefresh() {
+        lenient().when(plannerRepository.lock(any())).thenReturn(new PlannerLockOutcome.Absent());
+        return new PlannerCatalogService(catalogRepository, plannerRepository, null, null, null, null, null, 10);
     }
 }

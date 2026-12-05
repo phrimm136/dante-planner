@@ -7,6 +7,7 @@ import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.auth.token.JwtTokenService;
 import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.LockWaits;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
 import org.danteplanner.backend.support.AuthCookies;
@@ -27,6 +28,9 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
@@ -149,52 +153,147 @@ class PlannerUpsertConflictIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void upsert_WhenTwoFirstSavesOfOneIdRace_OneCreatesAndTheOtherIsRefusedLeavingOneRowPerTable() throws Exception {
+    void upsert_WhenTwoFirstSavesOfOneIdRace_TheLoserAnswersAsTheSameSaveSentAfterTheWinner() throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(2);
-        int collisions = 0;
+        List<String> defects = new ArrayList<>();
         try {
             for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
                 UUID id = UUID.randomUUID();
-                String body = objectMapper.writeValueAsString(UpsertRequests.draft().id(id.toString()).build());
+                List<String> titles = attempt % 2 == 0 ? List.of("First save", "First save")
+                        : List.of("First save A", "First save B");
                 CyclicBarrier barrier = new CyclicBarrier(2);
-                Future<MockHttpServletResponse> a = pool.submit(() -> firstSave(barrier, id, body));
-                Future<MockHttpServletResponse> b = pool.submit(() -> firstSave(barrier, id, body));
+                Future<MockHttpServletResponse> a = pool.submit(() -> firstSave(barrier, id, titles.get(0)));
+                Future<MockHttpServletResponse> b = pool.submit(() -> firstSave(barrier, id, titles.get(1)));
                 List<MockHttpServletResponse> responses = List.of(
                         Hang.get(a, "the first racing create"), Hang.get(b, "the second racing create"));
 
-                assertThat(responses).extracting(MockHttpServletResponse::getStatus)
-                        .as("attempt %d", attempt)
-                        .containsExactlyInAnyOrder(201, 409);
-                MockHttpServletResponse loser = responses.get(0).getStatus() == 409 ? responses.get(0) : responses.get(1);
-                String code = objectMapper.readTree(loser.getContentAsString()).path("code").asString();
-                assertThat(code).as("attempt %d", attempt).isIn("UUID_COLLISION", "SYNC_CONFLICT", "CONCURRENT_WRITE");
-                if (code.equals("UUID_COLLISION")) {
-                    collisions++;
+                List<Integer> created = responses.stream().map(MockHttpServletResponse::getStatus)
+                        .filter(status -> status == 201).toList();
+                if (created.size() != 1) {
+                    defects.add(attempt + ": statuses " + responses.stream().map(this::answer).toList());
+                    continue;
+                }
+                int winner = responses.get(0).getStatus() == 201 ? 0 : 1;
+                String raced = answer(responses.get(1 - winner));
+                String sequential = sequentialAnswer(titles.get(winner), titles.get(1 - winner));
+                if (!raced.equals(sequential)) {
+                    defects.add(attempt + ": the loser answered " + raced + ", sent after the winner " + sequential);
                 }
                 for (String table : List.of("planner", "planner_content", "planner_publication",
                         "planner_moderation", "planner_stats")) {
                     String key = table.equals("planner") ? "id" : "planner_id";
-                    assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE " + key
-                            + " = UUID_TO_BIN(?)", Integer.class, id.toString()))
-                            .as("attempt %d: rows in %s", attempt, table)
-                            .isOne();
+                    int rows = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE " + key
+                            + " = UUID_TO_BIN(?)", Integer.class, id.toString());
+                    if (rows != 1) {
+                        defects.add(attempt + ": " + rows + " rows in " + table);
+                    }
                 }
             }
         } finally {
             pool.shutdownNow();
         }
-        assertThat(collisions)
-                .as("attempts where both creates passed the ownership read before either committed")
-                .isPositive();
+        assertThat(defects).isEmpty();
     }
 
-    private MockHttpServletResponse firstSave(CyclicBarrier barrier, UUID id, String body) throws Exception {
+    @Test
+    void upsert_WhenAnotherUsersFirstSaveOfTheIdIsUncommitted_WaitsForItAndAnswersForbiddenOnceItCommits()
+            throws Exception {
+        User other = TestDataFactory.createTestUser(userRepository, "claim-winner@example.com");
+        UUID id = UUID.randomUUID();
+        Future<MockHttpServletResponse> loser;
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            try (Connection winner = jdbcTemplate.getDataSource().getConnection()) {
+                winner.setAutoCommit(false);
+                try (PreparedStatement claim = winner.prepareStatement("INSERT INTO planner (id, user_id, planner_type,"
+                        + " created_at) VALUES (UUID_TO_BIN(?), ?, 'MIRROR_DUNGEON', CURRENT_TIMESTAMP(6))")) {
+                    claim.setString(1, id.toString());
+                    claim.setLong(2, other.getId());
+                    claim.executeUpdate();
+                }
+                loser = LockWaits.waiting(LockWaits.holding(winner), pool, () -> {
+                    try {
+                        return save(id, "Second");
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                }, "the loser's claim waiting on the uncommitted winner");
+                assertThat(loser).as("the loser's INSERT IGNORE waits for the winner's commit").isNotDone();
+                try (PreparedStatement content = winner.prepareStatement(CONTENT_ROW)) {
+                    content.setString(1, id.toString());
+                    content.executeUpdate();
+                }
+                winner.commit();
+            }
+
+            assertThat(answer(Hang.get(loser, "the loser after the winner commits"))).isEqualTo("403 PLANNER_FORBIDDEN");
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(ownerOf(id)).isEqualTo(other.getId());
+    }
+
+    @Test
+    void upsert_WhenAnotherUsersPlannerIsLockedByItsOwnersPurge_AnswersForbiddenWithoutWaitingOnTheRow()
+            throws Exception {
+        User other = TestDataFactory.createTestUser(userRepository, "purged-owner@example.com");
+        StoredPlanner foreign = TestDataFactory.createTestPlanner(plannerSeeds, other, false);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try (Connection purge = jdbcTemplate.getDataSource().getConnection()) {
+            purge.setAutoCommit(false);
+            try (PreparedStatement lock = purge.prepareStatement(
+                    "SELECT planner_id FROM planner_content WHERE planner_id = UUID_TO_BIN(?) FOR UPDATE")) {
+                lock.setString(1, foreign.id().toString());
+                lock.executeQuery().close();
+            }
+            Future<MockHttpServletResponse> save = pool.submit(() -> save(foreign.id(), "Collision"));
+
+            assertThat(answer(Hang.get(save, "the foreign save while the owner's rows are locked")))
+                    .isEqualTo("403 PLANNER_FORBIDDEN");
+            purge.rollback();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static final String CONTENT_ROW = "INSERT INTO planner_content (planner_id, title, status, category,"
+            + " content, content_schema_version, game_content_version, sync_version, last_modified_at)"
+            + " VALUES (UUID_TO_BIN(?), 'Winner', 'DRAFT', '5F', '{}', 2, 6, 1, CURRENT_TIMESTAMP(6))";
+
+    private Long ownerOf(UUID id) {
+        return jdbcTemplate.queryForObject("SELECT user_id FROM planner WHERE id = UUID_TO_BIN(?)", Long.class,
+                id.toString());
+    }
+
+    private String sequentialAnswer(String winnerTitle, String loserTitle) throws Exception {
+        UUID fresh = UUID.randomUUID();
+        MockHttpServletResponse first = save(fresh, winnerTitle);
+        assertThat(first.getStatus()).as("the sequential first save creates").isEqualTo(201);
+        return answer(save(fresh, loserTitle));
+    }
+
+    private String answer(MockHttpServletResponse response) {
+        try {
+            return response.getStatus() + " " + (response.getStatus() >= 400
+                    ? objectMapper.readTree(response.getContentAsString()).path("code").asString()
+                    : "");
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private MockHttpServletResponse firstSave(CyclicBarrier barrier, UUID id, String title) throws Exception {
         Hang.await(barrier, "both creates reaching the barrier");
+        return save(id, title);
+    }
+
+    private MockHttpServletResponse save(UUID id, String title) throws Exception {
         return mockMvc.perform(put("/api/planner/md/{id}", id)
                         .cookie(AuthCookies.accessToken(token))
                         .with(withCsrf())
                         .contentType(APPLICATION_JSON)
-                        .content(body))
+                        .content(objectMapper.writeValueAsString(
+                                UpsertRequests.draft().id(id.toString()).title(title).build())))
                 .andReturn().getResponse();
     }
 

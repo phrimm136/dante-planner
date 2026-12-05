@@ -15,7 +15,7 @@ public final class RecommendedSql {
     public static final String REFRESH_RECOMMENDED =
             "UPDATE planner_catalog c" + LEFT_JOINS
                     + " SET c.recommended = " + PREDICATE
-                    + " WHERE c.planner_id = :plannerId";
+                    + " WHERE c.planner_id = :#{#planner.id()}";
 
     public static final String RESTORE_ALL_OWNED_BY =
             "INSERT INTO planner_catalog"
@@ -27,7 +27,7 @@ public final class RecommendedSql {
                     + " JOIN planner_content c ON c.planner_id = p.id"
                     + " JOIN planner_publication pub ON pub.planner_id = p.id"
                     + LEFT_JOINS
-                    + " WHERE p.user_id = :userId"
+                    + " WHERE p.user_id = :#{#planners.ownerId()}"
                     + " AND pub.published = TRUE"
                     + " AND c.deleted_at IS NULL"
                     + " AND m.taken_down_at IS NULL";

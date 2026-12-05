@@ -278,10 +278,8 @@ class UserSettingsServiceTest {
         void getOrCreateEntity_WhenNotFound_CreatesNew() {
             // Arrange
             when(userSettingsRepository.findByUserId(testUser.getId()))
-                    .thenReturn(Optional.empty());
+                    .thenReturn(Optional.empty(), Optional.of(existingSettings));
             when(userSettingsRepository.insertDefaults(testUser.getId())).thenReturn(1);
-            when(userSettingsRepository.findWithLockByUserId(testUser.getId()))
-                    .thenReturn(Optional.of(existingSettings));
 
             // Act
             UserSettings result = userSettingsService.getOrCreateEntity(testUser.getId());
@@ -301,9 +299,8 @@ class UserSettingsServiceTest {
 
     @Test
     void preferencesOf_WhenTheUserHasNoSettingsRow_DeclaresTheUsersScope() {
-        when(userSettingsRepository.findByUserId(7L)).thenReturn(Optional.empty());
+        when(userSettingsRepository.findByUserId(7L)).thenReturn(Optional.empty(), Optional.of(existingSettings));
         when(userSettingsRepository.insertDefaults(7L)).thenReturn(1);
-        when(userSettingsRepository.findWithLockByUserId(7L)).thenReturn(Optional.of(existingSettings));
         FreshnessDeclarations.begin();
         try {
             userSettingsService.preferencesOf(7L);

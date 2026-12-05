@@ -5,15 +5,18 @@ import java.util.UUID;
 import org.danteplanner.backend.planner.repository.LockedPlanner;
 import org.danteplanner.backend.shared.lock.LockOrder.LockRequest;
 import org.danteplanner.backend.shared.lock.LockOrder.Mode;
+import org.danteplanner.backend.support.ProofScope;
 import org.danteplanner.backend.support.Proofs;
 import org.danteplanner.backend.user.api.HeldAccount;
 import org.danteplanner.backend.user.api.OwnedAccount;
 import org.danteplanner.backend.user.api.UserRole;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@ExtendWith(ProofScope.class)
 class LockWitnessTest {
 
     private static final long USER_ID = 5L;

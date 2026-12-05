@@ -15,9 +15,6 @@ public interface UserSettingsRepository extends JpaRepository<UserSettings, Long
 
     Optional<UserSettings> findByUserId(Long userId);
 
-    @Query(value = "SELECT * FROM user_settings WHERE user_id = :userId FOR UPDATE", nativeQuery = true)
-    Optional<UserSettings> findWithLockByUserId(@Param("userId") Long userId);
-
     @Modifying
     @Query(value = "INSERT INTO user_settings (user_id) SELECT u.id FROM users u WHERE u.id = :userId "
             + "ON DUPLICATE KEY UPDATE user_id = user_settings.user_id", nativeQuery = true)

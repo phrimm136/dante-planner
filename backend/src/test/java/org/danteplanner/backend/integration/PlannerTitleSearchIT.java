@@ -99,9 +99,9 @@ class PlannerTitleSearchIT extends ExclusiveDatabaseSupport {
                 .selectedKeywords(keywords)
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        TestDataFactory.addToCatalog(catalogService, planner);
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
     }
 
     // title-search-ngram
@@ -275,7 +275,7 @@ class PlannerTitleSearchIT extends ExclusiveDatabaseSupport {
     // list-recency-sort
     @Test
     void listRecencySort_WhenBrowsing_ListsNewestFirst() throws Exception {
-        catalogRepository.deleteAll();
+        plannerSeeds.execute("DELETE FROM planner_catalog");
         Instant now = Instant.now();
         for (int i = 0; i < 3; i++) {
             StoredPlanner planner = TestDataFactory.planner(owner)
@@ -283,8 +283,8 @@ class PlannerTitleSearchIT extends ExclusiveDatabaseSupport {
                     .published(true)
                     .firstPublishedAt(now.minus(3 - i, ChronoUnit.HOURS))
                     .save(plannerSeeds);
-            statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-            TestDataFactory.addToCatalog(catalogService, planner);
+            plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+            TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
         }
 
         mockMvc.perform(get("/api/planner/md/published"))

@@ -96,23 +96,23 @@ public class PlannerKeywordBackfillRepository {
                 plannerId.toString()).stream().findFirst();
     }
 
-    public int refreshContentKeywords(UUID plannerId, long readVersion, String keywords) {
+    public int refreshContentKeywords(LockedPlanner planner, long readVersion, String keywords) {
         return jdbc.update("UPDATE planner_content SET selected_keywords = ? WHERE planner_id = UUID_TO_BIN(?)"
-                + CURRENT_LIVE_ROW, keywords, plannerId.toString(), readVersion);
+                + CURRENT_LIVE_ROW, keywords, planner.id().toString(), readVersion);
     }
 
-    public int refreshCatalogKeywords(UUID plannerId, String keywords) {
+    public int refreshCatalogKeywords(LockedPlanner planner, String keywords) {
         return jdbc.update("UPDATE planner_catalog SET selected_keywords = ? WHERE planner_id = UUID_TO_BIN(?)",
-                keywords, plannerId.toString());
+                keywords, planner.id().toString());
     }
 
-    public int clearContentKeywords(UUID plannerId, long readVersion) {
+    public int clearContentKeywords(LockedPlanner planner, long readVersion) {
         return jdbc.update("UPDATE planner_content SET selected_keywords = NULL WHERE planner_id = UUID_TO_BIN(?)"
-                + CURRENT_LIVE_ROW, plannerId.toString(), readVersion);
+                + CURRENT_LIVE_ROW, planner.id().toString(), readVersion);
     }
 
-    public int clearCatalogKeywords(UUID plannerId) {
+    public int clearCatalogKeywords(LockedPlanner planner) {
         return jdbc.update("UPDATE planner_catalog SET selected_keywords = NULL WHERE planner_id = UUID_TO_BIN(?)",
-                plannerId.toString());
+                planner.id().toString());
     }
 }

@@ -22,7 +22,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -123,11 +122,11 @@ class PlannerFilterRebuildIT extends ExclusiveDatabaseSupport {
                 .published(true)
                 .save(plannerSeeds);
 
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
         long entityRowsAfterFirstBuild = entityFilterRepository.count();
         assertThat(entityRowsAfterFirstBuild).isPositive();
 
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
 
         assertThat(entityFilterRepository.count()).isEqualTo(entityRowsAfterFirstBuild);
         assertThat(keywordFilterRepository.findAll())
@@ -141,13 +140,13 @@ class PlannerFilterRebuildIT extends ExclusiveDatabaseSupport {
                 .selectedKeywords(Set.of("Sinking"))
                 .published(true)
                 .save(plannerSeeds);
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
         assertThat(storedKeywords(planner)).containsExactly("Sinking");
 
         new JdbcTemplate(dataSource).update(
                 "UPDATE planner_content SET selected_keywords = '[\"sinking\"]' WHERE planner_id = UUID_TO_BIN(?)",
                 planner.id().toString());
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
 
         assertThat(storedKeywords(planner))
                 .as("the case-insensitive key holds one spelling, and the rebuild compares by binary collation")
@@ -160,7 +159,7 @@ class PlannerFilterRebuildIT extends ExclusiveDatabaseSupport {
                 .selectedKeywords(Set.of("Sinking", "Combustion"))
                 .published(true)
                 .save(plannerSeeds);
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
         Set<String> before = indexedRows(planner);
         assertThat(before).contains("IDENTITY:10101", "EGO_GIFT:9001");
 
@@ -170,7 +169,7 @@ class PlannerFilterRebuildIT extends ExclusiveDatabaseSupport {
                         .replace("\"selectedGiftIds\":[\"9001\"]", "\"selectedGiftIds\":[\"9003\"]")
                         .replace("{\"id\":\"10101\"", "{\"id\":\"10102\""),
                 "[\"Burst\", \"Combustion\"]", planner.id().toString());
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
 
         StoredPlanner changed = plannerRepository.findAggregate(planner.id()).orElseThrow();
         assertThat(indexedRows(changed))
@@ -193,7 +192,7 @@ class PlannerFilterRebuildIT extends ExclusiveDatabaseSupport {
                 .published(true)
                 .save(plannerSeeds);
 
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
 
         Set<String> expected = extractor
                 .extract(objectMapper.readTree(planner.content().json()), MDCategory.fromValue(planner.content().category()))
@@ -223,7 +222,7 @@ class PlannerFilterRebuildIT extends ExclusiveDatabaseSupport {
                 .content(content)
                 .save(plannerSeeds);
 
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
 
         Set<Integer> gifts = entityFilterRepository.findAll().stream()
                 .filter(f -> f.getPlannerId().equals(planner.id()))
@@ -266,7 +265,7 @@ class PlannerFilterRebuildIT extends ExclusiveDatabaseSupport {
                 .published(true)
                 .save(plannerSeeds);
 
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
 
         assertThat(indexedRows(planner))
                 .doesNotContain("THEME_PACK:1006", "EGO_GIFT:9004")
@@ -283,7 +282,7 @@ class PlannerFilterRebuildIT extends ExclusiveDatabaseSupport {
                 .published(true)
                 .save(plannerSeeds);
 
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
 
         assertThat(indexedRows(planner))
                 .contains("THEME_PACK:1006", "EGO_GIFT:9004")
@@ -299,7 +298,7 @@ class PlannerFilterRebuildIT extends ExclusiveDatabaseSupport {
                     .published(true)
                     .save(plannerSeeds);
 
-            FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+            FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
 
             Set<String> rendered = IntStream.range(0, gameDataRegistry.floorRules().floorCount(category))
                     .boxed()
@@ -313,8 +312,7 @@ class PlannerFilterRebuildIT extends ExclusiveDatabaseSupport {
     }
 
     private void callProcedure(StoredPlanner planner, int floorCount) {
-        new TransactionTemplate(transactionManager).executeWithoutResult(
-                status -> entityFilterRepository.rebuildPlannerFilters(planner.id(), floorCount));
+        plannerSeeds.underLock(planner.id(), locked -> entityFilterRepository.rebuildPlannerFilters(locked, floorCount));
     }
 
     private static Set<String> floorRows(int fromFloor, int toFloor) {
@@ -376,7 +374,7 @@ class PlannerFilterRebuildIT extends ExclusiveDatabaseSupport {
                 .published(true)
                 .save(plannerSeeds);
 
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
 
         assertThat(indexedRows(planner))
                 .contains("IDENTITY:10101", "EGO:20101", "EGO_GIFT:9001")
@@ -392,7 +390,7 @@ class PlannerFilterRebuildIT extends ExclusiveDatabaseSupport {
                 .published(true)
                 .save(plannerSeeds);
 
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
 
         assertThat(indexedRows(planner))
                 .filteredOn(row -> row.startsWith("THEME_PACK:") || row.startsWith("EGO_GIFT:"))
@@ -402,14 +400,14 @@ class PlannerFilterRebuildIT extends ExclusiveDatabaseSupport {
     }
 
     @Test
-    void floorScopeOf_WhenReadInsideARebuildTransaction_HoldsOffACategoryChangeUntilCommit() throws Exception {
+    void syncFilterRows_WhenItsTransactionHoldsThePlannerLock_HoldsOffACategoryChangeUntilCommit() throws Exception {
         StoredPlanner planner = TestDataFactory.planner(owner)
                 .category("5F")
                 .content(FIFTEEN_FLOORS)
                 .published(true)
                 .save(plannerSeeds);
 
-        new TransactionTemplate(transactionManager).executeWithoutResult(rebuild -> {
+        plannerSeeds.underLock(planner.id(), locked -> {
             assertThat(entityFilterRepository.floorScopeOf(planner.id())).isPresent();
 
             assertThatThrownBy(() -> changeCategory(planner, "15F"))

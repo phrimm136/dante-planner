@@ -1,5 +1,14 @@
 package org.danteplanner.backend.planner.service;
 
+import org.danteplanner.backend.shared.lock.LockOrder;
+
+import org.danteplanner.backend.user.api.UserRole;
+import org.danteplanner.backend.user.api.DeactivatedAccount;
+import org.danteplanner.backend.user.api.OwnedAccount;
+import org.danteplanner.backend.planner.repository.LockedPlanner;
+import org.danteplanner.backend.planner.repository.LockedPlanners;
+import org.danteplanner.backend.support.Proofs;
+import org.danteplanner.backend.support.ProofScope;
 import org.danteplanner.backend.planner.repository.ContentWrite;
 import org.danteplanner.backend.planner.repository.StoredPlanner.StoredContent;
 import java.time.Instant;
@@ -22,7 +31,6 @@ import org.danteplanner.backend.planner.validation.floor.FloorRules;
 import org.danteplanner.backend.support.MockCalls;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,6 +41,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -42,13 +51,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class PlannerCatalogServiceTest {
+
+    private static final Instant PURGE_AT = Instant.parse("2027-01-01T00:00:00Z");
+
 
     private static final FloorRuleTable TABLE = new GameDataLoader(new ObjectMapper())
             .loadFloorRules(Path.of("../static/data/plannerFloorRules.json"));
@@ -75,25 +89,19 @@ class PlannerCatalogServiceTest {
 
     @BeforeEach
     void setUp() {
-        TransactionSynchronizationManager.initSynchronization();
         catalogService = new PlannerCatalogService(catalogRepository, plannerRepository, statsRepository,
                 entityFilterRepository, keywordFilterRepository, new FloorRules(TestDataFactory.gameDataRegistry()),
                 new ObjectMapper(), THRESHOLD);
-    }
-
-    @AfterEach
-    void tearDown() {
-        TransactionSynchronizationManager.clearSynchronization();
     }
 
     @Test
     void onBecameVisible_WhenCalled_AddsTheRowAndSyncsTheFilters() {
         StoredPlanner planner = loadedPlanner();
 
-        catalogService.onBecameVisible(planner,
+        catalogService.onBecameVisible(Proofs.lockedPlanner(planner.id()), planner,
                         new PlannerPublishValidator().requirePublishable(planner), (Publication.Published) planner.publication());
 
-        verify(catalogRepository).insert(any(PlannerCatalog.class));
+        verify(catalogRepository).insert(any(), any(PlannerCatalog.class));
         verifySynced(planner.id());
     }
 
@@ -101,9 +109,9 @@ class PlannerCatalogServiceTest {
     void onBecameInvisible_WhenCalled_RemovesTheRowAndClearsTheFilters() {
         UUID plannerId = UUID.randomUUID();
 
-        catalogService.onBecameInvisible(plannerId);
+        catalogService.onBecameInvisible(Proofs.lockedPlanner(plannerId));
 
-        verify(catalogRepository).deleteByPlannerId(plannerId);
+        verify(catalogRepository).deleteByPlannerId(lockOf(plannerId));
         verifyCleared(plannerId);
     }
 
@@ -111,10 +119,11 @@ class PlannerCatalogServiceTest {
     void accountDeactivated_WhenCalled_WithdrawsAndClearsEachPlannersFilters() {
         List<UUID> published = List.of(UUID.randomUUID(), UUID.randomUUID());
         when(plannerRepository.findPublishedIdsOwnedBy(OWNER_ID)).thenReturn(published);
+        when(plannerRepository.lockAllOwnedBy(any(OwnedAccount.class))).thenAnswer(invocation -> locked(published));
 
-        catalogService.accountDeactivated(OWNER_ID);
+        catalogService.accountDeactivated(Proofs.ownedAccount(OWNER_ID, UserRole.NORMAL));
 
-        verify(catalogRepository).withdrawAllOwnedBy(OWNER_ID);
+        verify(catalogRepository).withdrawAllOwnedBy(any());
         published.forEach(this::verifyCleared);
     }
 
@@ -123,36 +132,41 @@ class PlannerCatalogServiceTest {
         List<UUID> published = List.of(UUID.randomUUID(), UUID.randomUUID());
         when(plannerRepository.findPublishedIdsOwnedBy(OWNER_ID)).thenReturn(published);
         published.forEach(id -> when(plannerRepository.existsPublishedById(id)).thenReturn(true));
+        when(plannerRepository.lockAllOwnedBy(any(DeactivatedAccount.class))).thenAnswer(invocation -> locked(published));
 
-        catalogService.accountReactivated(OWNER_ID);
+        catalogService.accountReactivated(Proofs.deactivatedAccount(OWNER_ID, PURGE_AT));
 
-        verify(catalogRepository).restoreAllOwnedBy(OWNER_ID, THRESHOLD);
-        published.forEach(id -> verify(entityFilterRepository).rebuildPlannerFilters(id, 0));
+        verify(catalogRepository).restoreAllOwnedBy(any(), eq(THRESHOLD));
+        published.forEach(id -> verify(entityFilterRepository).rebuildPlannerFilters(lockOf(id), eq(0)));
     }
 
     @Test
     void accountDeactivated_WhenCalled_LocksTheOwnersContentRowsBeforeAnyPlannerStatement() {
-        catalogService.accountDeactivated(OWNER_ID);
+        when(plannerRepository.lockAllOwnedBy(any(OwnedAccount.class))).thenAnswer(invocation -> locked(List.of()));
+
+        catalogService.accountDeactivated(Proofs.ownedAccount(OWNER_ID, UserRole.NORMAL));
 
         assertThat(MockCalls.inOrder(plannerRepository, catalogRepository, statsRepository,
-                entityFilterRepository, keywordFilterRepository)).startsWith("lockContentOwnedBy");
+                entityFilterRepository, keywordFilterRepository)).startsWith("lockAllOwnedBy");
     }
 
     @Test
     void accountReactivated_WhenCalled_LocksTheOwnersContentRowsBeforeAnyPlannerStatement() {
-        catalogService.accountReactivated(OWNER_ID);
+        when(plannerRepository.lockAllOwnedBy(any(DeactivatedAccount.class))).thenAnswer(invocation -> locked(List.of()));
+
+        catalogService.accountReactivated(Proofs.deactivatedAccount(OWNER_ID, PURGE_AT));
 
         assertThat(MockCalls.inOrder(plannerRepository, catalogRepository, statsRepository,
-                entityFilterRepository, keywordFilterRepository)).startsWith("lockContentOwnedBy");
+                entityFilterRepository, keywordFilterRepository)).startsWith("lockAllOwnedBy");
     }
 
     @Test
     void refreshRecommended_WhenCalled_PassesTheThreshold() {
         UUID plannerId = UUID.randomUUID();
 
-        catalogService.refreshRecommended(plannerId);
+        catalogService.refreshRecommended(Proofs.lockedPlanner(plannerId));
 
-        verify(catalogRepository).refreshRecommended(plannerId, THRESHOLD);
+        verify(catalogRepository).refreshRecommended(lockOf(plannerId), eq(THRESHOLD));
     }
 
     @Test
@@ -161,11 +175,12 @@ class PlannerCatalogServiceTest {
         StoredContent stored = before.content();
         StoredPlanner after = saved(before, "Renamed", stored.category(), stored.keywords(), stored.json());
 
-        catalogService.onVisibleEditCommitted(before, after);
+        catalogService.onVisibleEditCommitted(Proofs.lockedPlanner(before.id()), before, after);
 
-        verify(catalogRepository).copyScalars(before.id(), "Renamed", stored.category(), stored.keywords());
+        verify(catalogRepository).copyScalars(lockOf(before.id()), eq("Renamed"), eq(stored.category()), eq(stored.keywords()));
         verifyNotSynced();
-        assertThat(TransactionSynchronizationManager.getSynchronizations()).isEmpty();
+        assertThat(TransactionSynchronizationManager.getSynchronizations())
+                .filteredOn(synchronization -> !(synchronization instanceof LockOrder.Binding)).isEmpty();
     }
 
     @Test
@@ -198,7 +213,7 @@ class PlannerCatalogServiceTest {
         StoredPlanner before = loadedPlanner();
         StoredContent stored = before.content();
 
-        catalogService.onVisibleEditCommitted(before, saved(before, stored.title(), stored.category(),
+        catalogService.onVisibleEditCommitted(Proofs.lockedPlanner(before.id()), before, saved(before, stored.title(), stored.category(),
                 stored.keywords(), " " + stored.json().replace(",", " , ") + " "));
 
         verifyNotSynced();
@@ -218,9 +233,9 @@ class PlannerCatalogServiceTest {
         when(plannerRepository.existsPublishedById(plannerId)).thenReturn(true);
         stubScope(plannerId, PlannerType.REFRACTED_RAILWAY, "RR_PLACEHOLDER");
 
-        catalogService.syncFilterRows(plannerId);
+        catalogService.syncFilterRows(Proofs.lockedPlanner(plannerId));
 
-        verify(entityFilterRepository).rebuildPlannerFilters(plannerId, 0);
+        verify(entityFilterRepository).rebuildPlannerFilters(lockOf(plannerId), eq(0));
         verify(entityFilterRepository, never()).deleteByPlannerId(any());
         verify(keywordFilterRepository, never()).deleteByPlannerId(any());
     }
@@ -229,22 +244,22 @@ class PlannerCatalogServiceTest {
     void syncFilterRows_WhenThePlannerIsNotVisible_ClearsBothFilterTablesWithoutRebuilding() {
         UUID plannerId = UUID.randomUUID();
 
-        catalogService.syncFilterRows(plannerId);
+        catalogService.syncFilterRows(Proofs.lockedPlanner(plannerId));
 
         verifyCleared(plannerId);
         verify(entityFilterRepository, never()).rebuildPlannerFilters(any(), anyInt());
     }
 
     @Test
-    void syncFilterRows_WhenThePlannerIsNotVisible_LocksItsContentRowBeforeClearing() {
+    void syncFilterRows_WhenThePlannerIsNotVisible_ReadsItsScopeBeforeClearing() {
         UUID plannerId = UUID.randomUUID();
 
-        catalogService.syncFilterRows(plannerId);
+        catalogService.syncFilterRows(Proofs.lockedPlanner(plannerId));
 
         InOrder order = inOrder(entityFilterRepository, plannerRepository);
         order.verify(entityFilterRepository).floorScopeOf(plannerId);
         order.verify(plannerRepository).existsPublishedById(plannerId);
-        order.verify(entityFilterRepository).deleteByPlannerId(plannerId);
+        order.verify(entityFilterRepository).deleteByPlannerId(lockOf(plannerId));
     }
 
     @Test
@@ -253,9 +268,9 @@ class PlannerCatalogServiceTest {
         when(plannerRepository.existsPublishedById(plannerId)).thenReturn(true);
         stubScope(plannerId, PlannerType.MIRROR_DUNGEON, "10F");
 
-        catalogService.syncFilterRows(plannerId);
+        catalogService.syncFilterRows(Proofs.lockedPlanner(plannerId));
 
-        verify(entityFilterRepository).rebuildPlannerFilters(plannerId, TABLE.floorCount(MDCategory.F10));
+        verify(entityFilterRepository).rebuildPlannerFilters(lockOf(plannerId), eq(TABLE.floorCount(MDCategory.F10)));
     }
 
     @Test
@@ -264,9 +279,9 @@ class PlannerCatalogServiceTest {
         when(plannerRepository.existsPublishedById(plannerId)).thenReturn(true);
         when(entityFilterRepository.floorScopeOf(plannerId)).thenReturn(Optional.empty());
 
-        catalogService.syncFilterRows(plannerId);
+        catalogService.syncFilterRows(Proofs.lockedPlanner(plannerId));
 
-        verify(entityFilterRepository).rebuildPlannerFilters(plannerId, 0);
+        verify(entityFilterRepository).rebuildPlannerFilters(lockOf(plannerId), eq(0));
     }
 
     @Test
@@ -275,7 +290,7 @@ class PlannerCatalogServiceTest {
         when(plannerRepository.existsPublishedById(plannerId)).thenReturn(true);
         stubScope(plannerId, PlannerType.MIRROR_DUNGEON, "20F");
 
-        assertThatThrownBy(() -> catalogService.syncFilterRows(plannerId))
+        assertThatThrownBy(() -> catalogService.syncFilterRows(Proofs.lockedPlanner(plannerId)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Unknown MDCategory value: 20F");
 
@@ -283,19 +298,31 @@ class PlannerCatalogServiceTest {
     }
 
     @Test
-    void floorScopeOf_WhenDeclared_ReadsTheContentRowUnderAnExclusiveLock() throws NoSuchMethodException {
+    void floorScopeOf_WhenDeclared_ReadsTheContentRowWithoutALock() throws NoSuchMethodException {
         Query query = PlannerEntityFilterRepository.class.getMethod("floorScopeOf", UUID.class)
                 .getAnnotation(Query.class);
 
         assertThat(query.nativeQuery()).isTrue();
-        assertThat(query.value()).endsWith(" FOR UPDATE OF c");
+        assertThat(query.value()).doesNotContainIgnoringCase("FOR UPDATE");
     }
 
     private void assertFiltersSynced(StoredPlanner before, StoredPlanner after) {
-        catalogService.onVisibleEditCommitted(before, after);
+        catalogService.onVisibleEditCommitted(Proofs.lockedPlanner(before.id()), before, after);
 
         verifySynced(before.id());
-        assertThat(TransactionSynchronizationManager.getSynchronizations()).isEmpty();
+        assertThat(TransactionSynchronizationManager.getSynchronizations())
+                .filteredOn(synchronization -> !(synchronization instanceof LockOrder.Binding)).isEmpty();
+    }
+
+    private static LockedPlanner lockOf(UUID plannerId) {
+        return argThat(planner -> planner.id().equals(plannerId));
+    }
+
+    private static <L> LockedPlanners<L> locked(List<UUID> ids) {
+        return Proofs.lockedPlanners(OWNER_ID, ids.stream()
+                .sorted(Comparator.comparing(UUID::getMostSignificantBits, Long::compareUnsigned)
+                        .thenComparing(UUID::getLeastSignificantBits, Long::compareUnsigned))
+                .toList());
     }
 
     private void stubScope(UUID plannerId, PlannerType plannerType, String category) {
@@ -320,8 +347,8 @@ class PlannerCatalogServiceTest {
 
     private void verifyCleared(UUID plannerId) {
         verifySynced(plannerId);
-        verify(entityFilterRepository).deleteByPlannerId(plannerId);
-        verify(keywordFilterRepository).deleteByPlannerId(plannerId);
+        verify(entityFilterRepository).deleteByPlannerId(lockOf(plannerId));
+        verify(keywordFilterRepository).deleteByPlannerId(lockOf(plannerId));
     }
 
     private void verifyNotSynced() {

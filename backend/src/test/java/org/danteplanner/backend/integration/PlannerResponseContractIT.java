@@ -19,7 +19,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -34,6 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import org.danteplanner.backend.planner.service.PlannerCatalogService;
 import org.danteplanner.backend.planner.entity.PlannerStats;
+import org.danteplanner.backend.planner.entity.PlannerVote;
 import org.danteplanner.backend.planner.entity.VoteType;
 import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
 import org.danteplanner.backend.planner.repository.PlannerVoteRepository;
@@ -129,8 +129,7 @@ class PlannerResponseContractIT extends SharedMySqlContainerSupport {
     }
 
     private void engageAsOwner() {
-        transactionTemplate.executeWithoutResult(status -> voteRepository.insertIgnore(
-                owner.getId(), published.id(), VoteType.UP.name(), Instant.now()));
+        plannerSeeds.persist(new PlannerVote(owner.getId(), published.id(), VoteType.UP));
     }
 
     @Test
@@ -177,8 +176,8 @@ class PlannerResponseContractIT extends SharedMySqlContainerSupport {
                 PlannerStats.builder()
                         .plannerId(published.id())
                         .build();
-        statsRepository.save(stats);
-        TestDataFactory.addToCatalog(catalogService, published);
+        plannerSeeds.persist(stats);
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, published);
 
         String json = mockMvc.perform(get("/api/planner/md/published"))
                 .andExpect(status().isOk())
@@ -199,8 +198,8 @@ class PlannerResponseContractIT extends SharedMySqlContainerSupport {
     // list-card-fields
     @Test
     void listCardFields_WhenListedAsViewer_CarriesUserContext() throws Exception {
-        statsRepository.save(PlannerStats.builder().plannerId(published.id()).build());
-        TestDataFactory.addToCatalog(catalogService, published);
+        plannerSeeds.persist(PlannerStats.builder().plannerId(published.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, published);
         engageAsOwner();
 
         String json = performAuthed(mockMvc, get("/api/planner/md/published"), token)

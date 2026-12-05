@@ -26,6 +26,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
@@ -106,7 +107,9 @@ class EffectPlacementIT extends ExclusiveDatabaseSupport {
 
     @Test
     void rollback_WhenTheWriteFailsAfterRecording_LeavesNoEventAndNothingDerived() {
-        assertThatThrownBy(() -> transaction().execute(status -> {
+        TransactionTemplate readCommitted = transaction();
+        readCommitted.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        assertThatThrownBy(() -> readCommitted.execute(status -> {
             commentCommandService.createComment(planner.id(), commenter.getId(), UUID.randomUUID(),
                     new CreateCommentRequest("A comment whose transaction does not survive", null));
             throw new IllegalStateException("the write fails after recording its event");

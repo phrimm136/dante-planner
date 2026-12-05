@@ -4,6 +4,8 @@ import lombok.RequiredArgsConstructor;
 import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.sse.StreamAccountProvider;
 import org.danteplanner.backend.user.api.AuthProviderType;
+import org.danteplanner.backend.user.api.HeldAccount;
+import org.danteplanner.backend.user.api.OwnedAccount;
 import org.danteplanner.backend.user.api.RoleChange;
 import org.danteplanner.backend.user.api.UserNotFoundException;
 import org.danteplanner.backend.user.api.UserRole;
@@ -104,13 +106,9 @@ public class UsersApiAdapter implements Users, StreamAccountProvider {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public RoleChange changeRole(Long actorId, Long targetId, UserRole newRole) {
-        User actor = userService.lockActiveById(actorId);
-        User target = userService.lockActiveById(targetId);
-        UserRole previousRole = target.getRole();
-
+    public RoleChange changeRole(HeldAccount actor, OwnedAccount target, UserRole newRole) {
+        UserRole previousRole = target.role();
         AllowedRoleChange allowed = roleChangeValidator.requireCanChangeRole(actor, target, newRole);
-
-        return new RoleChange(previousRole, toSummary(userService.changeRole(allowed)));
+        return new RoleChange(previousRole, toSummary(userService.changeRole(target, allowed)));
     }
 }

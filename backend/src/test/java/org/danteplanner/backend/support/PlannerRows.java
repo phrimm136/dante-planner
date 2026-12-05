@@ -1,5 +1,10 @@
 package org.danteplanner.backend.support;
 
+import jakarta.persistence.EntityManager;
+
+import org.danteplanner.backend.planner.entity.PlannerModeration;
+import org.danteplanner.backend.planner.entity.PlannerPublication;
+
 import org.danteplanner.backend.planner.entity.Planner;
 import org.danteplanner.backend.planner.entity.PlannerContent;
 import org.danteplanner.backend.planner.entity.Publication;
@@ -20,10 +25,20 @@ public final class PlannerRows {
     public static StoredPlanner insert(PlannerSeeds seeds, StoredPlanner planner) {
         UUID id = planner.id();
         seeds.transactions().executeWithoutResult(status -> {
-            seeds.planners().insertAggregate(core(planner), content(planner));
+            EntityManager rows = seeds.entityManager();
+            rows.persist(core(planner));
+            rows.persist(content(planner));
+            rows.persist(PlannerPublication.draft(id));
+            rows.persist(PlannerModeration.clear(id));
+            rows.flush();
             switch (planner.publication()) {
                 case Publication.Draft draft -> { }
-                case Publication.Published(Instant at) -> oneRow(seeds.publications().publishFirst(id, at));
+                case Publication.Published(Instant at) -> oneRow(rows.createNativeQuery(
+                                "UPDATE planner_publication SET published = TRUE, first_published_at = ?1"
+                                        + " WHERE planner_id = UUID_TO_BIN(?2)")
+                        .setParameter(1, at)
+                        .setParameter(2, id.toString())
+                        .executeUpdate());
                 case Publication.Unpublished unpublished ->
                         throw new UnsupportedOperationException("no test seeds an unpublished planner");
             }

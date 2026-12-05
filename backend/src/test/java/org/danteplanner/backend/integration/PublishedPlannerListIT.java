@@ -14,6 +14,7 @@ import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
 import org.danteplanner.backend.planner.service.PlannerCatalogService;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
+import org.danteplanner.backend.support.FilterRowsSync;
 import org.danteplanner.backend.support.PlannerSeeds;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.junit.jupiter.api.BeforeEach;
@@ -111,10 +112,13 @@ class PublishedPlannerListIT extends SharedMySqlContainerSupport {
     @Test
     void list_WhenSeeded_ShowsOnlyPublished() throws Exception {
         StoredPlanner p1 = base("P1").published(true).save(plannerSeeds);
-        TestDataFactory.addToCatalog(catalogService, p1);
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, p1);
 
         StoredPlanner p2 = base("P2").published(true).save(plannerSeeds);
-        plannerTarget.takeDown(p2.id());
+        plannerSeeds.execute("UPDATE planner_moderation SET taken_down_at = CURRENT_TIMESTAMP(6)"
+                + " WHERE planner_id = UUID_TO_BIN(?1)", p2.id().toString());
+        plannerSeeds.execute("UPDATE planner_publication SET published = FALSE WHERE planner_id = UUID_TO_BIN(?1)",
+                p2.id().toString());
 
         StoredPlanner p3 = base("P3").published(true).save(plannerSeeds);
         PlannerContentRows.markDeleted(jdbcTemplate, p3.id());
@@ -134,12 +138,12 @@ class PublishedPlannerListIT extends SharedMySqlContainerSupport {
                 .selectedKeywords(Set.of("Burst", "Sinking"))
                 .build();
         p = PlannerRows.insert(plannerSeeds, p);
-        plannerStatsRepository.save(PlannerStats.builder()
+        plannerSeeds.persist(PlannerStats.builder()
                 .plannerId(p.id())
                 .upvotes(7)
                 .viewCount(42)
                 .build());
-        TestDataFactory.addToCatalog(catalogService, p);
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, p);
 
         mockMvc.perform(get("/api/planner/md/published").param("q", marker))
                 .andExpect(status().isOk())
@@ -158,13 +162,13 @@ class PublishedPlannerListIT extends SharedMySqlContainerSupport {
 
     private StoredPlanner listed(String title, String category, Set<String> keywords) {
         StoredPlanner planner = base(title).category(category).selectedKeywords(keywords).published(true).save(plannerSeeds);
-        TestDataFactory.addToCatalog(catalogService, planner);
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
         return planner;
     }
 
     private StoredPlanner listedWithKeywords(String title, Set<String> keywords) {
         StoredPlanner planner = listed(title, "5F", keywords);
-        transactionTemplate.executeWithoutResult(status -> catalogService.syncFilterRows(planner.id()));
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
         return planner;
     }
 

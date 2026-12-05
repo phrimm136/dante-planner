@@ -2,6 +2,8 @@ package org.danteplanner.backend.security;
 
 import tools.jackson.databind.node.JsonNodeFactory;
 import jakarta.servlet.http.Cookie;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.danteplanner.backend.support.AccountRestrictions;
 import org.danteplanner.backend.integration.SharedMySqlContainerSupport;
 import org.junit.jupiter.api.Tag;
 import org.springframework.context.annotation.Import;
@@ -108,6 +110,9 @@ class RestrictedPrincipalMatrixIT extends SharedMySqlContainerSupport {
     private TransactionTemplate transactionTemplate;
 
     @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
     @Qualifier("requestMappingHandlerMapping")
     private RequestMappingHandlerMapping handlerMapping;
 
@@ -125,8 +130,7 @@ class RestrictedPrincipalMatrixIT extends SharedMySqlContainerSupport {
      */
     private Cookie freshBannedPrincipal() {
         User banned = TestDataFactory.createTestUser(userRepository, "banned@example.com");
-        transactionTemplate.executeWithoutResult(status ->
-                userRepository.ban(banned.getId(), banned.getRole(), null, Instant.now()));
+        AccountRestrictions.ban(jdbcTemplate, banned, Instant.now(), null);
         return AuthCookies.accessToken(TestDataFactory.generateAccessToken(jwtTokenService, banned));
     }
 

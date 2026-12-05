@@ -160,11 +160,11 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
                 .content(TestDataFactory.VALID_CONTENT)
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder()
+        plannerSeeds.persist(PlannerStats.builder()
                 .plannerId(planner.id())
                 .upvotes(upvotes)
                 .build());
-        TestDataFactory.addToCatalog(catalogService, planner);
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
         return planner;
     }
 
@@ -648,8 +648,8 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
                                     + "{\"themePackId\":\"1006\",\"difficulty\":1,\"giftIds\":[]},5"))
                     .published(true)
                     .save(plannerSeeds);
-            statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-            TestDataFactory.addToCatalog(catalogService, planner);
+            plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+            TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
             UpsertPlannerRequest request = UpsertRequests.resending(planner).title(null).category("15F").build();
 
             mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withCsrf())
@@ -778,7 +778,8 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
                     .andExpect(status().isCreated());
 
             // Verify count is now 100
-            assertThat(plannerRepository.countActiveByUserId(testUser.getId())).isEqualTo(100);
+            assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM planner p JOIN planner_content c ON c.planner_id = p.id"
+                    + " WHERE p.user_id = ? AND c.deleted_at IS NULL", Integer.class, testUser.getId())).isEqualTo(100);
         }
 
         @Test
@@ -1284,7 +1285,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
                     .content(TestDataFactory.VALID_CONTENT)
                     .published(true)
                     .save(plannerSeeds);
-            statsRepository.save(PlannerStats.builder()
+            plannerSeeds.persist(PlannerStats.builder()
                     .plannerId(planner.id())
                     .viewCount(viewCount)
                     .build());

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import org.danteplanner.backend.config.TestConfig;
 import org.danteplanner.backend.integration.SharedMySqlContainerSupport;
+import org.danteplanner.backend.support.AccountRows;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
@@ -50,8 +51,7 @@ class UserCleanupQueryIT extends SharedMySqlContainerSupport {
 
     private Long scheduledFor(String email, Instant permanentDeleteAt) {
         User user = TestDataFactory.createTestUser(userRepository, email);
-        transactionTemplate.executeWithoutResult(status ->
-                userRepository.softDelete(user.getId(), Instant.now(), permanentDeleteAt));
+        AccountRows.softDelete(transactionTemplate, userRepository, user.getId(), Instant.now(), permanentDeleteAt);
         return user.getId();
     }
 }

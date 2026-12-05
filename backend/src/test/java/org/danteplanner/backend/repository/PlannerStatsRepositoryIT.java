@@ -63,14 +63,14 @@ class PlannerStatsRepositoryIT extends SharedMySqlContainerSupport {
                 .status(PlannerStatus.DRAFT)
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(testPlanner.id()).build());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(testPlanner.id()).build());
     }
 
     private void seedUpvotes(int upvotes) {
         // Replace the setUp row: PlannerStats persists as-new, so a second save
         // of the same id inserts rather than updates
-        statsRepository.deleteById(testPlanner.id());
-        statsRepository.save(PlannerStats.builder()
+        plannerSeeds.execute("DELETE FROM planner_stats WHERE planner_id = UUID_TO_BIN(?1)", testPlanner.id().toString());
+        plannerSeeds.persist(PlannerStats.builder()
                 .plannerId(testPlanner.id())
                 .upvotes(upvotes)
                 .build());
@@ -102,7 +102,7 @@ class PlannerStatsRepositoryIT extends SharedMySqlContainerSupport {
     @Test
     void upvotesOf_WhenNoRowExists_ReadsZeroAndTheFirstIncrementInsertsIt() {
         UUID plannerId = testPlanner.id();
-        statsRepository.deleteById(plannerId);
+        plannerSeeds.execute("DELETE FROM planner_stats WHERE planner_id = UUID_TO_BIN(?1)", plannerId.toString());
 
         transactionTemplate.executeWithoutResult(status -> {
             assertThat(statsRepository.upvotesOf(plannerId)).isZero();
@@ -115,8 +115,8 @@ class PlannerStatsRepositoryIT extends SharedMySqlContainerSupport {
 
     @Test
     void incrementUpvotes_WhenAVoteInsertIsPending_KeepsTheVoteAndCountsIt() {
-        transactionTemplate.executeWithoutResult(status -> {
-            voteRepository.insertIgnore(testUser.getId(), testPlanner.id(), VoteType.UP.name(), Instant.now());
+        plannerSeeds.asOwner(testUser.getId(), testPlanner.id(), (voter, locked) -> {
+            voteRepository.insertIgnore(voter, testPlanner.id(), VoteType.UP.name(), Instant.now());
             statsRepository.incrementUpvotes(testPlanner.id());
         });
 

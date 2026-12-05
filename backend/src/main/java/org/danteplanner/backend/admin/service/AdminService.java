@@ -4,6 +4,10 @@ import org.danteplanner.backend.moderation.api.ModerationActionType;
 import org.danteplanner.backend.moderation.api.ModerationTargetType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.danteplanner.backend.moderation.api.StaffAdmission;
+import org.danteplanner.backend.moderation.api.StaffMember;
+import org.danteplanner.backend.user.api.AccountLocks;
+import org.danteplanner.backend.user.api.ActorAndTarget;
 import org.danteplanner.backend.user.api.RoleChange;
 import org.danteplanner.backend.user.api.RoleShift;
 import org.danteplanner.backend.user.api.UserMiss;
@@ -28,21 +32,25 @@ import java.util.Set;
 public class AdminService {
 
     private final Users users;
+    private final AccountLocks accountLocks;
+    private final StaffAdmission staffAdmission;
     private final ModerationAudit auditService;
 
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public UserSummary changeRole(Long actorId, Long targetId, UserRole newRole) {
-        RoleChange change = users.changeRole(actorId, targetId, newRole);
+        ActorAndTarget locked = accountLocks.lockActorAndTarget(actorId, targetId);
+        StaffMember staff = staffAdmission.admit(locked.actor(), UserRole.ADMIN);
+        RoleChange change = users.changeRole(staff.held(), locked.target(), newRole);
         UserRole oldRole = change.previousRole();
         UserSummary updated = change.user();
 
         switch (RoleShift.of(oldRole, newRole)) {
             case DEMOTED -> {
-                audit(actorId, updated, ModerationActionType.DEMOTE, oldRole, newRole);
+                audit(staff, updated, ModerationActionType.DEMOTE, oldRole, newRole);
                 log.info("User {} demoted from {} to {} by admin {}", targetId, oldRole, newRole, actorId);
             }
             case PROMOTED -> {
-                audit(actorId, updated, ModerationActionType.PROMOTE, oldRole, newRole);
+                audit(staff, updated, ModerationActionType.PROMOTE, oldRole, newRole);
                 log.info("User {} role changed from {} to {} by admin {}",
                         targetId, oldRole, newRole, actorId);
             }
@@ -53,9 +61,9 @@ public class AdminService {
         return updated;
     }
 
-    private void audit(Long actorId, UserSummary target, ModerationActionType action,
+    private void audit(StaffMember actor, UserSummary target, ModerationActionType action,
             UserRole oldRole, UserRole newRole) {
-        auditService.record(actorId, target.publicId().toString(), action,
+        auditService.record(actor, target.publicId().toString(), action,
                 ModerationTargetType.USER, oldRole + " -> " + newRole);
     }
 

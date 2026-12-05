@@ -48,7 +48,7 @@ class PlannerAccessGuardTest {
 
     @BeforeEach
     void setUp() {
-        accessGuard = new PlannerAccessGuard(null, plannerRepository);
+        accessGuard = new PlannerAccessGuard(plannerRepository);
         plannerId = UUID.randomUUID();
     }
 

@@ -2,6 +2,7 @@ package org.danteplanner.backend.shared.restriction;
 
 import java.time.Instant;
 
+import org.danteplanner.backend.shared.failure.Option;
 import org.jspecify.annotations.Nullable;
 
 public sealed interface Restriction {
@@ -19,12 +20,16 @@ public sealed interface Restriction {
     }
 
     static Restriction of(@Nullable Instant bannedAt, @Nullable Instant timeoutUntil, Instant now) {
-        if (bannedAt != null) {
-            return new Banned(bannedAt);
-        }
-        if (timeoutUntil != null && now.isBefore(timeoutUntil)) {
-            return new TimedOut(timeoutUntil);
-        }
-        return new Active();
+        return ofFacts(Option.fromNullable(bannedAt), Option.fromNullable(timeoutUntil), now);
+    }
+
+    static Restriction ofFacts(Option<Instant> bannedAt, Option<Instant> timeoutUntil, Instant now) {
+        return switch (bannedAt) {
+            case Option.Some<Instant>(Instant at) -> new Banned(at);
+            case Option.None<Instant> notBanned -> switch (timeoutUntil.filter(now::isBefore)) {
+                case Option.Some<Instant>(Instant until) -> new TimedOut(until);
+                case Option.None<Instant> notTimedOut -> new Active();
+            };
+        };
     }
 }

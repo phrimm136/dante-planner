@@ -146,8 +146,7 @@ class ConventionBaselineTest {
 
     /**
      * Spring's proxy cannot intercept a private method, so {@code @Transactional} on one is silently
-     * inert. Stated as "not private" rather than "public" because
-     * {@code PlannerCommandService.createPlanner} is deliberately package-private for testability.
+     * inert.
      */
     @ArchTest
     static final ArchRule transactional_methods_are_proxyable =

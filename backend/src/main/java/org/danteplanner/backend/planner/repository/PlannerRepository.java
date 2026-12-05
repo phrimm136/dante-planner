@@ -1,25 +1,28 @@
 package org.danteplanner.backend.planner.repository;
 
 
+import org.springframework.data.repository.Repository;
 import org.danteplanner.backend.planner.api.PlannerNotificationTarget;
 import org.danteplanner.backend.planner.api.PlannerThread;
 import org.danteplanner.backend.planner.dto.PlannerCoreInfo;
 import org.danteplanner.backend.planner.entity.Planner;
-import org.danteplanner.backend.planner.entity.PlannerContent;
+import org.danteplanner.backend.planner.entity.PlannerType;
+import org.danteplanner.backend.user.api.OwnedAccount;
+import org.springframework.data.jpa.repository.Modifying;
+import java.time.Instant;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-@Repository
-public interface PlannerRepository extends JpaRepository<Planner, UUID>, PlannerAggregateInserts, PlannerLocks {
+public interface PlannerRepository extends Repository<Planner, UUID>, PlannerAggregateInserts, PlannerLocks {
+
+    boolean existsById(UUID id);
 
     String CONTENT_JOIN = "JOIN PlannerContent c ON c.plannerId = p.id ";
 
@@ -79,8 +82,9 @@ public interface PlannerRepository extends JpaRepository<Planner, UUID>, Planner
             + PUBLICATION_JOIN + "WHERE p.id = :id AND c.deletedAt IS NULL")
     Optional<PlannerNotificationTarget> findNotificationTarget(@Param("id") UUID id);
 
-    @Query("SELECT COUNT(p) FROM Planner p " + CONTENT_JOIN + "WHERE p.userId = :userId AND c.deletedAt IS NULL")
-    long countActiveByUserId(@Param("userId") Long userId);
+    @Query("SELECT COUNT(p) FROM Planner p " + CONTENT_JOIN
+            + "WHERE p.userId = :#{#owner.userId()} AND c.deletedAt IS NULL")
+    long countActiveOwnedBy(@Param("owner") OwnedAccount owner);
 
     @Query("SELECT COUNT(p) > 0 FROM Planner p " + CONTENT_JOIN + PUBLICATION_JOIN
             + "JOIN UserProfile a ON a.id = p.userId "
@@ -103,12 +107,9 @@ public interface PlannerRepository extends JpaRepository<Planner, UUID>, Planner
     @Query("SELECT p.id FROM Planner p WHERE p.userId = :userId")
     List<UUID> findIdsByUserId(@Param("userId") Long userId);
 
-    default void insertAggregate(Planner planner, PlannerContent content) {
-        save(planner);
-        insertSatellites(content);
-    }
-
-    @Query(value = "SELECT BIN_TO_UUID(c.planner_id) FROM planner p JOIN planner_content c ON c.planner_id = p.id"
-            + " WHERE p.user_id = :userId ORDER BY p.id FOR UPDATE OF c", nativeQuery = true)
-    List<String> lockContentOwnedBy(@Param("userId") Long userId);
+    @Modifying
+    @Query(value = "INSERT IGNORE INTO planner (id, user_id, planner_type, created_at)"
+            + " VALUES (:id, :#{#owner.userId()}, :#{#type.name()}, :createdAt)", nativeQuery = true)
+    int claim(@Param("owner") OwnedAccount owner, @Param("id") UUID id, @Param("type") PlannerType type,
+            @Param("createdAt") Instant createdAt);
 }

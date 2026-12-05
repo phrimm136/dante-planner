@@ -2,7 +2,7 @@ diff --git a/backend/src/main/java/org/danteplanner/backend/user/service/UserSet
 index 17b53e7..cefaf54 100644
 --- a/backend/src/main/java/org/danteplanner/backend/user/service/UserSettingsService.java
 +++ b/backend/src/main/java/org/danteplanner/backend/user/service/UserSettingsService.java
-@@ -47,7 +47,7 @@ public class UserSettingsService implements NotificationPreferenceProvider {
+@@ -56,7 +56,7 @@ public class UserSettingsService implements NotificationPreferenceProvider {
                          DEFAULT_NOTIFY_COMMENTS,
                          DEFAULT_NOTIFY_RECOMMENDATIONS,
                          DEFAULT_NOTIFY_NEW_PUBLICATIONS));
@@ -10,4 +10,4 @@ index 17b53e7..cefaf54 100644
 +        return new ScopedRead<>(settings, Set.of());
      }
  
-     @Transactional
+     @Transactional(isolation = Isolation.READ_COMMITTED)

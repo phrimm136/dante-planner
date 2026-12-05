@@ -23,6 +23,7 @@ import org.danteplanner.backend.planner.searchindex.PlannerContentEntityExtracto
 import org.danteplanner.backend.shared.entity.ContentEntityType;
 import org.danteplanner.backend.support.FilterRowsSync;
 import org.danteplanner.backend.support.PlannerSeeds;
+import org.danteplanner.backend.support.Proofs;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
@@ -147,16 +148,16 @@ class PlannerCommandFlowIT extends SharedMySqlContainerSupport {
                 .selectedKeywords(keywords)
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        TestDataFactory.addToCatalog(catalogService, planner);
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
         // MySQL re-serializes a JSON column, so "the content did not change" is only
         // expressible against the stored form, not the string handed to the insert.
         return plannerRepository.findAggregateForOwner(planner.id(), owner.getId()).orElseThrow();
     }
 
     private void plantUnreachableEntityRow(StoredPlanner planner) {
-        entityFilterRepository.save(new PlannerEntityFilter(ContentEntityType.THEME_PACK, UNREACHABLE_ENTITY_ID,
+        plannerSeeds.persist(new PlannerEntityFilter(ContentEntityType.THEME_PACK, UNREACHABLE_ENTITY_ID,
                 TestDataFactory.firstPublishedAt(planner), planner.id()));
     }
 
@@ -260,7 +261,9 @@ class PlannerCommandFlowIT extends SharedMySqlContainerSupport {
         assertThat(plannerRepository.findAggregateForOwner(plannerId, owner.getId()))
                 .as("the owner load path no longer returns it")
                 .isEmpty();
-        assertThat(plannerRepository.countActiveByUserId(owner.getId()))
+        Long active = FilterRowsSync.readCommitted(transactionManager).execute(status -> plannerRepository
+                .countActiveOwnedBy(Proofs.ownedAccount(owner.getId(), owner.getRole())));
+        assertThat(active)
                 .as("it stops counting against the per-user limit")
                 .isZero();
         assertThat(catalogRepository.existsById(plannerId))
@@ -308,9 +311,9 @@ class PlannerCommandFlowIT extends SharedMySqlContainerSupport {
                 .content(FIFTEEN_FLOOR_CONTENT)
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
-        TestDataFactory.addToCatalog(catalogService, planner);
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner.id());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner.id());
         return plannerRepository.findAggregate(planner.id()).orElseThrow();
     }
 

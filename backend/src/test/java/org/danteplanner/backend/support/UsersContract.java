@@ -17,6 +17,7 @@ import org.danteplanner.backend.user.api.UserMiss;
 import org.danteplanner.backend.user.api.UserNotFoundException;
 import org.danteplanner.backend.user.api.UserRole;
 import org.danteplanner.backend.user.api.UserSummary;
+import org.danteplanner.backend.user.api.AccountLocks;
 import org.danteplanner.backend.user.api.Users;
 import org.danteplanner.backend.user.api.dto.UserResponse;
 import org.danteplanner.backend.user.entity.User;
@@ -31,6 +32,8 @@ public interface UsersContract {
     long UNKNOWN_ID = Long.MAX_VALUE;
 
     Users users();
+
+    AccountLocks accountLocks();
 
     User persisted(User user);
 
@@ -292,7 +295,7 @@ public interface UsersContract {
         User admin = persisted(newUser().role(UserRole.ADMIN).build());
         User user = persisted(newUser().build());
 
-        RoleChange change = inTransaction(() -> users().changeRole(admin.getId(), user.getId(), UserRole.MODERATOR));
+        RoleChange change = inTransaction(() -> RoleChanges.changeRole(accountLocks(), users(), admin.getId(), user.getId(), UserRole.MODERATOR));
 
         assertThat(change.previousRole()).isEqualTo(UserRole.NORMAL);
         assertThat(change.user().role()).isEqualTo(UserRole.MODERATOR);
@@ -305,7 +308,7 @@ public interface UsersContract {
         User user = persisted(deletedUser().build());
 
         assertThatThrownBy(() -> inTransaction(
-                () -> users().changeRole(admin.getId(), user.getId(), UserRole.MODERATOR)))
+                () -> RoleChanges.changeRole(accountLocks(), users(), admin.getId(), user.getId(), UserRole.MODERATOR)))
                 .isInstanceOf(UserNotFoundException.class)
                 .hasMessage("User not found with id: " + user.getId());
     }
@@ -316,7 +319,7 @@ public interface UsersContract {
         User user = persisted(newUser().build());
 
         assertThatThrownBy(() -> inTransaction(
-                () -> users().changeRole(admin.getId(), user.getId(), UserRole.MODERATOR)))
+                () -> RoleChanges.changeRole(accountLocks(), users(), admin.getId(), user.getId(), UserRole.MODERATOR)))
                 .isInstanceOf(UserNotFoundException.class)
                 .hasMessage("User not found with id: " + admin.getId());
     }
@@ -327,7 +330,7 @@ public interface UsersContract {
         User user = persisted(newUser().build());
 
         assertThatThrownBy(() -> inTransaction(
-                () -> users().changeRole(moderator.getId(), user.getId(), UserRole.ADMIN)))
+                () -> RoleChanges.changeRole(accountLocks(), users(), moderator.getId(), user.getId(), UserRole.ADMIN)))
                 .isInstanceOf(UserForbiddenException.class)
                 .hasMessage("Cannot grant role higher than your own");
         assertThat(users().findById(user.getId()).role()).isEqualTo(UserRole.NORMAL);
@@ -339,7 +342,7 @@ public interface UsersContract {
         User otherModerator = persisted(newUser().role(UserRole.MODERATOR).build());
 
         assertThatThrownBy(() -> inTransaction(
-                () -> users().changeRole(moderator.getId(), otherModerator.getId(), UserRole.NORMAL)))
+                () -> RoleChanges.changeRole(accountLocks(), users(), moderator.getId(), otherModerator.getId(), UserRole.NORMAL)))
                 .isInstanceOf(UserForbiddenException.class)
                 .hasMessage("Cannot modify user of equal or higher rank");
         assertThat(users().findById(otherModerator.getId()).role()).isEqualTo(UserRole.MODERATOR);
@@ -351,7 +354,7 @@ public interface UsersContract {
         User user = persisted(newUser().build());
 
         assertThatThrownBy(() -> inTransaction(
-                () -> users().changeRole(admin.getId(), user.getId(), UserRole.NORMAL)))
+                () -> RoleChanges.changeRole(accountLocks(), users(), admin.getId(), user.getId(), UserRole.NORMAL)))
                 .isInstanceOf(RoleUnchangedException.class)
                 .hasMessage("User already has the role NORMAL");
     }
@@ -362,7 +365,7 @@ public interface UsersContract {
         User otherModerator = persisted(newUser().role(UserRole.MODERATOR).build());
 
         assertThatThrownBy(() -> inTransaction(
-                () -> users().changeRole(moderator.getId(), otherModerator.getId(), UserRole.MODERATOR)))
+                () -> RoleChanges.changeRole(accountLocks(), users(), moderator.getId(), otherModerator.getId(), UserRole.MODERATOR)))
                 .isInstanceOf(UserForbiddenException.class)
                 .hasMessage("Cannot modify user of equal or higher rank");
     }

@@ -8,8 +8,6 @@ import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.repository.PublishedPlannerRow;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.shared.freshness.ScopedRead;
-import org.danteplanner.backend.user.api.UserSummary;
-import org.danteplanner.backend.user.api.Users;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,16 +16,10 @@ import java.util.UUID;
 @Service
 public class PlannerAccessGuard implements PlannerAccess {
 
-    private final Users users;
     private final PlannerRepository plannerRepository;
 
-    public PlannerAccessGuard(Users users, PlannerRepository plannerRepository) {
-        this.users = users;
+    public PlannerAccessGuard(PlannerRepository plannerRepository) {
         this.plannerRepository = plannerRepository;
-    }
-
-    public UserSummary requireUser(Long userId) {
-        return users.findById(userId);
     }
 
     public StoredPlanner findPlannerOrThrow(Long userId, UUID id) {

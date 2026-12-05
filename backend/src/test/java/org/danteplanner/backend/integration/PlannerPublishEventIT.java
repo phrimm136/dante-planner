@@ -22,6 +22,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -75,7 +76,9 @@ class PlannerPublishEventIT extends SharedMySqlContainerSupport {
 
     @Test
     void publish_WhenRolledBack_EmitsNoSseEvent() {
-        transactionTemplate.executeWithoutResult(status -> {
+        TransactionTemplate readCommitted = new TransactionTemplate(transactionTemplate.getTransactionManager());
+        readCommitted.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        readCommitted.executeWithoutResult(status -> {
             plannerPublishingService.publish(owner.getId(), plannerId);
             status.setRollbackOnly();
         });

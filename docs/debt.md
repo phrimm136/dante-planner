@@ -495,15 +495,6 @@ column that does not exist, and the repo's own convention (status derived from s
 agrees with the wrong side. `docs/rfcs/0003-sync-identity-and-effect-delivery.md` and
 `0005-server-noop-conflict-arbitration.md` still show the column as target state.
   re-check: `.claude/skills/debt-ledger/bin/debt absent docs/adr/082-stale-write-noop-arbitration.md 'supersedes:' || .claude/skills/debt-ledger/bin/debt absent docs/adr/071-content-digest-lineage.md '^## Superseded'`
-- 2026-08-17 — `PlannerPublishingService.publish` runs
-`upsertAggregate(userId, deviceId, plannerId, content, WriteMode.CHECKED)` before `applyPublish`,
-so the whole upsert — arbitration, the version bump, `onVisibleEditCommitted`, and `createAggregate`
-for an id the server has never seen — runs before `applyPublish` reaches the `Stage.PUBLISH`
-content gate and the takedown refusal in `Planner.publish()`; only the owner
-probe (`lockForUpsert`) and the title check run first. A stale `syncVersion` on a taken-down planner answers 409 from arbitration
-before the 403 the state warrants, which opens the client's conflict dialog for a planner
-that can never publish.
-  re-check: `rg -qU 'upsertAggregate\(userId, deviceId, plannerId, content,\s*WriteMode.CHECKED\);\s*return applyPublish\(ownershipValidator.requireOwner\(saved.planner\(\), userId\)\)' backend/src/main/java/org/danteplanner/backend/planner/service/PlannerPublishingService.java`
 - 2026-08-17 — Several find-then-insert paths rely on a real database constraint without the
 handled violation ADR 023 pairs it with, so the race answers `UNEXPECTED_CONFLICT` plus a
 Sentry page instead of a domain outcome: `RecommendedSql.java:19` inserts into
@@ -514,9 +505,9 @@ login and from every SSE connect), `PlannerSubscriptionService.java:65-71`, and 
   re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/planner/repository/RecommendedSql.java -i 'INSERT IGNORE|ON DUPLICATE KEY' || .claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/shared/exception/KnownConstraint.java 'user_settings|planner_subscriptions'`
 - 2026-08-17 — A local draft kept through a tombstone can never be saved again. ADR 088 keeps
 it (`syncPlan.ts:61` purges only non-draft rows), the server has no resurrect path —
-`findAggregateForOwner` filters `deletedAt` (`PlannerRepository.java:48`), the pre-create
-probe does not (`:95-97`), and `PlannerOwnershipValidator.AvailableId` answers 404 for the
-owner's own tombstone, with `deleted_at` never cleared anywhere — and `performSave`
+a first save claims its id with an insert that the tombstone row makes a no-op (ADR 593
+@create), and `PlannerOwnershipValidator` answers 404 for the owner's own tombstone, with
+`deleted_at` never cleared anywhere — and `performSave`
 (`usePlannerSave.ts:229-240`) returns before `storage.saveToLocal` on failure, so the manual
 write is discarded too and `hasUnsyncedChanges` stays true. The 404 classifies as
 `notFound` and presents as the generic resource-not-found message; whether the client should
@@ -766,10 +757,6 @@ guards the parse but likewise skips the schema gate.
   edited, swap the stub to `TextSkeleton` (for text) or a `CardSlot` (for a card box).
   re-check: `rg -q '<Skeleton[^>]*className="[^"]*\b(w|h)-' frontend/src --glob '*.tsx' --glob '!*Skeleton*.tsx' --glob '!**/__tests__/**' --glob '!plannerSkeletons.tsx' --glob '!RoutePendingFallback.tsx'`
 
-- `CommentModerationService.deleteCommentByPublicId` writes the audit row before the soft delete
-  reports its outcome, so a repeated delete leaves a second DELETE_COMMENT record although the
-  delete matched nothing. Worth fixing when the moderation audit trail is read as a count.
-  re-check: `rg -qU 'deleteCommentByPublicId\([^{]*\{[^}]*auditService\.record[^}]*commentTarget\.softDelete' backend/src/main/java/org/danteplanner/backend/moderation/service/CommentModerationService.java`
 - The MDCategory `Converter<String, MDCategory>` in `planner.config.PlannerWebConfig` has no MVC
   consumer: no request parameter or path variable of that type exists. Worth deleting the next
   time planner web config changes.
@@ -1451,11 +1438,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   one request-context type with a single owner of open and close, and routing pins that restore
   the previous pin instead of clearing it.
   re-check: `rg -q 'ThreadLocal<' backend/src/main/java/org/danteplanner/backend/shared/gtid/GtidWriteCapture.java`
-- The planner lock is a value (`LockedPlanner`, ADR 590) that no write asks for yet: every call
-  site takes it into an unnamed local, so the order (the lock before the aggregate read and before
-  any write) still holds only because each call site calls things in that order. Worth doing as
-  the next step of ADR 590: the planner repositories' write methods take the proof.
-  re-check: `rg -q 'LockedPlanner _ = ' backend/src/main/java/org/danteplanner/backend/planner/service/PlannerCommandService.java`
 - A ban does not survive account deletion: purge removes the `users` row with `banned_at`, so the
   same Google account signs up again as a clean user, and the ban survives only as
   `moderation_actions` rows keyed by the old `target_uuid` (inferred from
@@ -1480,17 +1462,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   slow other writers, or when deactivation stops clearing planners (that narrows SERIALIZABLE to
   users rows first).
   re-check: `rg -q 'Isolation.SERIALIZABLE' backend/src/main/java/org/danteplanner/backend/admin/service/AdminService.java`
-- Account deactivation and reactivation lock every content row the user owns
-  (`lockContentOwnedBy`, ADR 185 @lock-order) and publish holds a shared lock on the author row
-  (`AccountLocks.hold`), because the author's liveness is folded into the catalog and filter
-  projections. Moving the author term to read time (owner id on `planner_catalog`, list queries
-  join `users` on `deleted_at IS NULL`) would drop both locks and the non-idempotent
-  `RESTORE_ALL_OWNED_BY`, but a publish racing a deactivation could then commit as a published
-  planner that stays hidden until reactivation, and the extra join on list queries is unmeasured.
-  Kept on 2026-11-03 (deactivation is rare; prod had 5 deleted users). Worth doing when these
-  locks deadlock or slow saves, or when a deactivated user's planners must reappear without a
-  restore pass.
-  re-check: `rg -q 'lockContentOwnedBy' backend/src/main/java/org/danteplanner/backend/planner/repository/PlannerRepository.java`
 - IT fixtures that bind `java.sql.Timestamp.from(Instant)` over raw JDBC and then compare against a
   Hibernate read are shifted by the JVM zone offset: `Timestamp` binds in the local zone, the
   Testcontainers datasource sets no `connectionTimeZone`, and Hibernate reads UTC. A KST machine saw
@@ -1797,17 +1768,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   Sentry noise from crawlers' malformed filters is noticed: add the code to the user-facing set
   and give the frontend its message.
   re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/planner/exception/PlannerValidationException.java -U 'USER_FACING_ERROR_CODES[^;]*INVALID_FILTER_ID'`
-- Two first saves of one planner id by the same user answer the loser in three ways, by where the
-  winner's commit lands among the loser's reads: `SYNC_CONFLICT` (before its aggregate read, the
-  conflict dialog), `CONCURRENT_WRITE` (between the aggregate read and the create path's
-  ownership read, a "changed elsewhere" toast) or `UUID_COLLISION` (after that read, at the
-  primary key: "Plan ID already exists", with the contact-support hint, which is wrong when the
-  other save was the user's own). `PlannerUpsertConflictIT` accepts all three.
-  Worth doing when a user reports the id-exists error on a planner they just created, or when the
-  save flow's error handling is next changed: give the lost create one answer (retry it once in a
-  fresh transaction so it takes the update path, as the OAuth race does in ADR 023, or answer the
-  key violation as the concurrent write it is) and narrow the test to that code.
-  re-check: `rg -qF 'isIn("UUID_COLLISION", "SYNC_CONFLICT", "CONCURRENT_WRITE")' backend/src/test/java/org/danteplanner/backend/integration/PlannerUpsertConflictIT.java`
 - In the `it` profile a native query reads a `TIMESTAMP` nine hours off a Hibernate read of the
   same column on a JVM that is not in UTC: the test datasource url carries no `serverTimezone=UTC`
   (production's does), so a native read converts through the JVM's zone. Seen in `AccountLocksIT`,
@@ -1815,14 +1775,43 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   projection is JPQL for that reason. Worth doing before the next native read of an instant is
   compared with an entity's in a test: put `serverTimezone=UTC` on the test url.
   re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/test/java/org/danteplanner/backend/integration/JdbcUrls.java 'serverTimezone'`
-- A lock proof (`HeldAccount`, `OwnedAccount`, `LockedPlanner`, ADR 590) can outlive the transaction
-  that took its lock when it is returned from `TransactionTemplate.execute`: the rule that no
-  transactional method returns a proof reads annotations and does not see a programmatic
-  transaction, and the proof does not know which transaction it belongs to. No write reads a proof
-  yet, so nothing can act on a stale one. Worth doing with the step of ADR 590 that passes proofs
-  into repository writes: the witness records its transaction and a write refuses a proof from
-  another.
-  re-check: `rg -qF 'private Witness(LockRequest request) {' backend/src/main/java/org/danteplanner/backend/shared/lock/LockOrder.java`
+- A first save parses and validates its body under the owner's exclusive account lock (ADR 593
+  @create): `PlannerContentValidator.parse` refuses only by throwing, and parsing before the lock
+  would answer a claim loser with an invalid body 400 where the update path answers a sync
+  conflict or a refusal. Worth doing when first saves of one account queue behind each other: a
+  parse that returns its refusal as a value, acted on only after a claim that inserted.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/planner/validation/PlannerContentValidator.java 'Result<' `
+- A role change answers 404, not the route's 403, when the acting administrator is deactivated
+  after the route check and is changing their own role, or has an id below a missing target: the
+  exclusive lock (`ownNamed` inside `AccountLocks.lockActorAndTarget`) answers before the staff
+  admission runs. A race only. Worth doing when `AccountLocks` gains an exclusive entry point
+  that reports an inactive account as a value.
+  re-check: `rg -q 'ownNamed' backend/src/main/java/org/danteplanner/backend/user/api/AccountLocks.java`
+- 2026-08-17 — `PlannerPublishingService.publish` with a body runs the whole save
+  (`plannerCommandService.save(..., WriteMode.CHECKED, ...)`: arbitration, the version bump, and
+  the claim of an id the server has never seen) before `applyPublish` reaches the
+  `Stage.PUBLISH` content gate and the takedown refusal; only the account lock, the restriction
+  check and the title check run first. A stale `syncVersion` on a taken-down planner answers 409
+  from arbitration before the 403 the state warrants, which opens the client's conflict dialog
+  for a planner that can never publish.
+  re-check: `rg -qU 'plannerCommandService\.save\(userId, deviceId, plannerId, content,\s*WriteMode\.CHECKED' backend/src/main/java/org/danteplanner/backend/planner/service/PlannerPublishingService.java`
+- Account deactivation and reactivation lock every content row the user owns
+  (`PlannerLocks.lockAllOwnedBy`, ADR 185 @lock-order) and publish holds a shared lock on the
+  author row (`AccountLocks.hold`), because the author's liveness is folded into the catalog and
+  filter projections. Moving the author term to read time (owner id on `planner_catalog`, list
+  queries join `users` on `deleted_at IS NULL`) would drop both locks and the non-idempotent
+  restore pass, but a publish racing a deactivation could then commit as a published planner
+  that stays hidden until reactivation, and the extra join on list queries is unmeasured.
+  Kept on 2026-11-03 (deactivation is rare; prod had 5 deleted users). Worth doing when these
+  locks deadlock or slow saves, or when a deactivated user's planners must reappear without a
+  restore pass.
+  re-check: `rg -q 'lockAllOwnedBy\(DeactivatedAccount' backend/src/main/java/org/danteplanner/backend/planner/repository/PlannerLocks.java`
+- The gated repository rule (ADR 593 @proof) checks a hand-written repository fragment's write
+  only for reading its proof: the selection and `<>` checks read a `@Query` string, which a
+  fragment does not have, so a fragment that reads its proof only in a log argument passes. No
+  fragment does today. Worth doing when a gated fragment write is next added: make the write a
+  `@Query` method, or teach the rule to follow the proof's key into the statement's parameters.
+  re-check: `rg -qF 'query == null ? proofs : selecting(proofs, query.value())' backend/src/test/java/org/danteplanner/backend/architecture/UnprovenWrites.java`
 - `Effects` admits mutable library types as pure whatever the receiver: `java.lang.StringBuilder`,
   every `java.util.` collection mutator and lettuce's `RedisURI$Builder`, so a decision that changes
   a builder or collection its caller handed it is reported pure, while the same change to a

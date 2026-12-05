@@ -107,7 +107,7 @@ class PlannerFilterRowsConcurrencyIT extends ExclusiveDatabaseSupport {
         UUID first = publish(adjacency.position(2, t, base));
         UUID second = publish(adjacency.position(3, t, base));
         for (long offset : List.of(0L, 10L)) {
-            FilterRowsSync.syncFilterRows(transactionManager, catalogService,
+            FilterRowsSync.syncFilterRows(plannerSeeds, catalogService,
                     publish(adjacency.position(offset, t, base)));
         }
         Set<String> expected = oracleEntities(first);
@@ -149,7 +149,7 @@ class PlannerFilterRowsConcurrencyIT extends ExclusiveDatabaseSupport {
     void syncFilterRows_WhenTheContentChangesBetweenTwoConcurrentRebuilds_CommitsEveryRoundWithOnlyTheFinalContentsRows()
             throws Exception {
         UUID planner = publish(new Position(UUID.randomUUID(), Instant.now().truncatedTo(ChronoUnit.MICROS)));
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner);
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner);
         String original = contentOf(planner);
         Set<String> originalRows = oracleEntities(planner);
         jdbc.update("UPDATE planner_content SET content = ? WHERE planner_id = UUID_TO_BIN(?)",
@@ -178,7 +178,7 @@ class PlannerFilterRowsConcurrencyIT extends ExclusiveDatabaseSupport {
                             jdbc.update("UPDATE planner_content SET content = ? WHERE planner_id = UUID_TO_BIN(?)",
                                     next, planner.toString());
                             TransactionSpans.within(writeSpan,
-                                    () -> FilterRowsSync.syncFilterRows(transactionManager, catalogService, planner));
+                                    () -> FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, planner));
                         } catch (RuntimeException e) {
                             failures.add(e);
                         }
@@ -233,7 +233,7 @@ class PlannerFilterRowsConcurrencyIT extends ExclusiveDatabaseSupport {
             if (awaited(start, failures)) {
                 try {
                     TransactionSpans.within(span,
-                            () -> FilterRowsSync.syncFilterRows(transactionManager, catalogService, plannerId));
+                            () -> FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, plannerId));
                 } catch (RuntimeException e) {
                     failures.add(e);
                 }
@@ -266,7 +266,7 @@ class PlannerFilterRowsConcurrencyIT extends ExclusiveDatabaseSupport {
         StoredPlanner planner = builder
                 .selectedKeywords(Set.of("Sinking", "Combustion"))
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
         return planner.id();
     }
 

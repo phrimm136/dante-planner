@@ -6,6 +6,8 @@ import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.api.UserRole;
 import org.danteplanner.backend.user.api.UserMiss;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
+import org.danteplanner.backend.support.FakeAccountLocks;
+import org.danteplanner.backend.support.ProofScope;
 import org.danteplanner.backend.support.FakeUsers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -21,6 +23,14 @@ import static org.danteplanner.backend.support.Rejections.assertRejected;
 import static org.mockito.Mockito.verifyNoInteractions;
 import org.danteplanner.backend.moderation.repository.ModerationActionRepository;
 import org.danteplanner.backend.moderation.service.ModerationAuditService;
+import org.danteplanner.backend.moderation.service.ModerationPolicy;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+
+import static org.mockito.ArgumentMatchers.any;
 import org.danteplanner.backend.support.TestDataFactory;
 
 /**
@@ -28,10 +38,14 @@ import org.danteplanner.backend.support.TestDataFactory;
  *
  * <p>Tests role change safeguards.</p>
  */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class AdminServiceTest {
 
+    private static final Instant NOW = Instant.parse("2026-12-05T00:00:00Z");
+
     private final FakeUsers users = new FakeUsers();
+
+    private final FakeAccountLocks accountLocks = new FakeAccountLocks(users);
 
     @Mock
     private ModerationActionRepository moderationActionRepository;
@@ -44,7 +58,9 @@ class AdminServiceTest {
 
     @BeforeEach
     void setUp() {
-        adminService = new AdminService(users, new ModerationAuditService(moderationActionRepository));
+        adminService = new AdminService(users, accountLocks,
+                new ModerationPolicy(accountLocks, Clock.fixed(NOW, ZoneOffset.UTC)),
+                new ModerationAuditService(moderationActionRepository));
 
         adminUser = TestDataFactory.unsavedUser(UserRole.ADMIN);
 
@@ -79,6 +95,17 @@ class AdminServiceTest {
         }
 
         @Test
+        void changeRole_WhenTheActorsIdIsAboveTheTargets_LocksTheTargetFirstAndSucceeds() {
+            User laterAdmin = TestDataFactory.unsavedUser(UserRole.ADMIN);
+            users.add(laterAdmin);
+
+            UserSummary result = adminService.changeRole(laterAdmin.getId(), normalUser.getId(), UserRole.MODERATOR);
+
+            assertThat(result.role()).isEqualTo(UserRole.MODERATOR);
+            assertThat(accountLocks.taken()).containsExactly("own " + normalUser.getId(), "hold " + laterAdmin.getId());
+        }
+
+        @Test
         void changeRole_WhenTheRoleIsUnchanged_RefusesWithoutAudit() {
             assertRejected(() -> adminService.changeRole(adminUser.getId(), normalUser.getId(), UserRole.NORMAL))
                     .withCode("ROLE_UNCHANGED");
@@ -87,40 +114,75 @@ class AdminServiceTest {
         }
 
         @Test
-        void changeRole_WhenModeratorGrantsAdmin_ThrowsException() {
-            // Arrange - moderator tries to grant ADMIN
-
-            // Act & Assert
-            assertRejected(() -> adminService.changeRole(moderatorUser.getId(), normalUser.getId(), UserRole.ADMIN))
+        void changeRole_WhenTheActorIsAModerator_RefusesAsTheRouteDoesBeforeTheWrite() {
+            assertRejected(() -> adminService.changeRole(moderatorUser.getId(), normalUser.getId(),
+                    UserRole.MODERATOR))
                     .withCode("FORBIDDEN")
-                    .satisfies(rejection -> assertThat(rejection.getMessage()).contains("higher than your own"));
-            assertThat(normalUser.getRole()).isEqualTo(UserRole.NORMAL);
+                    .satisfies(rejection -> assertThat(rejection.getMessage())
+                            .isEqualTo("Only administrators can access this route"));
+
+            assertThat(roleOf(normalUser)).isEqualTo(UserRole.NORMAL);
+            verifyNoInteractions(moderationActionRepository);
         }
 
         @Test
-        void changeRole_WhenModeratorModifiesModerator_ThrowsException() {
-            // Arrange - create another moderator
-            User otherModerator = TestDataFactory.unsavedUser(UserRole.MODERATOR);
+        void changeRole_WhenTheAdminIsBanned_RefusesWithTheBanAndKeepsTheRole() {
+            User banned = TestDataFactory.unsavedUser(UserRole.ADMIN);
+            TestDataFactory.ban(banned, NOW.minus(1, ChronoUnit.HOURS), null);
+            users.add(banned);
 
-            users.add(otherModerator);
+            assertRejected(() -> adminService.changeRole(banned.getId(), normalUser.getId(), UserRole.MODERATOR))
+                    .withCode("USER_BANNED");
 
-            // Act & Assert
-            assertRejected(() -> adminService.changeRole(moderatorUser.getId(), otherModerator.getId(),
-                    UserRole.NORMAL))
-                    .withCode("FORBIDDEN")
-                    .satisfies(rejection -> assertThat(rejection.getMessage()).contains("equal or higher rank"));
-            assertThat(otherModerator.getRole()).isEqualTo(UserRole.MODERATOR);
+            assertThat(roleOf(normalUser)).isEqualTo(UserRole.NORMAL);
+            verifyNoInteractions(moderationActionRepository);
         }
 
         @Test
-        void changeRole_WhenModeratorModifiesAdmin_ThrowsException() {
-            // Arrange - moderator tries to modify admin
+        void changeRole_WhenTheAdminIsTimedOut_RefusesWithTheTimeoutAndKeepsTheRole() {
+            User timedOut = TestDataFactory.unsavedUser(UserRole.ADMIN);
+            TestDataFactory.timeOut(timedOut, NOW.plus(1, ChronoUnit.HOURS));
+            users.add(timedOut);
 
-            // Act & Assert
-            assertRejected(() -> adminService.changeRole(moderatorUser.getId(), adminUser.getId(), UserRole.NORMAL))
-                    .withCode("FORBIDDEN")
-                    .satisfies(rejection -> assertThat(rejection.getMessage()).contains("equal or higher rank"));
-            assertThat(adminUser.getRole()).isEqualTo(UserRole.ADMIN);
+            assertRejected(() -> adminService.changeRole(timedOut.getId(), normalUser.getId(), UserRole.MODERATOR))
+                    .withCode("USER_TIMED_OUT");
+
+            assertThat(roleOf(normalUser)).isEqualTo(UserRole.NORMAL);
+            verifyNoInteractions(moderationActionRepository);
+        }
+
+        @Test
+        void changeRole_WhenTheAdminIsDeactivated_RefusesAsForbiddenAndKeepsTheRole() {
+            User deactivated = TestDataFactory.unsavedUser(UserRole.ADMIN);
+            TestDataFactory.softDelete(deactivated, NOW.minus(1, ChronoUnit.HOURS), NOW.plus(30, ChronoUnit.DAYS));
+            users.add(deactivated);
+
+            assertRejected(() -> adminService.changeRole(deactivated.getId(), normalUser.getId(),
+                    UserRole.MODERATOR))
+                    .withCode("FORBIDDEN");
+
+            assertThat(roleOf(normalUser)).isEqualTo(UserRole.NORMAL);
+            verifyNoInteractions(moderationActionRepository);
+        }
+
+        @Test
+        void changeRole_WhenAHealthyAdminPromotes_AuditsOnce() {
+            adminService.changeRole(adminUser.getId(), normalUser.getId(), UserRole.MODERATOR);
+
+            verify(moderationActionRepository, times(1)).insert(any(), any());
+        }
+
+        @Test
+        void changeRole_WhenTheBannedAdminChangesTheirOwnRole_TakesOneLockAndRefusesWithTheBan() {
+            User banned = TestDataFactory.unsavedUser(UserRole.ADMIN);
+            TestDataFactory.ban(banned, NOW.minus(1, ChronoUnit.HOURS), null);
+            users.add(banned);
+
+            assertRejected(() -> adminService.changeRole(banned.getId(), banned.getId(), UserRole.MODERATOR))
+                    .withCode("USER_BANNED");
+
+            assertThat(accountLocks.taken()).containsExactly("own " + banned.getId());
+            assertThat(roleOf(banned)).isEqualTo(UserRole.ADMIN);
         }
 
         @Test
@@ -138,12 +200,11 @@ class AdminServiceTest {
         }
 
         @Test
-        void changeRole_WhenNonExistentActor_ThrowsUserNotFoundException() {
+        void changeRole_WhenNonExistentActor_RefusesAsForbidden() {
             Long nonExistentId = 999L;
 
-            // Act & Assert
             assertRejected(() -> adminService.changeRole(nonExistentId, normalUser.getId(), UserRole.MODERATOR))
-                    .withCode("USER_NOT_FOUND");
+                    .withCode("FORBIDDEN");
         }
 
         @Test
@@ -200,5 +261,9 @@ class AdminServiceTest {
                     .isInstanceOfSatisfying(UserMiss.class, miss -> assertThat(miss.scopes())
                             .containsExactly(new FreshnessScope.User(999L)));
         }
+    }
+
+    private UserRole roleOf(User user) {
+        return users.findById(user.getId()).role();
     }
 }

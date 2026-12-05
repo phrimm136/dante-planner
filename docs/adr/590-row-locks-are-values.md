@@ -2,7 +2,27 @@
 epic: none · pr: none
 
 ## Decisions
-- @locks @proof — A row lock is taken through one entry point per aggregate and comes back as a
+- @locks @order — Locks are taken in one order: accounts first, ascending by user id, then
+  planners, ascending by id in the byte order MySQL sorts the `BINARY(16)` key by (an account or a
+  planner already locked may be asked for again, and is admitted). A transaction never raises a shared account lock to an exclusive one. `LockOrder` holds what a transaction has locked and
+  refuses a request out of order by throwing (the repository proxy hands the refusal on as an
+  `InvalidDataAccessApiUsageException`), so a mis-ordered path fails in
+  its first test instead of deadlocking under load.
+  REJECTED: relying on InnoDB's deadlock detection — it turns an ordering mistake into a rare
+  rolled-back request in production.
+  REJECTED: a guard that reorders or waits — the order is a property of the code, and a path that
+  needs another order is a path to change.
+  INVARIANT: a lower account id, an exclusive request for an account held shared, an account after
+  a planner, and a lower planner id are refused; the same account or planner asked again is
+  admitted; a nested transaction keeps its own order — `LockOrderTest`.
+- @locks @facts — The account proofs carry the role and the restriction instants read by the
+  locking statement itself, as a scalar projection and not as the `User` entity: an entity loaded
+  earlier in the persistence context would hand back what it read before the lock was granted.
+  INVARIANT: a ban committed before the lock is granted is in the proof although the entity was
+  loaded before it — `AccountLocksIT`.
+
+## Superseded
+- @locks @proof → 593 — A row lock is taken through one entry point per aggregate and comes back as a
   value: `HeldAccount` for a shared lock on a `users` row, `OwnedAccount` for an exclusive one,
   `LockedPlanner` for the exclusive lock on a planner's `planner_content` row. Code outside the
   entry points holds the value and writes no locking query. Before this each service called a
@@ -37,24 +57,6 @@ epic: none · pr: none
   entry, a call and a method reference.
   NON-GOAL: the last-administrator guard — it reads a count over the administrators at
   SERIALIZABLE (001), which no single row lock expresses.
-- @locks @order — Locks are taken in one order: accounts first, ascending by user id, then
-  planners, ascending by id in the byte order MySQL sorts the `BINARY(16)` key by (an account or a
-  planner already locked may be asked for again, and is admitted). A transaction never raises a shared account lock to an exclusive one. `LockOrder` holds what a transaction has locked and
-  refuses a request out of order by throwing (the repository proxy hands the refusal on as an
-  `InvalidDataAccessApiUsageException`), so a mis-ordered path fails in
-  its first test instead of deadlocking under load.
-  REJECTED: relying on InnoDB's deadlock detection — it turns an ordering mistake into a rare
-  rolled-back request in production.
-  REJECTED: a guard that reorders or waits — the order is a property of the code, and a path that
-  needs another order is a path to change.
-  INVARIANT: a lower account id, an exclusive request for an account held shared, an account after
-  a planner, and a lower planner id are refused; the same account or planner asked again is
-  admitted; a nested transaction keeps its own order — `LockOrderTest`.
-- @locks @facts — The account proofs carry the role and the restriction instants read by the
-  locking statement itself, as a scalar projection and not as the `User` entity: an entity loaded
-  earlier in the persistence context would hand back what it read before the lock was granted.
-  INVARIANT: a ban committed before the lock is granted is in the proof although the entity was
-  loaded before it — `AccountLocksIT`.
 
 ## Takeaway
 - takeaway: a lock that is a call can be forgotten and a lock that is a value has to be asked for;

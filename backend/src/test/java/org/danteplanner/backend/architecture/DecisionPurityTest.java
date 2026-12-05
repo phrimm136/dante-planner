@@ -42,6 +42,7 @@ import com.tngtech.archunit.thirdparty.org.objectweb.asm.Type;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 
 import org.danteplanner.backend.shared.failure.ReadResult;
+import org.danteplanner.backend.shared.lock.LockOrder;
 import org.danteplanner.backend.shared.security.SpringContextAdapter;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,6 +60,8 @@ class DecisionPurityTest {
     private static final String OUTCOME_SUFFIX = "Outcome";
 
     private static final Set<String> CONTEXT_READS = Set.of("viewer", "requestValue", "transactionScope");
+
+    private static final String PROOF_LIVENESS_READ = "live";
 
     private static final Pattern DERIVED_READ = Pattern.compile("(find|read|get|query|search|stream|count|exists)([A-Z].*)?");
 
@@ -559,7 +562,8 @@ class DecisionPurityTest {
     }
 
     private static boolean isContextRead(JavaCodeUnit unit) {
-        return unit.getOwner().isEquivalentTo(SpringContextAdapter.class) && CONTEXT_READS.contains(unit.getName());
+        return (unit.getOwner().isEquivalentTo(SpringContextAdapter.class) && CONTEXT_READS.contains(unit.getName()))
+                || (unit.getOwner().isEquivalentTo(LockOrder.Binding.class) && unit.getName().equals(PROOF_LIVENESS_READ));
     }
 
     private static boolean isAccessor(JavaCodeUnit unit) {

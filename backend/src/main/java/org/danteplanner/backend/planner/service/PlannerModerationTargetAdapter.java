@@ -1,12 +1,15 @@
 package org.danteplanner.backend.planner.service;
 
+import java.util.UUID;
+
 import lombok.RequiredArgsConstructor;
-import org.danteplanner.backend.moderation.api.ModeratedPlanner;
-import org.danteplanner.backend.moderation.api.PlannerModerationTarget;
-import org.danteplanner.backend.moderation.api.VisiblePlanner;
+
 import org.springframework.stereotype.Service;
 
-import java.util.UUID;
+import org.danteplanner.backend.moderation.api.PlannerModerationOutcome;
+import org.danteplanner.backend.moderation.api.PlannerModerationTarget;
+import org.danteplanner.backend.moderation.api.StaffMember;
+import org.danteplanner.backend.moderation.api.VisiblePlanner;
 
 @Service
 @RequiredArgsConstructor
@@ -21,24 +24,24 @@ public class PlannerModerationTargetAdapter implements PlannerModerationTarget {
     }
 
     @Override
-    public ModeratedPlanner takeDown(UUID plannerId) {
-        return plannerPublishingService.withdrawFromPublicView(plannerId, new ModeratorAction.TakeDown());
+    public PlannerModerationOutcome takeDown(StaffMember moderator, UUID plannerId) {
+        return plannerPublishingService.withdrawFromPublicView(moderator, plannerId, new ModeratorAction.TakeDown());
     }
 
     @Override
-    public ModeratedPlanner unpublish(UUID plannerId) {
-        return plannerPublishingService.withdrawFromPublicView(plannerId, new ModeratorAction.Unpublish());
+    public PlannerModerationOutcome unpublish(StaffMember moderator, UUID plannerId) {
+        return plannerPublishingService.withdrawFromPublicView(moderator, plannerId, new ModeratorAction.Unpublish());
     }
 
     @Override
-    public ModeratedPlanner hideFromRecommended(UUID plannerId, Long moderatorId, String reason) {
-        return plannerPublishingService.changeRecommendedListing(plannerId,
-                new ModeratorAction.Hide(moderatorId, reason));
+    public PlannerModerationOutcome hideFromRecommended(StaffMember moderator, UUID plannerId, String reason) {
+        return plannerPublishingService.changeRecommendedListing(moderator, plannerId,
+                new ModeratorAction.Hide(reason));
     }
 
     @Override
-    public ModeratedPlanner unhideFromRecommended(UUID plannerId) {
-        return plannerPublishingService.changeRecommendedListing(plannerId, new ModeratorAction.Unhide());
+    public PlannerModerationOutcome unhideFromRecommended(StaffMember moderator, UUID plannerId) {
+        return plannerPublishingService.changeRecommendedListing(moderator, plannerId, new ModeratorAction.Unhide());
     }
 
     @Override

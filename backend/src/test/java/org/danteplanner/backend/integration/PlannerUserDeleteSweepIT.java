@@ -13,6 +13,7 @@ import org.danteplanner.backend.user.service.UserAccountLifecycleService;
 import org.danteplanner.backend.user.service.UserAccountLifecycleService.PurgeOutcome;
 import org.danteplanner.backend.user.service.UserSettingsService;
 import org.danteplanner.backend.support.FilterRowsSync;
+import org.danteplanner.backend.support.AccountRows;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -138,8 +139,8 @@ class PlannerUserDeleteSweepIT extends ExclusiveDatabaseSupport {
      * eligibility under a lock, so a live account is skipped rather than deleted.
      */
     private void purgeOwner(Long ownerId) {
-        transactionTemplate.executeWithoutResult(status ->
-                userRepository.softDelete(ownerId, Instant.now(), Instant.now().minusSeconds(60)));
+        AccountRows.softDelete(transactionTemplate, userRepository,
+                ownerId, Instant.now(), Instant.now().minusSeconds(60));
         assertThat(lifecycleService.performHardDelete(ownerId, Instant.now())).isEqualTo(PurgeOutcome.PURGED);
     }
 
@@ -161,10 +162,10 @@ class PlannerUserDeleteSweepIT extends ExclusiveDatabaseSupport {
                 .title("Sweep Published")
                 .published(true)
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder()
+        plannerSeeds.persist(PlannerStats.builder()
                 .plannerId(published.id()).viewCount(3).upvotes(1).build());
-        TestDataFactory.addToCatalog(catalogService, published);
-        FilterRowsSync.syncFilterRows(transactionManager, catalogService, published.id());
+        TestDataFactory.addToCatalog(plannerSeeds, catalogService, published);
+        FilterRowsSync.syncFilterRows(plannerSeeds, catalogService, published.id());
         insertPlannerVote(other.getId(), published.id());
         Long sweptComment = insertComment(published.id(), other.getId());
         jdbc.update("INSERT INTO planner_subscriptions (user_id, planner_id, enabled, created_at) "
@@ -176,7 +177,7 @@ class PlannerUserDeleteSweepIT extends ExclusiveDatabaseSupport {
         StoredPlanner draft = TestDataFactory.planner(owner)
                 .title("Sweep Draft")
                 .save(plannerSeeds);
-        statsRepository.save(PlannerStats.builder().plannerId(draft.id()).build());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(draft.id()).build());
 
         purgeOwner(owner.getId());
 

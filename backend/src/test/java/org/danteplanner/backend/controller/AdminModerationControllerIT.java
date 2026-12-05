@@ -318,12 +318,12 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
         @Test
         void hideFromRecommended_WhenVotes_PreservesVotes() throws Exception {
             PlannerVote vote1 = new PlannerVote(regularUser.getId(), testPlanner.id(), VoteType.UP);
-            voteRepository.save(vote1);
+            plannerSeeds.persist(vote1);
 
             PlannerVote vote2 = new PlannerVote(adminUser.getId(), testPlanner.id(), VoteType.UP);
-            voteRepository.save(vote2);
+            plannerSeeds.persist(vote2);
 
-            statsRepository.save(PlannerStats.builder()
+            plannerSeeds.persist(PlannerStats.builder()
                     .plannerId(testPlanner.id())
                     .upvotes(2)
                     .build());
@@ -352,7 +352,9 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void unhideFromRecommended_WhenAdminRole_Returns200() throws Exception {
-            plannerTarget.hideFromRecommended(testPlanner.id(), adminUser.getId(), "Test hide reason");
+            plannerSeeds.execute("UPDATE planner_moderation SET hidden_from_recommended = TRUE, hidden_by_moderator_id = ?1,"
+                    + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
+                    adminUser.getId(), "Test hide reason", testPlanner.id().toString());
 
             mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
                             .cookie(adminCookie()))
@@ -364,7 +366,9 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void unhideFromRecommended_WhenModeratorRole_Returns200() throws Exception {
-            plannerTarget.hideFromRecommended(testPlanner.id(), moderatorUser.getId(), "Test hide reason");
+            plannerSeeds.execute("UPDATE planner_moderation SET hidden_from_recommended = TRUE, hidden_by_moderator_id = ?1,"
+                    + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
+                    moderatorUser.getId(), "Test hide reason", testPlanner.id().toString());
 
             mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
                             .cookie(moderatorCookie()))
@@ -373,7 +377,9 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void unhideFromRecommended_WhenRegularUser_Returns403() throws Exception {
-            plannerTarget.hideFromRecommended(testPlanner.id(), adminUser.getId(), "Test hide reason");
+            plannerSeeds.execute("UPDATE planner_moderation SET hidden_from_recommended = TRUE, hidden_by_moderator_id = ?1,"
+                    + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
+                    adminUser.getId(), "Test hide reason", testPlanner.id().toString());
 
             mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
                             .cookie(regularUserCookie()))
@@ -382,7 +388,9 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void unhideFromRecommended_WhenHiddenPlanner_ClearsHiddenFlag() throws Exception {
-            plannerTarget.hideFromRecommended(testPlanner.id(), adminUser.getId(), "Test hide reason");
+            plannerSeeds.execute("UPDATE planner_moderation SET hidden_from_recommended = TRUE, hidden_by_moderator_id = ?1,"
+                    + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
+                    adminUser.getId(), "Test hide reason", testPlanner.id().toString());
 
             mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
                             .cookie(adminCookie()))
@@ -394,7 +402,9 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void unhideFromRecommended_WhenHiddenPlanner_ClearsHiddenAt() throws Exception {
-            plannerTarget.hideFromRecommended(testPlanner.id(), adminUser.getId(), "Test hide reason");
+            plannerSeeds.execute("UPDATE planner_moderation SET hidden_from_recommended = TRUE, hidden_by_moderator_id = ?1,"
+                    + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
+                    adminUser.getId(), "Test hide reason", testPlanner.id().toString());
 
             mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
                             .cookie(adminCookie()))
@@ -406,7 +416,9 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void unhideFromRecommended_WhenHiddenPlanner_ClearsModeratorId() throws Exception {
-            plannerTarget.hideFromRecommended(testPlanner.id(), adminUser.getId(), "Test hide reason");
+            plannerSeeds.execute("UPDATE planner_moderation SET hidden_from_recommended = TRUE, hidden_by_moderator_id = ?1,"
+                    + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
+                    adminUser.getId(), "Test hide reason", testPlanner.id().toString());
 
             mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
                             .cookie(adminCookie()))
@@ -418,7 +430,9 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void unhideFromRecommended_WhenHiddenPlanner_ClearsHideReason() throws Exception {
-            plannerTarget.hideFromRecommended(testPlanner.id(), adminUser.getId(), "Test hide reason");
+            plannerSeeds.execute("UPDATE planner_moderation SET hidden_from_recommended = TRUE, hidden_by_moderator_id = ?1,"
+                    + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
+                    adminUser.getId(), "Test hide reason", testPlanner.id().toString());
 
             mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
                             .cookie(adminCookie()))
@@ -430,7 +444,9 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void unhideFromRecommended_WhenHiddenPlanner_ClearsAllMetadata() throws Exception {
-            plannerTarget.hideFromRecommended(testPlanner.id(), adminUser.getId(), "Comprehensive metadata clearing test");
+            plannerSeeds.execute("UPDATE planner_moderation SET hidden_from_recommended = TRUE, hidden_by_moderator_id = ?1,"
+                    + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
+                    adminUser.getId(), "Comprehensive metadata clearing test", testPlanner.id().toString());
 
             mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
                             .cookie(adminCookie()))
@@ -457,15 +473,17 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void unhideFromRecommended_WhenVotes_PreservesVotes() throws Exception {
-            plannerTarget.hideFromRecommended(testPlanner.id(), adminUser.getId(), "Test hide reason");
+            plannerSeeds.execute("UPDATE planner_moderation SET hidden_from_recommended = TRUE, hidden_by_moderator_id = ?1,"
+                    + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
+                    adminUser.getId(), "Test hide reason", testPlanner.id().toString());
 
             PlannerVote vote1 = new PlannerVote(regularUser.getId(), testPlanner.id(), VoteType.UP);
-            voteRepository.save(vote1);
+            plannerSeeds.persist(vote1);
 
             PlannerVote vote2 = new PlannerVote(moderatorUser.getId(), testPlanner.id(), VoteType.UP);
-            voteRepository.save(vote2);
+            plannerSeeds.persist(vote2);
 
-            statsRepository.save(PlannerStats.builder()
+            plannerSeeds.persist(PlannerStats.builder()
                     .plannerId(testPlanner.id())
                     .upvotes(2)
                     .build());

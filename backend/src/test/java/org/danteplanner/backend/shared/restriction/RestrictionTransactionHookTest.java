@@ -1,6 +1,5 @@
 package org.danteplanner.backend.shared.restriction;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
@@ -19,6 +18,7 @@ import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.resource.ResourceHttpRequestHandler;
 
 import org.springframework.boot.convert.ApplicationConversionService;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import org.junit.jupiter.api.AfterEach;
@@ -36,13 +36,11 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.danteplanner.backend.shared.failure.OnUndeclared;
 import org.danteplanner.backend.shared.security.Viewer;
 import org.danteplanner.backend.support.LogCapture;
-import org.danteplanner.backend.user.api.UserBannedException;
 import org.danteplanner.fixture.restriction.DeclaredHandlersFixture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class RestrictionTransactionHookTest {
@@ -53,9 +51,7 @@ class RestrictionTransactionHookTest {
     @Mock
     private PlatformTransactionManager transactionManager;
 
-    private final List<Long> checkedUsers = new ArrayList<>();
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
-    private RuntimeException refusal;
 
     @AfterEach
     void clearRequest() {
@@ -64,110 +60,98 @@ class RestrictionTransactionHookTest {
     }
 
     @Test
-    void afterBegin_WhenARestrictedRequestBeginsAWriteTransaction_ChecksThePrincipal() {
+    void beforeCommit_WhenARestrictedRequestCommitsWithoutClearingItsMember_ThrowsUnderFailFast() {
         bindRequest("restricted", PRINCIPAL);
 
-        hook(OnUndeclared.FAIL).afterBegin(writeTransaction(), null);
-
-        assertThat(checkedUsers).containsExactly(PRINCIPAL);
+        assertThatThrownBy(() -> hook(OnUndeclared.FAIL).beforeCommit(writeTransaction()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("DeclaredHandlersFixture.restricted is @Restricted")
+                .hasMessageContaining("member " + PRINCIPAL);
     }
 
     @Test
-    void afterBegin_WhenTheRequestBeginsASecondWriteTransaction_DoesNotCheckAgain() {
+    void beforeCommit_WhenARestrictedRequestCommitsWithoutClearingItsMember_ThrowsWithoutFailFast() {
+        bindRequest("restricted", PRINCIPAL);
+
+        assertThatThrownBy(() -> hook(OnUndeclared.COUNT).beforeCommit(writeTransaction()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("DeclaredHandlersFixture.restricted is @Restricted");
+        assertThat(meterRegistry.counter(RestrictionTransactionHook.UNDECIDED_COUNTER).count()).isZero();
+    }
+
+    @Test
+    void beforeCommit_WhenARestrictedRequestClearedItsMember_Passes() {
         bindRequest("restricted", PRINCIPAL);
         RestrictionTransactionHook hook = hook(OnUndeclared.FAIL);
 
-        hook.afterBegin(writeTransaction(), null);
-        hook.afterBegin(writeTransaction(), null);
+        RestrictionTransactionHook.record(new Clearance.Member(PRINCIPAL));
 
-        assertThat(checkedUsers).containsExactly(PRINCIPAL);
+        assertThatCode(() -> hook.beforeCommit(writeTransaction())).doesNotThrowAnyException();
+        assertThat(storedDuty()).isEqualTo(new RestrictionDuty.Cleared(new Clearance.Member(PRINCIPAL)));
     }
 
     @Test
-    void afterBegin_WhenTheTransactionIsReadOnly_DoesNotCheck() {
+    void beforeCommit_WhenARestrictedRequestClearedAnotherMember_Throws() {
         bindRequest("restricted", PRINCIPAL);
         RestrictionTransactionHook hook = hook(OnUndeclared.FAIL);
 
-        hook.afterBegin(transaction(true), null);
+        RestrictionTransactionHook.record(new Clearance.Member(PRINCIPAL + 1));
 
-        assertThat(checkedUsers).isEmpty();
-        hook.afterBegin(writeTransaction(), null);
-        assertThat(checkedUsers).containsExactly(PRINCIPAL);
+        assertThatThrownBy(() -> hook.beforeCommit(writeTransaction()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("without clearing member " + PRINCIPAL);
     }
 
     @Test
-    void afterBegin_WhenNoRequestIsBound_DoesNotCheck() {
-        hook(OnUndeclared.FAIL).afterBegin(writeTransaction(), null);
+    void beforeCommit_WhenASecondWriteTransactionCommitsAfterTheMemberWasCleared_Passes() {
+        bindRequest("restricted", PRINCIPAL);
+        RestrictionTransactionHook hook = hook(OnUndeclared.FAIL);
+        RestrictionTransactionHook.record(new Clearance.Member(PRINCIPAL));
+        hook.beforeCommit(writeTransaction());
 
-        assertThat(checkedUsers).isEmpty();
+        assertThatCode(() -> hook.beforeCommit(writeTransaction())).doesNotThrowAnyException();
     }
 
     @Test
-    void afterBegin_WhenTheHandlerIsExempt_DoesNotCheck() {
+    void beforeCommit_WhenTheHandlerIsExempt_Passes() {
         bindRequest("exempt", PRINCIPAL);
 
-        hook(OnUndeclared.FAIL).afterBegin(writeTransaction(), null);
-
-        assertThat(checkedUsers).isEmpty();
+        assertThatCode(() -> hook(OnUndeclared.FAIL).beforeCommit(writeTransaction())).doesNotThrowAnyException();
     }
 
     @Test
-    void afterBegin_WhenTheHandlerIsRestrictedByState_LeavesTheCheckToTheService() {
-        bindRequest("byState", PRINCIPAL);
-
-        hook(OnUndeclared.FAIL).afterBegin(writeTransaction(), null);
-
-        assertThat(checkedUsers).isEmpty();
-    }
-
-    @Test
-    void afterBegin_WhenTheRequestHasNoAuthenticatedPrincipal_DoesNotCheck() {
+    void beforeCommit_WhenARestrictedRequestHasNoAuthenticatedPrincipal_Passes() {
         bindRequest("restricted", null);
 
-        hook(OnUndeclared.FAIL).afterBegin(writeTransaction(), null);
-
-        assertThat(checkedUsers).isEmpty();
+        assertThatCode(() -> hook(OnUndeclared.FAIL).beforeCommit(writeTransaction())).doesNotThrowAnyException();
     }
 
     @Test
-    void afterBegin_WhenTheTransactionFailedToBegin_DoesNotCheck() {
+    void record_WhenTheRequestIsRestricted_LeavesAPrivateWriteUncleared() {
         bindRequest("restricted", PRINCIPAL);
 
-        hook(OnUndeclared.FAIL).afterBegin(writeTransaction(), new IllegalStateException("no connection"));
+        RestrictionTransactionHook.record(new PrivateWrite());
 
-        assertThat(checkedUsers).isEmpty();
+        assertThat(storedDuty()).isInstanceOfSatisfying(RestrictionDuty.CheckDue.class,
+                due -> assertThat(due.userId()).isEqualTo(PRINCIPAL));
     }
 
     @Test
-    void afterBegin_WhenTheCheckRefuses_RollsTheBegunTransactionBackAndThrows() {
-        bindRequest("restricted", PRINCIPAL);
-        refusal = new UserBannedException(PRINCIPAL, null);
-        DefaultTransactionStatus transaction = writeTransaction();
+    void record_WhenARestrictedByStateRequestClearsItsMember_StoresIt() {
+        bindRequest("byState", PRINCIPAL);
 
-        assertThatThrownBy(() -> hook(OnUndeclared.FAIL).afterBegin(transaction, null)).isSameAs(refusal);
+        RestrictionTransactionHook.record(new Clearance.Member(PRINCIPAL));
 
-        verify(transactionManager).rollback(transaction);
+        assertThat(storedDuty()).isEqualTo(new RestrictionDuty.Cleared(new Clearance.Member(PRINCIPAL)));
     }
 
     @Test
-    void afterBegin_WhenTheCheckRefusedAnEarlierWriteTransaction_ChecksTheNextOneAgain() {
-        bindRequest("restricted", PRINCIPAL);
-        refusal = new UserBannedException(PRINCIPAL, null);
-        RestrictionTransactionHook hook = hook(OnUndeclared.FAIL);
+    void record_WhenARestrictedByStateRequestClearsAnotherMember_LeavesTheDecisionDue() {
+        bindRequest("byState", PRINCIPAL);
 
-        assertThatThrownBy(() -> hook.afterBegin(writeTransaction(), null)).isSameAs(refusal);
-        assertThatThrownBy(() -> hook.afterBegin(writeTransaction(), null)).isSameAs(refusal);
+        RestrictionTransactionHook.record(new Clearance.Member(PRINCIPAL + 1));
 
-        assertThat(checkedUsers).containsExactly(PRINCIPAL, PRINCIPAL);
-    }
-
-    @Test
-    void afterBegin_WhenTheCheckPasses_StoresTheClearedMember() {
-        bindRequest("restricted", PRINCIPAL);
-
-        hook(OnUndeclared.FAIL).afterBegin(writeTransaction(), null);
-
-        assertThat(storedDuty()).isEqualTo(new RestrictionDuty.Cleared(member(PRINCIPAL)));
+        assertThat(storedDuty()).isInstanceOf(RestrictionDuty.DecisionDue.class);
     }
 
     @Test
@@ -177,15 +161,6 @@ class RestrictionTransactionHookTest {
         RestrictionTransactionHook.record(new PrivateWrite());
 
         assertThat(storedDuty()).isEqualTo(new RestrictionDuty.Cleared(new PrivateWrite()));
-    }
-
-    @Test
-    void record_WhenTheRequestIsRestricted_LeavesTheCheckDue() {
-        bindRequest("restricted", PRINCIPAL);
-
-        RestrictionTransactionHook.record(new PrivateWrite());
-
-        assertThat(storedDuty()).isEqualTo(new RestrictionDuty.CheckDue(PRINCIPAL));
     }
 
     @Test
@@ -231,18 +206,15 @@ class RestrictionTransactionHookTest {
                 RestrictionTransactionHook.class))
                 .extracting(ILoggingEvent::getFormattedMessage)
                 .containsExactly("DeclaredHandlersFixture.byState is @RestrictedByState but committed a write without "
-                        + "calling RestrictionCheck.record");
+                        + "calling RestrictionCheck.clear for its member or RestrictionCheck.record for a private write");
     }
 
     @Test
     void hook_WhenNoRequestIsBound_DoesNothing() {
         assertThatCode(() -> {
             RestrictionTransactionHook.record(new PrivateWrite());
-            hook(OnUndeclared.FAIL).afterBegin(writeTransaction(), null);
             hook(OnUndeclared.FAIL).beforeCommit(writeTransaction());
         }).doesNotThrowAnyException();
-
-        assertThat(checkedUsers).isEmpty();
     }
 
     @Test
@@ -252,30 +224,20 @@ class RestrictionTransactionHookTest {
 
         assertThatCode(() -> {
             RestrictionTransactionHook.record(new PrivateWrite());
-            hook(OnUndeclared.FAIL).afterBegin(writeTransaction(), null);
             hook(OnUndeclared.FAIL).beforeCommit(writeTransaction());
         }).doesNotThrowAnyException();
 
-        assertThat(checkedUsers).isEmpty();
         assertThat(attributes.getAttributeNames(RequestAttributes.SCOPE_REQUEST)).isEmpty();
     }
 
     @Test
-    void readOnlyTransaction_WhenARestrictedRequestRunsIt_StoresNothing() {
+    void readOnlyTransaction_WhenARestrictedRequestCommitsIt_PassesAndLeavesTheClearanceDue() {
         bindRequest("restricted", PRINCIPAL);
         RestrictionTransactionHook hook = hook(OnUndeclared.FAIL);
 
-        hook.afterBegin(transaction(true), null);
         hook.beforeCommit(transaction(true));
 
-        assertThat(storedDuty()).isEqualTo(new RestrictionDuty.CheckDue(PRINCIPAL));
-    }
-
-    @Test
-    void beforeCommit_WhenARestrictedRequestCommits_Passes() {
-        bindRequest("restricted", PRINCIPAL);
-
-        assertThatCode(() -> hook(OnUndeclared.FAIL).beforeCommit(writeTransaction())).doesNotThrowAnyException();
+        assertThat(storedDuty()).isInstanceOf(RestrictionDuty.CheckDue.class);
     }
 
     @Test
@@ -308,14 +270,28 @@ class RestrictionTransactionHookTest {
     }
 
     private ApplicationContextRunner bound(String onUndecided) {
+        return hookContext().withPropertyValues(ON_UNDECIDED + "=" + onUndecided);
+    }
+
+    private ApplicationContextRunner hookContext() {
         return new ApplicationContextRunner()
                 .withInitializer(context -> context.getBeanFactory()
                         .setConversionService(ApplicationConversionService.getSharedInstance()))
                 .withUserConfiguration(RestrictionTransactionHook.class)
                 .withBean(MeterRegistry.class, () -> meterRegistry)
                 .withBean(PlatformTransactionManager.class,
-                        () -> new DataSourceTransactionManager(new SimpleDriverDataSource()))
-                .withPropertyValues(ON_UNDECIDED + "=" + onUndecided);
+                        () -> new DataSourceTransactionManager(new SimpleDriverDataSource()));
+    }
+
+    @Test
+    void beforeCommit_WhenARestrictedRequestCommitsUnclearedUnderTheProductionProperties_Throws() {
+        hookContext().withInitializer(new ConfigDataApplicationContextInitializer()).run(context -> {
+            bindRequest("restricted", PRINCIPAL);
+
+            assertThatThrownBy(() -> context.getBean(RestrictionTransactionHook.class).beforeCommit(writeTransaction()))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("DeclaredHandlersFixture.restricted is @Restricted");
+        });
     }
 
     @Test
@@ -352,22 +328,9 @@ class RestrictionTransactionHookTest {
 
     private RestrictionTransactionHook hookOn(PlatformTransactionManager manager, OnUndeclared onUndecided) {
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
-        RestrictionCheckHandler handler = userId -> {
-            checkedUsers.add(userId);
-            if (refusal != null) {
-                throw refusal;
-            }
-            return member(userId);
-        };
-        beans.addBean("restrictionCheckHandler", handler);
         beans.addBean("transactionManager", manager);
-        return new RestrictionTransactionHook(beans.getBeanProvider(RestrictionCheckHandler.class),
-                beans.getBeanProvider(PlatformTransactionManager.class), meterRegistry, onUndecided);
-    }
-
-    private static UnrestrictedMember member(Long userId) {
-        return UnrestrictedMember.parse(userId, new Restriction.Active())
-                .orElseThrow(imposed -> new IllegalStateException("an active restriction refused: " + imposed));
+        return new RestrictionTransactionHook(beans.getBeanProvider(PlatformTransactionManager.class), meterRegistry,
+                onUndecided);
     }
 
     private static Object storedDuty() {

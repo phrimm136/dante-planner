@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.notification.api.NotificationOutcome;
 import org.danteplanner.backend.notification.api.Notifications;
 import org.danteplanner.backend.planner.repository.PlannerRepository;
+import org.danteplanner.backend.planner.service.PlannerCatalogService;
 import org.danteplanner.backend.planner.repository.PublishedPlannerRow;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.shared.entity.SseEventType;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Component;
 public class PlannerRecommendedEffect implements DomainEffectHandler {
 
     private final PlannerRepository plannerRepository;
+    private final PlannerCatalogService catalogService;
     private final Notifications notifications;
     private final DomainEventPayloadReader payloads;
 
@@ -32,6 +34,7 @@ public class PlannerRecommendedEffect implements DomainEffectHandler {
 
     @Override
     public void applyEffect(DomainEvent event, EffectPushQueue pushes) {
+        catalogService.refreshRecommendedAfterVote(event.getAggregateId());
         switch (Option.from(plannerRepository.findPublishedAggregate(event.getAggregateId()))) {
             case Option.None<PublishedPlannerRow>() ->
                     log.info("Planner {} is no longer published; its recommendation goes unannounced",

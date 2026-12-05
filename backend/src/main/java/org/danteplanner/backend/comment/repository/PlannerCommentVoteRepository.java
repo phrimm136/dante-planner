@@ -1,18 +1,18 @@
 package org.danteplanner.backend.comment.repository;
 
+import org.springframework.data.repository.Repository;
 import org.danteplanner.backend.comment.entity.PlannerCommentVote;
 import org.danteplanner.backend.comment.entity.PlannerCommentVoteId;
-import org.springframework.data.jpa.repository.JpaRepository;
+import org.danteplanner.backend.moderation.api.UnrestrictedMember;
+import org.danteplanner.backend.user.api.PurgeableAccount;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
 
-@Repository
-public interface PlannerCommentVoteRepository extends JpaRepository<PlannerCommentVote, PlannerCommentVoteId> {
+public interface PlannerCommentVoteRepository extends Repository<PlannerCommentVote, PlannerCommentVoteId> {
 
     Optional<PlannerCommentVote> findByCommentIdAndUserId(Long commentId, Long userId);
 
@@ -32,18 +32,17 @@ public interface PlannerCommentVoteRepository extends JpaRepository<PlannerComme
     @Modifying
     @Query(value = "DELETE v FROM planner_comment_votes v "
             + "JOIN planner_comment_votes s ON v.comment_id = s.comment_id "
-            + "WHERE v.user_id = :userId AND s.user_id = :sentinelId",
+            + "WHERE v.user_id = :#{#purged.userId()} AND s.user_id = :sentinelId",
             nativeQuery = true)
-    int deleteVotesCollidingWithSentinel(@Param("userId") Long userId, @Param("sentinelId") Long sentinelId);
+    int deleteVotesCollidingWithSentinel(@Param("purged") PurgeableAccount purged, @Param("sentinelId") Long sentinelId);
 
     @Modifying
-    @Query("UPDATE PlannerCommentVote v SET v.userId = :sentinelId WHERE v.userId = :userId")
-    int reassignUserVotes(@Param("userId") Long userId, @Param("sentinelId") Long sentinelId);
+    @Query("UPDATE PlannerCommentVote v SET v.userId = :sentinelId WHERE v.userId = :#{#purged.userId()}")
+    int reassignUserVotes(@Param("purged") PurgeableAccount purged, @Param("sentinelId") Long sentinelId);
 
     @Modifying
     @Query(value = "INSERT IGNORE INTO planner_comment_votes (comment_id, user_id, vote_type) "
-            + "VALUES (:commentId, :userId, :voteType)",
+            + "VALUES (:commentId, :#{#voter.userId()}, :voteType)",
             nativeQuery = true)
-    int insertIgnore(@Param("commentId") Long commentId, @Param("userId") Long userId,
-            @Param("voteType") String voteType);
+    int insertIgnore(@Param("voter") UnrestrictedMember voter, @Param("commentId") Long commentId, @Param("voteType") String voteType);
 }

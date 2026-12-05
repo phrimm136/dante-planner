@@ -10,11 +10,12 @@ public final class ThreadStatementCounter implements StatementInspector {
 
     @Override
     public String inspect(String sql) {
+        LockClauseCheck.inspect(sql);
         AtomicLong count = COUNT.get();
         if (count != null) {
             count.incrementAndGet();
         }
-        return sql;
+        return LockWaits.tagged(sql);
     }
 
     public static void start() {

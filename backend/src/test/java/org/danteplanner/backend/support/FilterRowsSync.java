@@ -19,8 +19,7 @@ public final class FilterRowsSync {
         return transaction;
     }
 
-    public static void syncFilterRows(PlatformTransactionManager transactionManager,
-            PlannerCatalogService catalogService, UUID plannerId) {
-        readCommitted(transactionManager).executeWithoutResult(status -> catalogService.syncFilterRows(plannerId));
+    public static void syncFilterRows(PlannerSeeds seeds, PlannerCatalogService catalogService, UUID plannerId) {
+        seeds.underLock(plannerId, catalogService::syncFilterRows);
     }
 }

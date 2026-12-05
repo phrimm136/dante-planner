@@ -1,4 +1,8 @@
 package org.danteplanner.backend.scheduler;
+import org.danteplanner.backend.support.AccountMatchers;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.FakeUsers;
+import org.danteplanner.backend.support.FakeAccountLocks;
 import org.danteplanner.backend.user.scheduler.UserCleanupScheduler;
 
 import org.danteplanner.backend.support.LogCapture;
@@ -26,11 +30,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -39,7 +41,7 @@ import static org.mockito.Mockito.*;
  * <p>Tests the scheduled job that permanently deletes users
  * whose grace period has expired.</p>
  */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 @ExtendWith(ScriptedFailuresCheck.class)
 class UserCleanupSchedulerTest {
 
@@ -47,6 +49,10 @@ class UserCleanupSchedulerTest {
 
     @Mock
     private UserRepository userRepository;
+
+    private final FakeUsers accounts = new FakeUsers();
+
+    private final FakeAccountLocks accountLocks = new FakeAccountLocks(accounts);
 
     private final RecordingAccountLifecycleParticipant participant = new RecordingAccountLifecycleParticipant();
 
@@ -57,12 +63,13 @@ class UserCleanupSchedulerTest {
     @BeforeEach
     void setUp() {
         scheduler = new UserCleanupScheduler(userRepository, new UserAccountLifecycleService(
-                userRepository, List.of(participant), sessionEndHandler, new RoleChangeValidator(userRepository),
+                userRepository,
+                accountLocks, List.of(participant), sessionEndHandler, new RoleChangeValidator(userRepository),
                 Clock.systemUTC(), GRACE_PERIOD_DAYS), Clock.systemUTC());
     }
 
     private void givenPurgeable(User user) {
-        when(userRepository.findWithLockPurgeable(eq(user.getId()), any(Instant.class))).thenReturn(Optional.of(user));
+        accounts.add(user);
     }
 
     private List<Long> sessionsEnded() {
@@ -73,7 +80,8 @@ class UserCleanupSchedulerTest {
     }
 
     private User createExpiredUser(Long id) {
-        User user = TestDataFactory.unsavedUser(id);
+        User user = TestDataFactory.user().id(id).email("expired@example.com").providerId("google-expired-" + id)
+                .usernameSuffix("expired" + id).build();
         TestDataFactory.softDelete(user, Instant.now(), Instant.now().minusSeconds(86400)); // Expired 1 day ago
         return user;
     }
@@ -100,7 +108,7 @@ class UserCleanupSchedulerTest {
             // Assert
             assertThat(sessionsEnded()).containsExactly(1L, 2L, 3L);
             for (User expired : expiredUsers) {
-                verify(userRepository).delete(expired);
+                verify(userRepository).purge(AccountMatchers.purgeable(expired.getId()));
             }
         }
 
@@ -111,8 +119,6 @@ class UserCleanupSchedulerTest {
             when(userRepository.findByPermanentDeleteScheduledAtBefore(any(Instant.class)))
                     .thenReturn(List.of(purged, reinstated));
             givenPurgeable(purged);
-            when(userRepository.findWithLockPurgeable(eq(reinstated.getId()), any(Instant.class)))
-                    .thenReturn(Optional.empty());
 
             List<ILoggingEvent> logged = LogCapture.during(scheduler::cleanupExpiredUsers, Level.INFO,
                     UserCleanupScheduler.class);
@@ -121,8 +127,8 @@ class UserCleanupSchedulerTest {
                     "Hard-deleted user 1",
                     "Skipped user 2: no longer eligible for deletion",
                     "Completed user cleanup job: 1 deleted, 1 skipped, 0 failed");
-            verify(userRepository).delete(purged);
-            verify(userRepository, never()).delete(reinstated);
+            verify(userRepository).purge(AccountMatchers.purgeable(purged.getId()));
+            verify(userRepository, never()).purge(AccountMatchers.purgeable(reinstated.getId()));
         }
 
         @Test
@@ -135,7 +141,7 @@ class UserCleanupSchedulerTest {
             scheduler.cleanupExpiredUsers();
 
             // Assert
-            verify(userRepository, never()).findWithLockPurgeable(any(), any());
+            assertThat(accountLocks.taken()).isEmpty();
         }
 
         @Test
@@ -161,9 +167,9 @@ class UserCleanupSchedulerTest {
             assertThat(sessionsEnded()).containsExactly(1L, 2L, 3L);
             assertThat(participant.failed()).containsExactly(new RecordingAccountLifecycleParticipant.Failed(
                     participant, Event.REASSIGNED_TO_SENTINEL, 1L, databaseError));
-            verify(userRepository, never()).delete(user1);
-            verify(userRepository).delete(user2);
-            verify(userRepository).delete(user3);
+            verify(userRepository, never()).purge(AccountMatchers.purgeable(user1.getId()));
+            verify(userRepository).purge(AccountMatchers.purgeable(user2.getId()));
+            verify(userRepository).purge(AccountMatchers.purgeable(user3.getId()));
         }
 
         @Test

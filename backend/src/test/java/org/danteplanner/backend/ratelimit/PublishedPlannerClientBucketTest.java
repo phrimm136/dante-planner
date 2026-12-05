@@ -78,7 +78,7 @@ class PublishedPlannerClientBucketTest {
         when(plannerRepository.findAggregateWithAuthor(PLANNER_ID))
                 .thenReturn(Optional.of(new PublishedPlannerRow(planner, TestDataFactory.profileOf(owner), Visibility.SHOWN)));
         PublishedPlannerQueryService queryService = new PublishedPlannerQueryService(null, null, null, null, null,
-                null, plannerStatsRepository, new PlannerAccessGuard(null, plannerRepository), null, Clock.systemUTC());
+                null, plannerStatsRepository, new PlannerAccessGuard(plannerRepository), null, Clock.systemUTC());
         ObjectMapper objectMapper = TestJsonMappers.springDefaults();
 
         SecurityProperties securityProperties = new SecurityProperties();

@@ -1,4 +1,8 @@
 package org.danteplanner.backend.controller;
+import org.danteplanner.backend.support.AccountMatchers;
+import org.danteplanner.backend.support.ProofScope;
+import org.danteplanner.backend.support.FakeUsers;
+import org.danteplanner.backend.support.FakeAccountLocks;
 import org.danteplanner.backend.user.controller.UserController;
 
 import jakarta.servlet.http.Cookie;
@@ -49,11 +53,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, ProofScope.class})
 class UserControllerTest {
 
     @Mock
     private UserRepository userRepository;
+
+    private final FakeUsers accounts = new FakeUsers();
+
+    private final FakeAccountLocks accountLocks = new FakeAccountLocks(accounts);
 
     @Mock
     private UserSettingsRepository userSettingsRepository;
@@ -86,7 +94,7 @@ class UserControllerTest {
 
     private UserController controllerWithGracePeriod(int gracePeriodDays) {
         return new UserController(
-                new UserAccountLifecycleService(userRepository, List.of(), sessionEndHandler,
+                new UserAccountLifecycleService(userRepository, accountLocks, List.of(), sessionEndHandler,
                         new RoleChangeValidator(userRepository), Clock.systemUTC(), gracePeriodDays),
                 null,
                 new UserSettingsService(userSettingsRepository, userRepository,
@@ -96,8 +104,8 @@ class UserControllerTest {
 
     private User givenAnAccount(Long userId) {
         User user = TestDataFactory.unsavedUser(userId);
-        when(userRepository.findWithLockById(userId)).thenReturn(Optional.of(user));
-        lenient().when(userRepository.softDelete(eq(userId), any(), any())).thenReturn(1);
+        accounts.add(user);
+        lenient().when(userRepository.softDelete(AccountMatchers.owned(userId), any(), any())).thenReturn(1);
         return user;
     }
 
@@ -127,7 +135,7 @@ class UserControllerTest {
             assertThat(body).isNotNull();
             assertThat(body.message()).isEqualTo("Account scheduled for deletion");
             assertThat(body.deletedAt()).isEqualTo(NOW);
-            verify(userRepository).softDelete(eq(TEST_USER_ID), any(), eq(body.permanentDeleteAt()));
+            verify(userRepository).softDelete(AccountMatchers.owned(TEST_USER_ID), any(), eq(body.permanentDeleteAt()));
             assertThat(body.gracePeriodDays()).isEqualTo(GRACE_PERIOD_DAYS);
         }
 
@@ -181,7 +189,7 @@ class UserControllerTest {
                     userController.deleteMyAccount(new Viewer.Member(userId), request, response);
 
             // Assert
-            verify(userRepository).softDelete(eq(userId), any(), eq(result.getBody().permanentDeleteAt()));
+            verify(userRepository).softDelete(AccountMatchers.owned(userId), any(), eq(result.getBody().permanentDeleteAt()));
         }
 
         @Test
@@ -208,10 +216,9 @@ class UserControllerTest {
             UpdateUserSettingsRequest updateRequest = new UpdateUserSettingsRequest(true, null, null, null);
             User user = TestDataFactory.unsavedUser(TEST_USER_ID);
             ReflectionTestUtils.setField(user, "publicId", UUID.randomUUID());
-            when(userSettingsRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.empty());
+            when(userSettingsRepository.findByUserId(TEST_USER_ID)).thenReturn(Optional.empty(),
+                    Optional.of(UserSettings.builder().userId(TEST_USER_ID).build()));
             when(userSettingsRepository.insertDefaults(TEST_USER_ID)).thenReturn(1);
-            when(userSettingsRepository.findWithLockByUserId(TEST_USER_ID))
-                    .thenReturn(Optional.of(UserSettings.builder().userId(TEST_USER_ID).build()));
             when(userSettingsRepository.update(TEST_USER_ID, updateRequest.change())).thenReturn(1);
             when(userRepository.findByIdAndDeletedAtIsNull(TEST_USER_ID)).thenReturn(Optional.of(user));
             when(domainEventRepository.insert(any(DomainEvent.class))).thenAnswer(invocation -> {

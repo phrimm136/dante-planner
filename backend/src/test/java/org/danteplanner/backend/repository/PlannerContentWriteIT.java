@@ -12,7 +12,10 @@ import org.danteplanner.backend.planner.repository.PlannerRepository;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.planner.repository.StoredPlanner.StoredContent;
 import org.danteplanner.backend.support.PlannerContentRows;
+import org.danteplanner.backend.planner.repository.LockedPlanner;
+import org.danteplanner.backend.support.FilterRowsSync;
 import org.danteplanner.backend.support.PlannerSeeds;
+import org.danteplanner.backend.support.Proofs;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
@@ -30,7 +33,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Supplier;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -80,8 +83,9 @@ class PlannerContentWriteIT extends SharedMySqlContainerSupport {
                 SAVED_AT);
     }
 
-    private int inTransaction(Supplier<Integer> write) {
-        return transactionTemplate.execute(status -> write.get());
+    private int inTransaction(Function<LockedPlanner, Integer> write) {
+        return FilterRowsSync.readCommitted(transactionTemplate.getTransactionManager())
+                .execute(status -> write.apply(Proofs.lockedPlanner(planner.id())));
     }
 
     private static void assertSameRow(StoredPlanner actual, StoredPlanner expected) {
@@ -102,7 +106,7 @@ class PlannerContentWriteIT extends SharedMySqlContainerSupport {
     void replaceAtVersion_WhenTheReadVersionIsStale_MatchesNoRowAndLeavesTheRowIdentical() {
         Map<String, Object> before = row();
 
-        int matched = inTransaction(() -> contentRepository.replaceAtVersion(planner.id(), 2L, renamed(3L)));
+        int matched = inTransaction(locked -> contentRepository.replaceAtVersion(locked, 2L, renamed(3L)));
 
         assertThat(matched).isZero();
         assertThat(row()).isEqualTo(before);
@@ -112,7 +116,7 @@ class PlannerContentWriteIT extends SharedMySqlContainerSupport {
     void replaceAtVersion_WhenTheReadVersionIsCurrent_WritesEveryColumnTheSaveCarries() {
         ContentWrite write = renamed(4L);
 
-        int matched = inTransaction(() -> contentRepository.replaceAtVersion(planner.id(), 3L, write));
+        int matched = inTransaction(locked -> contentRepository.replaceAtVersion(locked, 3L, write));
 
         assertThat(matched).isOne();
         assertSameRow(plannerRepository.findAggregate(planner.id()).orElseThrow(), planner.saved(write));
@@ -123,7 +127,7 @@ class PlannerContentWriteIT extends SharedMySqlContainerSupport {
         PlannerContentRows.markDeleted(jdbcTemplate, planner.id());
         Map<String, Object> before = row();
 
-        int matched = inTransaction(() -> contentRepository.replaceAtVersion(planner.id(), 3L, renamed(4L)));
+        int matched = inTransaction(locked -> contentRepository.replaceAtVersion(locked, 3L, renamed(4L)));
 
         assertThat(matched).isZero();
         assertThat(row()).isEqualTo(before);
@@ -133,7 +137,7 @@ class PlannerContentWriteIT extends SharedMySqlContainerSupport {
     void migrateContent_WhenTheReadVersionIsCurrent_ReplacesTheDocumentAndKeepsTheVersion() {
         String migrated = TestDataFactory.withSelectedKeywords(planner.content().json(), Set.of("Sinking"));
 
-        int matched = inTransaction(() -> contentRepository.migrateContent(planner.id(), 3L, migrated, SAVED_AT));
+        int matched = inTransaction(locked -> contentRepository.migrateContent(locked, 3L, migrated, SAVED_AT));
 
         assertThat(matched).isOne();
         assertSameRow(plannerRepository.findAggregate(planner.id()).orElseThrow(), planner.migrated(migrated, SAVED_AT));
@@ -143,7 +147,7 @@ class PlannerContentWriteIT extends SharedMySqlContainerSupport {
     void migrateContent_WhenTheReadVersionIsStale_MatchesNoRow() {
         Map<String, Object> before = row();
 
-        int matched = inTransaction(() -> contentRepository.migrateContent(planner.id(), 2L, "{}", SAVED_AT));
+        int matched = inTransaction(locked -> contentRepository.migrateContent(locked, 2L, "{}", SAVED_AT));
 
         assertThat(matched).isZero();
         assertThat(row()).isEqualTo(before);
@@ -151,9 +155,9 @@ class PlannerContentWriteIT extends SharedMySqlContainerSupport {
 
     @Test
     void markDeleted_WhenTheRowIsAlreadyATombstone_MatchesNoRow() {
-        assertThat(inTransaction(() -> contentRepository.markDeleted(planner.id(), SAVED_AT))).isOne();
+        assertThat(inTransaction(locked -> contentRepository.markDeleted(locked, SAVED_AT))).isOne();
 
-        assertThat(inTransaction(() -> contentRepository.markDeleted(planner.id(), SAVED_AT))).isZero();
+        assertThat(inTransaction(locked -> contentRepository.markDeleted(locked, SAVED_AT))).isZero();
         assertThat(row().get("deleted_at")).isNotNull();
     }
 
@@ -161,10 +165,10 @@ class PlannerContentWriteIT extends SharedMySqlContainerSupport {
     void refreshContentKeywords_WhenTheVersionMovedSinceThePageRead_MatchesNoRow() {
         Map<String, Object> before = row();
 
-        int matched = backfillRepository.refreshContentKeywords(planner.id(), 2L, "[\"Burst\"]");
+        int matched = inTransaction(locked -> backfillRepository.refreshContentKeywords(locked, 2L, "[\"Burst\"]"));
 
         assertThat(matched).isZero();
         assertThat(row()).isEqualTo(before);
-        assertThat(backfillRepository.refreshContentKeywords(planner.id(), 3L, "[\"Burst\"]")).isOne();
+        assertThat(inTransaction(locked -> backfillRepository.refreshContentKeywords(locked, 3L, "[\"Burst\"]"))).isOne();
     }
 }

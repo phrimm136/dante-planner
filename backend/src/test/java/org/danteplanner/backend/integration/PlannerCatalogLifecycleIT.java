@@ -1,5 +1,9 @@
 package org.danteplanner.backend.integration;
 
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.shared.outbox.entity.DomainEventType;
+
 import org.danteplanner.backend.config.TestConfig;
 import org.danteplanner.backend.moderation.dto.HidePlannerRequest;
 import org.danteplanner.backend.moderation.service.PlannerModerationService;
@@ -66,6 +70,9 @@ class PlannerCatalogLifecycleIT extends SharedMySqlContainerSupport {
     @Autowired
     private PlannerModerationService plannerModerationService;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     @Value("${planner.recommended-threshold}")
     private int recommendedThreshold;
 
@@ -89,7 +96,7 @@ class PlannerCatalogLifecycleIT extends SharedMySqlContainerSupport {
 
     private StoredPlanner draft() {
         StoredPlanner planner = TestDataFactory.createTestPlanner(plannerSeeds, owner, false);
-        statsRepository.save(PlannerStats.builder().plannerId(planner.id()).build());
+        plannerSeeds.persist(PlannerStats.builder().plannerId(planner.id()).build());
         return planner;
     }
 
@@ -143,9 +150,14 @@ class PlannerCatalogLifecycleIT extends SharedMySqlContainerSupport {
         // the crossing vote flips the derived flag
         User crosser = TestDataFactory.createTestUser(userRepository, "crosser@example.com");
         engagementService.castVote(crosser.getId(), planner.id(), VoteType.UP);
+        Hang.until(() -> Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) = 1 FROM domain_events WHERE aggregate_id = UUID_TO_BIN(?) AND event_type = ?"
+                        + " AND dispatched_at IS NOT NULL",
+                Boolean.class, planner.id().toString(), DomainEventType.PLANNER_RECOMMENDED.name())),
+                "the recommended event's dispatch");
         assertThat(catalogRepository.findById(planner.id())
                 .map(PlannerCatalog::isRecommended).orElseThrow())
-                .as("threshold crossing sets recommended").isTrue();
+                .as("the crossing's dispatched effect sets recommended").isTrue();
 
         // moderation hide clears it; unhide recomputes it from stats
         plannerModerationService.hideFromRecommended(planner.id(), admin.getId(), new HidePlannerRequest("off-list"));
