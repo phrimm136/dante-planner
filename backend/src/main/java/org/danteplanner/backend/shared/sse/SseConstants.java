@@ -2,6 +2,8 @@ package org.danteplanner.backend.shared.sse;
 
 import java.time.Duration;
 
+import org.danteplanner.backend.shared.config.TimeoutHierarchy;
+
 public final class SseConstants {
 
     public static final Duration STREAM_LIFETIME_MIN = Duration.ofMinutes(45);
@@ -9,6 +11,9 @@ public final class SseConstants {
     public static final Duration STREAM_LIFETIME_MAX = Duration.ofMinutes(75);
 
     public static final Duration DRAIN_RETRY_MAX = Duration.ofSeconds(30);
+
+    public static final Duration FAN_OUT_HANDLER_TERMINATION = Duration.ofMillis(
+            TimeoutHierarchy.POOL_ACQUIRE_TIMEOUT_MS + TimeoutHierarchy.JDBC_SOCKET_TIMEOUT_MS);
 
     public static final int MAX_CONNECTIONS_PER_ACCOUNT = 10;
 
