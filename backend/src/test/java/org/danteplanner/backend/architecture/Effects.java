@@ -44,25 +44,30 @@ final class Effects {
             "tools.jackson.", "com.networknt.schema.", "io.jsonwebtoken.",
             "org.springframework.util.Assert", "org.springframework.http.ProblemDetail",
             "org.springframework.web.ErrorResponseException", "org.springframework.web.method.HandlerMethod",
+            "java.io.IOException", "java.net.URI", "org.springframework.util.StringUtils",
+            "io.lettuce.core.RedisURI$Builder",
+            "org.springframework.data.redis.connection.RedisPassword", "org.jsoup.safety.Safelist",
+            "org.springframework.data.domain.PageRequest", "org.springframework.beans.TypeMismatchException",
             "[");
 
-    private static final Set<String> PURE_METHODS = Set.of(
-            "org.springframework.security.core.Authentication.getPrincipal",
-            "org.springframework.security.core.Authentication.getName",
-            "org.springframework.security.core.Authentication.getAuthorities",
-            "org.springframework.security.core.Authentication.getDetails",
-            "org.springframework.security.core.Authentication.getCredentials",
-            "org.springframework.security.core.Authentication.isAuthenticated");
+    private static final String CONSTRUCTOR = "<init>";
 
-    private static final Set<String> PURE_DECRYPTION = Set.of(
-            "javax.crypto.Cipher.getInstance", "javax.crypto.Cipher.doFinal",
-            "javax.crypto.spec.GCMParameterSpec.<init>", "javax.crypto.spec.SecretKeySpec.<init>",
-            "javax.crypto.AEADBadTagException.<init>");
-
-    private static final String CIPHER_INIT = "javax.crypto.Cipher.init";
-
-    private static final List<String> CIPHER_INIT_WITH_GIVEN_PARAMETERS =
-            List.of("int", "java.security.Key", "java.security.spec.AlgorithmParameterSpec");
+    private static final Map<String, Set<String>> PURE_METHODS = Map.ofEntries(
+            Map.entry("org.springframework.security.core.Authentication", Set.of(
+                    "getPrincipal", "getName", "getAuthorities", "getDetails", "getCredentials", "isAuthenticated")),
+            Map.entry("org.jsoup.Jsoup", Set.of("clean")),
+            Map.entry("io.lettuce.core.RedisURI", Set.of("builder")),
+            Map.entry("org.springframework.data.redis.connection.RedisStandaloneConfiguration", Set.of(CONSTRUCTOR)),
+            Map.entry("org.springframework.boot.jdbc.autoconfigure.DataSourceProperties", Set.of(
+                    "getUrl", "getUsername", "getPassword")),
+            Map.entry("jakarta.servlet.http.Cookie", Set.of(CONSTRUCTOR)),
+            Map.entry("org.springframework.security.web.util.matcher.IpAddressMatcher", Set.of(
+                    CONSTRUCTOR + "(java.lang.String)", "matches(java.lang.String)")),
+            Map.entry("javax.crypto.Cipher", Set.of(
+                    "getInstance", "doFinal", "init(int, java.security.Key, java.security.spec.AlgorithmParameterSpec)")),
+            Map.entry("javax.crypto.spec.GCMParameterSpec", Set.of(CONSTRUCTOR)),
+            Map.entry("javax.crypto.spec.SecretKeySpec", Set.of(CONSTRUCTOR)),
+            Map.entry("javax.crypto.AEADBadTagException", Set.of(CONSTRUCTOR)));
 
     private static final Set<String> EFFECTFUL_JDK = Set.of(
             "java.lang.Object.wait", "java.lang.Object.notify", "java.lang.Object.notifyAll",
@@ -76,8 +81,6 @@ final class Effects {
     private static final String CONCURRENT_PACKAGE = "java.util.concurrent";
 
     private static final Set<String> OBJECT_METHODS = Set.of("equals", "hashCode", "toString");
-
-    private static final String CONSTRUCTOR = "<init>";
 
     private static final Set<String> CLOCK_FACTORIES = Arrays.stream(Clock.class.getMethods())
             .filter(method -> Modifier.isStatic(method.getModifiers()))
@@ -109,7 +112,7 @@ final class Effects {
             collectFieldEffects(unit, within, chain, effects, permitted);
 
             for (JavaAccess<?> call : callsFrom(unit)) {
-                if (permitted.test(call)) {
+                if (permitted.test(call) || call.getTargetOwner().isAnnotation()) {
                     continue;
                 }
                 String owner = call.getTargetOwner().getFullName();
@@ -136,7 +139,7 @@ final class Effects {
                     effects.putIfAbsent("jdk " + target, chain);
                 } else if (owner.startsWith("org.slf4j.")) {
                     effects.putIfAbsent("log", chain);
-                } else if (!isPureOwner(owner) && !PURE_METHODS.contains(target) && !isDecryption(call, target)) {
+                } else if (!isPureOwner(owner) && !isPureMethod(call)) {
                     effects.putIfAbsent("external " + target, chain);
                 }
             }
@@ -144,12 +147,16 @@ final class Effects {
         return effects;
     }
 
-    private static boolean isDecryption(JavaAccess<?> call, String target) {
-        return PURE_DECRYPTION.contains(target)
-                || target.equals(CIPHER_INIT)
-                        && call.getTarget() instanceof AccessTarget.CodeUnitAccessTarget init
-                        && init.getRawParameterTypes().stream().map(JavaClass::getName).toList()
-                                .equals(CIPHER_INIT_WITH_GIVEN_PARAMETERS);
+    private static boolean isPureMethod(JavaAccess<?> call) {
+        Set<String> admitted = PURE_METHODS.getOrDefault(call.getTargetOwner().getFullName(), Set.of());
+        return admitted.contains(call.getName()) || admitted.contains(overload(call));
+    }
+
+    private static String overload(JavaAccess<?> call) {
+        List<String> parameters = call.getTarget() instanceof AccessTarget.CodeUnitAccessTarget target
+                ? target.getRawParameterTypes().stream().map(JavaClass::getName).toList()
+                : List.of();
+        return call.getName() + "(" + String.join(", ", parameters) + ")";
     }
 
     private static boolean isPureOwner(String owner) {
