@@ -344,6 +344,22 @@ def test_two_runs_claiming_in_the_same_second_before_either_writes_get_two_files
     assert first_path.is_file() and second_path.is_file()
 
 
+def test_many_claims_in_one_second_do_not_reprobe_the_names_already_taken(tmp_path, monkeypatch):
+    run_moment = datetime.datetime(2026, 11, 8, 23, 5, 9)
+    create_attempts = []
+    real_open = Path.open
+
+    def counted_open(opened_path, *open_args, **open_kwargs):
+        if open_args[:1] == ("x",):
+            create_attempts.append(opened_path.name)
+        return real_open(opened_path, *open_args, **open_kwargs)
+
+    monkeypatch.setattr(Path, "open", counted_open)
+    claimed_names = [checks_cli.claim_log_path(tmp_path, ("be", "test"), run_moment).name for _ in range(200)]
+    assert len(set(claimed_names)) == 200
+    assert len(create_attempts) <= 2 * 200
+
+
 def test_claims_past_the_highest_suffix_create_each_next_name_and_overwrite_nothing(tmp_path):
     run_moment = datetime.datetime(2026, 11, 8, 23, 5, 9)
     for taken_name in ("checks-be-test-20261108-230509.log", "checks-be-test-20261108-230509-2.log",

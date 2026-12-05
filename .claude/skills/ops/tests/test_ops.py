@@ -517,6 +517,21 @@ class RunTest(RepoCase):
 
 
 class FleetReadTest(RepoCase):
+
+    def test_many_claims_in_one_second_do_not_reprobe_the_names_already_taken(self):
+        create_attempts = []
+        real_open = Path.open
+
+        def counted_open(opened_path, *open_args, **open_kwargs):
+            if open_args[:1] == ("x",):
+                create_attempts.append(opened_path.name)
+            return real_open(opened_path, *open_args, **open_kwargs)
+
+        with unittest.mock.patch.object(Path, "open", counted_open):
+            claimed_names = [ops_cli.claim_log_path(self.log_dir, ("logs",), RUN_MOMENT).name for _ in range(200)]
+        self.assertEqual(len(set(claimed_names)), 200)
+        self.assertLessEqual(len(create_attempts), 2 * 200)
+
     def test_nodes_and_app_pass_the_site_and_need_its_stack_initialized(self):
         for command_name, script_path in (("nodes", ops_cli.NODES_SCRIPT), ("app", ops_cli.APP_SCRIPT)):
             with self.subTest(command_name=command_name):
@@ -2379,6 +2394,8 @@ class FaultSweepTest(RepoCase):
                 exit_code, escaped_text = 2, f"an ops error escaped the command: {ops_error}"
             except Exception as other_error:
                 exit_code, escaped_text = 1, f"a traceback ended the command: {other_error!r}"
+        for claimed_log in self.log_dir.glob("*"):
+            claimed_log.unlink()
         return sweep_effects, exit_code, escaped_text
 
     def fault_kinds_at(self, effect_kind):

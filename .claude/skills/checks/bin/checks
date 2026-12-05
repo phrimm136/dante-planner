@@ -727,13 +727,20 @@ def claim_log_path(log_dir, name_parts, run_moment, suffix_parts=()):
                           run_moment.strftime("%Y%m%d-%H%M%S"),
                           *[slug_text(one_part) for one_part in suffix_parts if one_part]])
     log_dir.mkdir(parents=True, exist_ok=True)
-    for collision_count in itertools.count(1):
+    for collision_count in itertools.chain([1], itertools.count(next_collision_count(log_dir, stem_text))):
         candidate_path = log_dir / (f"{stem_text}.log" if collision_count == 1 else f"{stem_text}-{collision_count}.log")
         try:
             candidate_path.open("x").close()
             return candidate_path
         except FileExistsError:
             continue
+
+
+def next_collision_count(log_dir, stem_text):
+    taken_pattern = re.compile(re.escape(stem_text) + r"(?:-(\d+))?\.log")
+    taken_counts = [int(taken_match.group(1) or 1) for taken_match in
+                    (taken_pattern.fullmatch(taken_file.name) for taken_file in log_dir.iterdir()) if taken_match]
+    return max(taken_counts, default=1) + 1
 
 
 ANSI_PATTERN = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
