@@ -212,7 +212,7 @@ class UserControllerTest {
             when(userSettingsRepository.insertDefaults(TEST_USER_ID)).thenReturn(1);
             when(userSettingsRepository.findWithLockByUserId(TEST_USER_ID))
                     .thenReturn(Optional.of(UserSettings.builder().userId(TEST_USER_ID).build()));
-            when(userSettingsRepository.update(TEST_USER_ID, updateRequest)).thenReturn(1);
+            when(userSettingsRepository.update(TEST_USER_ID, updateRequest.change())).thenReturn(1);
             when(userRepository.findByIdAndDeletedAtIsNull(TEST_USER_ID)).thenReturn(Optional.of(user));
             when(domainEventRepository.insert(any(DomainEvent.class))).thenAnswer(invocation -> {
                 DomainEvent event = invocation.getArgument(0);

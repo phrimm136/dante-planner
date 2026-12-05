@@ -12,6 +12,7 @@ import org.danteplanner.backend.notification.api.Notifications;
 import org.danteplanner.backend.planner.api.PlannerNotificationTarget;
 import org.danteplanner.backend.planner.api.PublishedPlanners;
 import org.danteplanner.backend.planner.api.Visibility;
+import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
@@ -97,7 +98,7 @@ public class ReplyReceivedEffect implements DomainEffectHandler {
             PlannerNotificationTarget target, Visibility visibility) {
         return parent.filter(it -> !it.isDeleted())
                 .filter(it -> visibility == Visibility.SHOWN || it.userId().equals(target.ownerId()))
-                .filter(it -> !reply.userId().equals(it.userId()) && it.authorNotificationsEnabled())
+                .filter(it -> !reply.userId().equals(it.userId()) && it.authorNotifications() == NotificationSetting.ON)
                 .<Recipient>map(it -> new Recipient.Member(it.userId()))
                 .fold(Function.identity(), Recipient.Nobody::new);
     }

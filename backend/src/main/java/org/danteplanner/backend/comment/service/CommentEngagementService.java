@@ -71,8 +71,7 @@ public class CommentEngagementService {
                 .of(commentQueryService.requireByPublicId(commentPublicId), userId, CommentRefusal.NOTIFICATIONS_NOT_AUTHOR)
                 .orElseThrow(CommentRefusal::toException);
 
-        switch (WriteOutcome.of(contentRepository.setAuthorNotifications(authored.comment().id(),
-                setting == NotificationSetting.ON))) {
+        switch (WriteOutcome.of(contentRepository.setAuthorNotifications(authored.comment().id(), setting))) {
             case APPLIED ->
                     FreshnessDeclarations.declare(new FreshnessScope.Planner(authored.comment().plannerId()));
             case NOTHING -> throw CommentStateValidator.gone(commentPublicId);

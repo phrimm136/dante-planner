@@ -1,6 +1,7 @@
 package org.danteplanner.backend.planner.entity;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.PostLoad;
@@ -16,6 +17,9 @@ import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
 import java.util.UUID;
+
+import org.danteplanner.backend.shared.dto.NotificationSetting;
+import org.danteplanner.backend.shared.entity.NotificationSettingConverter;
 
 @Entity
 @Immutable
@@ -35,11 +39,12 @@ public class PlannerPublication implements Persistable<UUID> {
     private @Nullable Instant firstPublishedAt;
 
     @Column(name = "owner_notifications_enabled", nullable = false)
-    private boolean ownerNotificationsEnabled;
+    @Convert(converter = NotificationSettingConverter.class)
+    private NotificationSetting ownerNotifications;
 
     private PlannerPublication(UUID plannerId) {
         this.plannerId = plannerId;
-        this.ownerNotificationsEnabled = true;
+        this.ownerNotifications = NotificationSetting.ON;
     }
 
     public static PlannerPublication draft(UUID plannerId) {

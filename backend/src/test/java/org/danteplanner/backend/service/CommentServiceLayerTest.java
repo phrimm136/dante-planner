@@ -584,7 +584,7 @@ class CommentServiceLayerTest {
                     CommentRows.live(100L, commentPublicId, plannerId, testUser.getId(), "text", null, 0),
                     Instant.now());
             when(commentRepository.findByPublicId(commentPublicId)).thenReturn(Optional.of(comment));
-            when(contentRepository.setAuthorNotifications(100L, false)).thenReturn(1);
+            when(contentRepository.setAuthorNotifications(100L, NotificationSetting.OFF)).thenReturn(1);
 
             List<ILoggingEvent> logged = LogCapture.during(
                     () -> engagementService.setNotifications(commentPublicId, testUser.getId(), NotificationSetting.OFF),
@@ -599,7 +599,7 @@ class CommentServiceLayerTest {
             UUID commentPublicId = UUID.randomUUID();
             when(commentRepository.findByPublicId(commentPublicId)).thenReturn(Optional.of(
                     CommentRows.live(100L, commentPublicId, plannerId, testUser.getId(), "text", null, 0)));
-            when(contentRepository.setAuthorNotifications(100L, true)).thenReturn(1);
+            when(contentRepository.setAuthorNotifications(100L, NotificationSetting.ON)).thenReturn(1);
 
             assertThat(engagementService.setNotifications(commentPublicId, testUser.getId(), NotificationSetting.ON))
                     .isEqualTo(new CommentNotificationsResponse(true));
@@ -610,7 +610,7 @@ class CommentServiceLayerTest {
             UUID commentPublicId = UUID.randomUUID();
             when(commentRepository.findByPublicId(commentPublicId)).thenReturn(Optional.of(
                     CommentRows.live(100L, commentPublicId, plannerId, testUser.getId(), "text", null, 0)));
-            when(contentRepository.setAuthorNotifications(100L, false)).thenReturn(0);
+            when(contentRepository.setAuthorNotifications(100L, NotificationSetting.OFF)).thenReturn(0);
 
             assertRejected(() -> engagementService.setNotifications(commentPublicId, testUser.getId(), NotificationSetting.OFF))
                     .withCode("COMMENT_NOT_FOUND");

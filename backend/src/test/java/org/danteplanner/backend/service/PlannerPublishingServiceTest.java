@@ -679,7 +679,7 @@ class PlannerPublishingServiceTest {
             lenient().when(plannerRepository.findOwnershipById(planner.id()))
                     .thenReturn(Optional.of(OwnershipRows.of(planner)));
 
-            when(publicationRepository.setOwnerNotifications(planner.id(), false)).thenReturn(1);
+            when(publicationRepository.setOwnerNotifications(planner.id(), NotificationSetting.OFF)).thenReturn(1);
 
             // Act
             OwnerNotificationsResponse response =
@@ -687,7 +687,7 @@ class PlannerPublishingServiceTest {
 
             // Assert
             assertThat(response.ownerNotificationsEnabled()).isFalse();
-            verify(publicationRepository).setOwnerNotifications(planner.id(), false);
+            verify(publicationRepository).setOwnerNotifications(planner.id(), NotificationSetting.OFF);
             verifyNoMoreInteractions(publicationRepository);
         }
 

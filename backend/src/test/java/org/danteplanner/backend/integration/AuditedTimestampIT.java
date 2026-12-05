@@ -267,7 +267,7 @@ class AuditedTimestampIT extends SharedMySqlContainerSupport {
         clock.set(LATER);
 
         transactionTemplate.executeWithoutResult(status ->
-                publicationRepository.setOwnerNotifications(planner.id(), false));
+                publicationRepository.setOwnerNotifications(planner.id(), NotificationSetting.OFF));
 
         StoredPlanner stored = plannerRepository.findAggregate(planner.id()).orElseThrow();
         assertThat(stored.ownerNotifications()).isEqualTo(NotificationSetting.OFF);

@@ -1,7 +1,7 @@
 package org.danteplanner.backend.user.dto;
 
-import java.util.Objects;
-
+import org.danteplanner.backend.shared.dto.NotificationSetting;
+import org.danteplanner.backend.user.dto.SettingsChange.Assignment;
 import org.danteplanner.backend.user.entity.UserSettings;
 
 public record UserSettingsResponse(
@@ -15,19 +15,19 @@ public record UserSettingsResponse(
         return new UserSettingsResponse(
             settings.isSyncEnabled(),
             settings.isSyncChoiceMade(),
-            settings.isNotifyComments(),
-            settings.isNotifyRecommendations(),
-            settings.isNotifyNewPublications()
+            settings.getNotifyComments() == NotificationSetting.ON,
+            settings.getNotifyRecommendations() == NotificationSetting.ON,
+            settings.getNotifyNewPublications() == NotificationSetting.ON
         );
     }
 
-    public static UserSettingsResponse afterUpdate(UserSettings read, UpdateUserSettingsRequest request) {
+    public static UserSettingsResponse afterUpdate(UserSettings read, SettingsChange change) {
         return new UserSettingsResponse(
-            Objects.requireNonNullElse(request.syncEnabled(), read.isSyncEnabled()),
-            read.isSyncChoiceMade() || request.syncEnabled() != null,
-            Objects.requireNonNullElse(request.notifyComments(), read.isNotifyComments()),
-            Objects.requireNonNullElse(request.notifyRecommendations(), read.isNotifyRecommendations()),
-            Objects.requireNonNullElse(request.notifyNewPublications(), read.isNotifyNewPublications())
+            change.syncEnabled().over(read.isSyncEnabled()),
+            read.isSyncChoiceMade() || change.syncEnabled() instanceof Assignment.Assign<Boolean>,
+            change.notifyComments().over(read.getNotifyComments()) == NotificationSetting.ON,
+            change.notifyRecommendations().over(read.getNotifyRecommendations()) == NotificationSetting.ON,
+            change.notifyNewPublications().over(read.getNotifyNewPublications()) == NotificationSetting.ON
         );
     }
 }

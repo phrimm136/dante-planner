@@ -29,7 +29,7 @@ public record StoredPlanner(
     public static final String SELECT = "new org.danteplanner.backend.planner.repository.StoredPlanner("
             + "p.id, p.userId, p.plannerType, p.createdAt, c.title, c.status, c.category, c.selectedKeywords,"
             + " c.content, c.contentSchemaVersion, c.gameContentVersion, c.syncVersion, c.deviceId,"
-            + " c.lastModifiedAt, pub.published, pub.firstPublishedAt, pub.ownerNotificationsEnabled,"
+            + " c.lastModifiedAt, pub.published, pub.firstPublishedAt, pub.ownerNotifications,"
             + " m.takenDownAt, m.hiddenFromRecommended, m.hiddenByModeratorId, m.hiddenReason, m.hiddenAt)";
 
     public static final String JOINS = "FROM Planner p JOIN PlannerContent c ON c.plannerId = p.id"
@@ -63,14 +63,14 @@ public record StoredPlanner(
     public StoredPlanner(UUID id, Long userId, PlannerType plannerType, Instant createdAt, String title,
             PlannerStatus status, String category, @Nullable Set<String> keywords, String json, int schemaVersion,
             int gameContentVersion, long syncVersion, @Nullable UUID deviceId, Instant lastModifiedAt,
-            boolean published, @Nullable Instant firstPublishedAt, boolean ownerNotificationsEnabled,
+            boolean published, @Nullable Instant firstPublishedAt, NotificationSetting ownerNotifications,
             @Nullable Instant takenDownAt, boolean hiddenFromRecommended, @Nullable Long hiddenBy,
             @Nullable String hiddenReason, @Nullable Instant hiddenAt) {
         this(id, userId, plannerType, createdAt,
                 new StoredContent(title, status, category, keywords == null ? Set.of() : Set.copyOf(keywords), json,
                         schemaVersion, gameContentVersion, syncVersion, Device.of(deviceId), lastModifiedAt),
                 published ? Publication.listed(id, firstPublishedAt) : Publication.unlisted(firstPublishedAt),
-                ownerNotificationsEnabled ? NotificationSetting.ON : NotificationSetting.OFF,
+                ownerNotifications,
                 hiddenFromRecommended ? Listing.hidden(id, hiddenBy, hiddenReason, hiddenAt) : new Listing.Listed(),
                 Takedown.of(takenDownAt));
     }

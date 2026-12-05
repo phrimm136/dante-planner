@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import org.danteplanner.backend.comment.entity.PlannerCommentContent;
+import org.danteplanner.backend.shared.dto.NotificationSetting;
 
 import java.time.Instant;
 
@@ -36,7 +37,7 @@ public interface PlannerCommentContentRepository extends JpaRepository<PlannerCo
 
     @Modifying
     @Query("""
-        UPDATE PlannerCommentContent t SET t.authorNotificationsEnabled = :enabled WHERE t.commentId = :commentId
+        UPDATE PlannerCommentContent t SET t.authorNotifications = :setting WHERE t.commentId = :commentId
         """)
-    int setAuthorNotifications(@Param("commentId") Long commentId, @Param("enabled") boolean enabled);
+    int setAuthorNotifications(@Param("commentId") Long commentId, @Param("setting") NotificationSetting setting);
 }
