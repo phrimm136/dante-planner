@@ -7,7 +7,7 @@ import sys
 
 from opscli.paths import (
     CLI_PATH, DEFAULT_ENV, REPLICA_INTERRUPTED_EXIT, REPLICA_NOT_RESTARTED_EXIT, REPLICA_REFUSED_EXIT,
-    REPLICA_UNFINISHED_EXIT, REPLICA_RETRY_SECONDS, REPLICA_SCRIPT, REPLICA_SETTLE_SECONDS, REPLICA_SITE, REPLICA_START_ATTEMPTS, TUNNEL_SCRIPT, log_stem)
+    REPLICA_UNFINISHED_EXIT, REPLICA_RETRY_SECONDS, REPLICA_SCRIPT, REPLICA_SETTLE_SECONDS, REPLICA_SITE, REPLICA_START_ATTEMPTS, TUNNEL_SCRIPT, claim_log_path)
 from opscli.redaction import redacted_log
 from opscli.session import (
     TunnelDown, apply_profile, child_environment, require_docker, require_tunnel_site, write_header)
@@ -416,8 +416,7 @@ def run_replica_restart(repo_paths, env_name, system_effects, run_moment):
     log_path = "none"
     try:
         with signals_as_interrupt():
-            repo_paths.log_dir.mkdir(parents=True, exist_ok=True)
-            log_path = log_stem(repo_paths.log_dir, ("replica", "restart"), run_moment).with_suffix(".log")
+            log_path = claim_log_path(repo_paths.log_dir, ("replica", "restart"), run_moment)
         with signals_as_interrupt(), redacted_log(log_path, "w") as log_file:
             write_header(log_file, (CLI_PATH, *env_words, "replica", "restart"), profile_name, repo_paths.repo_root)
             replica_steps = ReplicaSteps(repo_paths, profile_name, system_effects, log_file)

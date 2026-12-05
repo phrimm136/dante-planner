@@ -320,18 +320,47 @@ def test_the_gate_skips_installs_and_runs_each_step_with_bash(tmp_path):
     assert typecheck_plan.module_dir == tmp_path / "frontend"
 
 
-def test_log_names_carry_lane_check_and_second():
+def test_log_names_carry_lane_check_and_second(tmp_path):
     run_moment = datetime.datetime(2026, 11, 8, 23, 5, 9)
-    assert checks_cli.log_path_for(Path("/logs"), ("fe", "test"), run_moment) == \
-        Path("/logs/checks-fe-test-20261108-230509.log")
-    assert checks_cli.log_path_for(Path("/logs"), ("fe", "gate"), run_moment, ("02", "FE Typecheck")) == \
-        Path("/logs/checks-fe-gate-20261108-230509-02-fe-typecheck.log")
+    assert checks_cli.claim_log_path(tmp_path, ("fe", "test"), run_moment) == \
+        tmp_path / "checks-fe-test-20261108-230509.log"
+    assert checks_cli.claim_log_path(tmp_path, ("fe", "gate"), run_moment, ("02", "FE Typecheck")) == \
+        tmp_path / "checks-fe-gate-20261108-230509-02-fe-typecheck.log"
 
 
 def test_a_second_log_in_the_same_second_gets_a_suffix(tmp_path):
     run_moment = datetime.datetime(2026, 11, 8, 23, 5, 9)
     (tmp_path / "checks-be-pit-20261108-230509.log").write_text("")
-    assert checks_cli.log_path_for(tmp_path, ("be", "pit"), run_moment).name == "checks-be-pit-20261108-230509-2.log"
+    assert checks_cli.claim_log_path(tmp_path, ("be", "pit"), run_moment).name == \
+        "checks-be-pit-20261108-230509-2.log"
+
+
+def test_two_runs_claiming_in_the_same_second_before_either_writes_get_two_files(tmp_path):
+    run_moment = datetime.datetime(2026, 11, 8, 23, 5, 9)
+    first_path = checks_cli.claim_log_path(tmp_path, ("be", "test"), run_moment)
+    second_path = checks_cli.claim_log_path(tmp_path, ("be", "test"), run_moment)
+    assert (first_path.name, second_path.name) == \
+        ("checks-be-test-20261108-230509.log", "checks-be-test-20261108-230509-2.log")
+    assert first_path.is_file() and second_path.is_file()
+
+
+def test_a_claim_past_the_highest_suffix_overwrites_nothing(tmp_path):
+    run_moment = datetime.datetime(2026, 11, 8, 23, 5, 9)
+    for taken_name in ("checks-be-test-20261108-230509.log", "checks-be-test-20261108-230509-2.log",
+                       "checks-be-test-20261108-230509-3.log"):
+        (tmp_path / taken_name).write_text(taken_name)
+    claimed_path = checks_cli.claim_log_path(tmp_path, ("be", "test"), run_moment)
+    assert claimed_path.name == "checks-be-test-20261108-230509-4.log"
+    assert [(tmp_path / taken_name).read_text() for taken_name in
+            ("checks-be-test-20261108-230509.log", "checks-be-test-20261108-230509-3.log")] == \
+        ["checks-be-test-20261108-230509.log", "checks-be-test-20261108-230509-3.log"]
+
+
+def test_a_claim_creates_a_missing_logs_directory(tmp_path):
+    run_moment = datetime.datetime(2026, 11, 8, 23, 5, 9)
+    claimed_path = checks_cli.claim_log_path(tmp_path / "reports" / "logs", ("fe", "lint"), run_moment)
+    assert claimed_path == tmp_path / "reports" / "logs" / "checks-fe-lint-20261108-230509.log"
+    assert claimed_path.is_file()
 
 
 def test_the_default_root_is_the_checkout_holding_the_cli():

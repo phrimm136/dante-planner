@@ -11,7 +11,7 @@ from opscli.paths import (
     ACCOUNT_VARIABLE, ACCOUNT_VARIABLE_PATTERN, ACCOUNT_VARS_EXAMPLE, ANSI_PATTERN, BLOCKED_EXIT,
     BLOCKED_LINE, CLI_PATH, CP_OVERRIDE_ENV, DEFAULT_ENV, ENV_PROFILES, ERROR_TAIL_LINES,
     FIXED_BACKEND_ENVS, GUARDED_KINDS, GUARDED_UPDATE_TYPES, MODULES_DIR, OpsError, SETTINGS_DIR, TERRAFORM_ROOT, TERRAFORM_RUNNER,
-    VAR_FILE_FLAGS, VERDICT_BLOCKED, VERDICT_CLEAR, VERDICT_SUFFIX, WARN_CHECK_STATUSES, log_stem)
+    VAR_FILE_FLAGS, VERDICT_BLOCKED, VERDICT_CLEAR, VERDICT_SUFFIX, WARN_CHECK_STATUSES, claim_log_path)
 from opscli.redaction import aws_config_path, profile_account, redact_accounts, redacted_log
 from opscli.session import apply_profile, child_environment, require_session, write_header
 from opscli.commands import ScriptInvocation, run_script, spec_named
@@ -485,10 +485,8 @@ def error_tail(log_text):
 
 
 def run_plan(repo_paths, plan_request, profile_name, system_effects, run_moment):
-    repo_paths.log_dir.mkdir(parents=True, exist_ok=True)
-    stem_path = log_stem(repo_paths.log_dir, ("tf", plan_request.stack_name), run_moment, (".log", ".plan"))
-    log_path = stem_path.with_name(stem_path.name + ".log")
-    plan_path = stem_path.with_name(stem_path.name + ".plan")
+    log_path = claim_log_path(repo_paths.log_dir, ("tf", plan_request.stack_name), run_moment, (".plan",))
+    plan_path = log_path.with_suffix(".plan")
     runner_path = str(repo_paths.repo_root / TERRAFORM_RUNNER)
     plan_argv = (runner_path, *plan_arguments(plan_request.stack_name, plan_path, plan_request.input_args,
                                               plan_request.extra_args))

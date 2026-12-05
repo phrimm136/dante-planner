@@ -502,6 +502,19 @@ class RunTest(RepoCase):
         self.run_main(["logs", "q"], FakeEffects())
         self.assertTrue((self.log_dir / f"ops-logs-{STAMP_TEXT}-2.log").is_file())
 
+    def test_two_claims_in_the_same_second_before_either_writes_get_two_files(self):
+        first_path = ops_cli.claim_log_path(self.log_dir, ("logs",), RUN_MOMENT)
+        second_path = ops_cli.claim_log_path(self.log_dir, ("logs",), RUN_MOMENT)
+        self.assertEqual((first_path.name, second_path.name),
+                         (f"ops-logs-{STAMP_TEXT}.log", f"ops-logs-{STAMP_TEXT}-2.log"))
+        self.assertTrue(first_path.is_file() and second_path.is_file())
+
+    def test_a_claim_skips_a_stem_whose_sibling_file_exists(self):
+        self.log_dir.mkdir(parents=True)
+        (self.log_dir / f"ops-tf-rds-{STAMP_TEXT}.plan").write_text("")
+        claimed_path = ops_cli.claim_log_path(self.log_dir, ("tf", "rds"), RUN_MOMENT, (".plan",))
+        self.assertEqual(claimed_path.name, f"ops-tf-rds-{STAMP_TEXT}-2.log")
+
 
 class FleetReadTest(RepoCase):
     def test_nodes_and_app_pass_the_site_and_need_its_stack_initialized(self):
