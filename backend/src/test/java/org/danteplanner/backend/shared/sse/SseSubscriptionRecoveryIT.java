@@ -6,6 +6,7 @@ import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
@@ -40,11 +41,13 @@ class SseSubscriptionRecoveryIT {
             LettuceConnectionFactory factory = BoundedRedisConnections.connectionFactory(
                     new RedisStandaloneConfiguration(redis.getRedisHost(), redis.getRedisPort()));
             factory.afterPropertiesSet();
-            RedisMessageListenerContainer container = config.sseRedisMessageListenerContainer(factory, subscriber);
+            SimpleAsyncTaskExecutor handlers = config.sseFanOutHandlers();
+            RedisMessageListenerContainer container =
+                    config.sseRedisMessageListenerContainer(factory, subscriber, handlers);
             container.afterPropertiesSet();
             ThreadPoolTaskScheduler worker = config.sseSubscriptionWorker();
             worker.afterPropertiesSet();
-            SseSubscription subscription = config.sseSubscription(container, worker);
+            SseSubscription subscription = config.sseSubscription(container, handlers, worker);
             Supplier<Void> pause = redis.getDockerClient().pauseContainerCmd(redis.getContainerId())::exec;
             Supplier<Void> unpause = redis.getDockerClient().unpauseContainerCmd(redis.getContainerId())::exec;
             RedisClient publisherClient = BoundedRedisConnections.redisClient(redis.getRedisHost(), redis.getRedisPort());
@@ -66,7 +69,7 @@ class SseSubscriptionRecoveryIT {
                     }, "a message published once Redis answers reaching the listener");
                 }
             } finally {
-                subscription.close();
+                subscription.stop();
                 publisherClient.shutdown();
                 container.destroy();
                 worker.shutdown();

@@ -22,6 +22,24 @@ epic: none · pr: none
   REJECTED: a counter per cause alone — it shows that a cause is frequent and not which account's stream it ended or how old that stream was.
   INVARIANT: every opening line has one ending line and a stream outside the registry has neither — the stream end tests for a serving and a closing registry.
   INVARIANT: a stream that ends is logged once, whichever paths notice — removal claims the registry entry, and a path that finds it gone logs nothing; the stream end tests.
+- @sse @shutdown @fan-out — The SSE subscription is a lifecycle bean that stops before any bean is
+  destroyed: it stops listening to Redis, then waits for the fan-out handlers already running, up
+  to one repository call's worst case (pool acquire plus socket timeout, twenty seconds), before
+  JPA and the pools close. The handlers run on an executor the application owns and closes. The
+  listener container's own executor tracked no threads and `stop()` only unsubscribed, so a
+  handler inside a settings read when the context began closing was still there when the
+  EntityManagerFactory closed (seen in production as `Session/EntityManager is closed` on a
+  terminating pod). A subscribe attempt queued before the stop does not resubscribe, and one
+  already running finishes before listening stops. The order at shutdown is drain, stop fan-out,
+  close JPA: after the drain a late handler finds no stream on this pod.
+  REJECTED: catching the exception in the handler — the handler would still run against closed
+  persistence, and the error is the only sign of it.
+  REJECTED: a "closing" flag checked inside the handler — it races the close it checks for.
+  INVARIANT: persistence is not closed while a fan-out handler is inside a repository call, and no
+  handler starts one after it closed — `SseFanOutShutdownIT`.
+  INVARIANT: a stopped subscription neither attempts nor completes a resubscribe —
+  `SseSubscriptionTest`.
+  NON-GOAL: a handler still running after the bound — it is interrupted and JPA may close under it.
 
 ## Takeaway
 - takeaway: when many clients are released at once, the side that releases them is the one that can tell them apart from a lone failure, so it is the side that should spread them.

@@ -6,6 +6,8 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -21,6 +23,7 @@ import org.danteplanner.backend.shared.redis.RedisRoleHealth;
 import org.danteplanner.backend.shared.redis.RedisRoleProbe;
 import org.danteplanner.backend.shared.redis.RoomyProbeTimeouts;
 import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.OwnThread;
 import org.danteplanner.backend.support.PongRedis;
 import org.danteplanner.backend.support.RedisEndpoints;
 
@@ -31,6 +34,7 @@ class SseSubscriptionTest {
 
     private final AtomicBoolean listening = new AtomicBoolean();
     private final AtomicInteger resubscribes = new AtomicInteger();
+    private final AtomicInteger stopsListening = new AtomicInteger();
     private final List<Runnable> held = new ArrayList<>();
     private final Executor holding = held::add;
 
@@ -88,10 +92,10 @@ class SseSubscriptionTest {
     }
 
     @Test
-    void connect_WhenClosed_FailsAtOnceWithoutAnAttempt() {
+    void connect_WhenStopped_FailsAtOnceWithoutAnAttempt() {
         SseSubscription subscription = subscription(resubscribes::incrementAndGet, holding);
 
-        subscription.close();
+        subscription.stop();
         CompletableFuture<Void> notListening = subscription.connect();
         listening.set(true);
         CompletableFuture<Void> whileListening = subscription.connect();
@@ -121,6 +125,44 @@ class SseSubscriptionTest {
         assertThat(second.isCompletedExceptionally()).isTrue();
         assertThat(submissions).hasValue(2);
         assertThat(resubscribes).hasValue(0);
+    }
+
+    @Test
+    void stop_WhenAnAttemptWasQueuedBeforeIt_StopsListeningAndTheAttemptDoesNotResubscribe() {
+        SseSubscription subscription = subscription(resubscribes::incrementAndGet, holding);
+        CompletableFuture<Void> queued = subscription.connect();
+
+        subscription.stop();
+        held.getFirst().run();
+
+        assertThat(stopsListening).hasValue(1);
+        assertThat(resubscribes).hasValue(0);
+        assertThat(queued.isCompletedExceptionally()).isTrue();
+        assertThat(subscription.isRunning()).isFalse();
+    }
+
+    @Test
+    void stop_WhenAnAttemptIsResubscribing_StopsListeningOnlyAfterTheAttemptEnds() {
+        List<String> steps = new CopyOnWriteArrayList<>();
+        CountDownLatch resubscribing = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        SseSubscription subscription = new SseSubscription(listening::get, () -> {
+            steps.add("resubscribe began");
+            resubscribing.countDown();
+            Hang.await(release, "the test releasing the resubscribe");
+            steps.add("resubscribe ended");
+        }, () -> steps.add("stopped listening"), OwnThread::start);
+        CompletableFuture<Void> attempt = subscription.connect();
+        Hang.await(resubscribing, "the attempt resubscribing");
+
+        Thread stopping = Thread.ofPlatform().daemon().name("stopping").start(subscription::stop);
+        Hang.until(() -> stopping.getState() == Thread.State.WAITING || steps.contains("stopped listening"),
+                "the stop either waiting for the attempt or stopping the listener");
+        release.countDown();
+        Hang.ended(stopping, "the stop");
+
+        assertThat(steps).containsExactly("resubscribe began", "resubscribe ended", "stopped listening");
+        assertThat(attempt).isCompleted();
     }
 
     @Test
@@ -162,6 +204,6 @@ class SseSubscriptionTest {
     }
 
     private SseSubscription subscription(Runnable resubscribe, Executor attempts) {
-        return new SseSubscription(listening::get, resubscribe, attempts);
+        return new SseSubscription(listening::get, resubscribe, stopsListening::incrementAndGet, attempts);
     }
 }
