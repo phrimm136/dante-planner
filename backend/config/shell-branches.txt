@@ -137,6 +137,7 @@ org.danteplanner.backend.shared.config.ReadSourcesConfig.buildSourceHikariConfig
 org.danteplanner.backend.shared.config.ReadSourcesConfig.readSourceSelector(com.zaxxer.hikari.HikariDataSource, io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry, io.micrometer.core.instrument.MeterRegistry, org.springframework.beans.factory.BeanFactory) # 2
 org.danteplanner.backend.shared.config.RedisConnectionConfig.standaloneConfiguration(org.danteplanner.backend.shared.config.RedisConnectionConfig$Endpoints$Endpoint) # 1
 org.danteplanner.backend.shared.config.RoutingDataSourceConfig.buildPrimaryHikariConfig() # 1
+org.danteplanner.backend.shared.config.SchemaChangeRetryAspect.read(org.aspectj.lang.ProceedingJoinPoint, org.springframework.transaction.annotation.Transactional) # 1
 org.danteplanner.backend.shared.config.SecurityProperties.parseTrustedProxyIps() # 1
 org.danteplanner.backend.shared.config.UndeclaredPrimaryAccessGuard.reportUndeclared() # 2
 org.danteplanner.backend.shared.config.ViewerArgumentResolver.resolveArgument(org.springframework.core.MethodParameter, org.springframework.web.method.support.ModelAndViewContainer, org.springframework.web.context.request.NativeWebRequest, org.springframework.web.bind.support.WebDataBinderFactory) # 1
