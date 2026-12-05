@@ -34,7 +34,7 @@ public class SseSubscriberConfig {
             @Qualifier(SSE_FAN_OUT_HANDLERS) ExecutorService sseFanOutHandlers) {
         RedisMessageListenerContainer container = new RedisMessageListenerContainer();
         container.setConnectionFactory(sseLocalRedisConnectionFactory);
-        container.setTaskExecutor(sseFanOutHandlers);
+        container.setTaskExecutor(new SseFanOutDispatch(sseFanOutHandlers));
         container.setAutoStartup(false);
         container.addMessageListener(sseRedisSubscriber,
                 List.of(new ChannelTopic(SseChannel.USER.topic()),

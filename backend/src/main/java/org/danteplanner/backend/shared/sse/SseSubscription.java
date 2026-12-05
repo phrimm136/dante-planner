@@ -69,16 +69,11 @@ public final class SseSubscription implements RoleConnector, SmartLifecycle, Aut
 
     @Override
     public void stop() {
-        State previous;
         attemptLock.lock();
         try {
-            previous = state;
             state = new State.Stopped();
         } finally {
             attemptLock.unlock();
-        }
-        if (previous instanceof State.Stopped) {
-            return;
         }
         listenerLock.lock();
         try {
