@@ -1791,6 +1791,9 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   SSE handlers had: the outbox eager-dispatch pool waits for its tasks only in `destroy()`, with
   nothing ordering that before the EntityManagerFactory, and a `@Scheduled` job still running after
   the 30 s phase is cut off without a wait (the relay loop and the user cleanup are the long
-  ones). Worth doing with the next change to the chart's backend pod or to the outbox executor:
-  set the grace period from the sum, and give the outbox pool the same stop-then-wait lifecycle.
+  ones). The SSE wait runs first among the lifecycle stops, on the lifecycle thread, so a long
+  one delays the web server's graceful phase and every later one, and a pod killed at the grace
+  period skips them. Worth doing with the next change to the chart's backend pod or to the
+  outbox executor: set the grace period from the bounded terms plus a stated allowance for the
+  fan-out wait, and give the outbox pool the same stop-then-wait lifecycle.
   re-check: `.claude/skills/debt-ledger/bin/debt absent deploy/chart 'terminationGracePeriodSeconds'`

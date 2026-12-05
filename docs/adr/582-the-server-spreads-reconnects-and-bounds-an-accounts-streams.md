@@ -36,7 +36,12 @@ epic: none · pr: none
   listening stops. Pausing the context stops only the listener container, and the probe
   subscribes again after a restart; an explicit stop ends the subscription for good, and a later
   start fails instead of leaving fan-out dead. The order at shutdown is drain, stop fan-out,
-  close JPA: after the drain a late handler finds no stream on this pod.
+  close JPA: after the drain a late handler finds no stream on this pod. The wait runs first
+  among the lifecycle stops, before the web server's graceful phase, while the server still
+  answers. A message that reaches the listener after the handlers' executor closed (the
+  unsubscribe was not confirmed within the container's wait) is dropped with a debug line before
+  it can reach Lettuce, which logs any exception from a pub/sub listener at ERROR; a rejection
+  while the executor is open still fails loudly.
   REJECTED: a bounded wait — a settings read is several round trips (begin, statements, commit,
   connection reset), each bounded only by the socket timeout, so no single figure is its worst case,
   and JPA closing under a handler that outlived the figure is the failure this prevents.
@@ -49,6 +54,8 @@ epic: none · pr: none
   normal close and on a refresh that fails after a message was delivered — `SseFanOutShutdownIT`.
   INVARIANT: a stopped subscription neither attempts nor completes a resubscribe; pause and
   restart keep it; a stopped subscription refuses `start()` — `SseSubscriptionTest`.
+  INVARIANT: a message dispatched after the handlers closed is dropped without an exception, and
+  one rejected while they are open is not — `SseFanOutDispatchTest`.
   NON-GOAL: a handler that outlives the grace period — the pod is killed, and JPA never closes
   under it.
 ## Takeaway

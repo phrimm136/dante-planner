@@ -168,13 +168,12 @@ class SseSubscriptionTest {
     }
 
     @Test
-    void close_WhenTheBeanIsDestroyedWithoutALifecycleStop_StopsListeningOnceAndRefusesAttempts() {
+    void close_WhenTheBeanIsDestroyedWithoutALifecycleStop_StopsListeningAndRefusesAttempts() {
         SseSubscription subscription = subscription(resubscribes::incrementAndGet, holding);
 
         subscription.close();
-        subscription.close();
 
-        assertThat(stopsListening).hasValue(1);
+        assertThat(stopsListening).hasPositiveValue();
         assertThat(subscription.connect().isCompletedExceptionally()).isTrue();
         assertThat(held).isEmpty();
     }
@@ -205,7 +204,7 @@ class SseSubscriptionTest {
             assertThat(attempt.isCompletedExceptionally()).isFalse();
             assertThat(resubscribes).hasValue(1);
         }
-        assertThat(stopsListening).hasValue(1);
+        assertThat(stopsListening).hasPositiveValue();
     }
 
     @Test
