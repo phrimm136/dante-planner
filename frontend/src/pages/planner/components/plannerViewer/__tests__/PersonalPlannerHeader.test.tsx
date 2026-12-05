@@ -146,7 +146,7 @@ vi.mock('../../../lib/validation/plannerValidationErrors', () => ({
   }),
 }))
 vi.mock('../../../hooks/usePlannerOwnerNotifications', () => ({
-  useToggleOwnerNotifications: () => ({ mutate: vi.fn(), isPending: false }),
+  useSetOwnerNotifications: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 vi.mock('@/shared/egoGift/hooks/useEGOGiftListData', () => ({
   useEGOGiftListSpec: () => ({ spec: {}, i18n: {} }).spec,

@@ -32,8 +32,8 @@ org.danteplanner.backend.comment.service.CommentCommandService.createComment(jav
 org.danteplanner.backend.comment.service.CommentCommandService.deleteComment(java.util.UUID, java.lang.Long) # 1
 org.danteplanner.backend.comment.service.CommentCommandService.softDelete(org.danteplanner.backend.comment.repository.CommentRow) # 1
 org.danteplanner.backend.comment.service.CommentCommandService.updateComment(java.util.UUID, java.lang.Long, org.danteplanner.backend.comment.dto.UpdateCommentRequest) # 1
-org.danteplanner.backend.comment.service.CommentEngagementService.toggleNotification(java.util.UUID, java.lang.Long, org.danteplanner.backend.shared.dto.NotificationSetting) # 1
-org.danteplanner.backend.comment.service.CommentEngagementService.toggleUpvote(java.util.UUID, java.lang.Long) # 1
+org.danteplanner.backend.comment.service.CommentEngagementService.castUpvote(java.util.UUID, java.lang.Long) # 1
+org.danteplanner.backend.comment.service.CommentEngagementService.setNotifications(java.util.UUID, java.lang.Long, org.danteplanner.backend.shared.dto.NotificationSetting) # 1
 org.danteplanner.backend.comment.service.CommentQueryService.getCommentTree(java.util.UUID, org.danteplanner.backend.shared.security.Viewer) # 1
 org.danteplanner.backend.comment.service.CommentQueryService.upvotedIds(java.util.List, org.danteplanner.backend.shared.security.Viewer) # 1
 org.danteplanner.backend.comment.service.PlannerCommentSseService.broadcast(java.util.UUID, java.lang.String, java.lang.Object, org.danteplanner.backend.shared.sse.SseEnvelope$UserExclusion) # 2
@@ -91,7 +91,7 @@ org.danteplanner.backend.planner.service.PlannerPublishingService.applyUnpublish
 org.danteplanner.backend.planner.service.PlannerPublishingService.changeRecommendedListing(java.util.UUID, org.danteplanner.backend.planner.service.ModeratorAction$Relisting) # 1
 org.danteplanner.backend.planner.service.PlannerPublishingService.publish(java.util.UUID, org.danteplanner.backend.planner.entity.Publication, java.time.Instant) # 2
 org.danteplanner.backend.planner.service.PlannerPublishingService.relist(java.util.UUID, org.danteplanner.backend.planner.service.ModeratorAction$Relisting, java.time.Instant) # 1
-org.danteplanner.backend.planner.service.PlannerPublishingService.toggleOwnerNotifications(java.lang.Long, java.util.UUID, org.danteplanner.backend.shared.dto.NotificationSetting) # 1
+org.danteplanner.backend.planner.service.PlannerPublishingService.setOwnerNotifications(java.lang.Long, java.util.UUID, org.danteplanner.backend.shared.dto.NotificationSetting) # 1
 org.danteplanner.backend.planner.service.PlannerPublishingService.withdraw(org.danteplanner.backend.planner.repository.StoredPlanner, org.danteplanner.backend.planner.service.ModeratorAction$Withdrawal) # 1
 org.danteplanner.backend.planner.service.PlannerPublishingService.withdrawFromPublicView(java.util.UUID, org.danteplanner.backend.planner.service.ModeratorAction$Withdrawal) # 1
 org.danteplanner.backend.planner.service.PlannerSubscriptionService.createSubscription(java.lang.Long, java.util.UUID) # 1

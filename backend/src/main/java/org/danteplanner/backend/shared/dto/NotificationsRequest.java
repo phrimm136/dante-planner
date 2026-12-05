@@ -2,7 +2,7 @@ package org.danteplanner.backend.shared.dto;
 
 import jakarta.validation.constraints.NotNull;
 
-public record ToggleNotificationRequest(
+public record NotificationsRequest(
     @NotNull(message = "Enabled flag is required")
     Boolean enabled
 ) {

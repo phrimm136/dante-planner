@@ -323,10 +323,10 @@ class PlannerScopeDeclarationTest {
     }
 
     @Test
-    void toggleOwnerNotifications_WhenTheOwnerToggles_DeclaresItsPlannerOnly() {
+    void setOwnerNotifications_WhenTheOwnerSetsThem_DeclaresItsPlannerOnly() {
         StoredPlanner planner = stored(planner(true));
 
-        publishingService(TestDataFactory.contentValidator()).toggleOwnerNotifications(OWNER_ID, planner.id(),
+        publishingService(TestDataFactory.contentValidator()).setOwnerNotifications(OWNER_ID, planner.id(),
                 NotificationSetting.OFF);
 
         assertThat(FreshnessDeclarations.declared()).containsExactly(new FreshnessScope.Planner(planner.id()));

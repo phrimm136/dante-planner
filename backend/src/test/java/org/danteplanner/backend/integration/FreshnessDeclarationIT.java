@@ -186,7 +186,7 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
                                 new FreshnessScope.Global())),
                 new Row("owner unpublish", published -> post(PLANNERS + published.plannerId() + "/unpublish")
                         .cookie(published.owner().cookies()), plannerAndGlobal),
-                new Row("owner notification toggle", published -> patch(PLANNERS + published.plannerId()
+                new Row("owner notification setting", published -> patch(PLANNERS + published.plannerId()
                         + "/notifications")
                         .contentType(APPLICATION_JSON)
                         .content(NOTIFICATIONS_OFF_BODY)
@@ -233,7 +233,7 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
                 new Row("owner comment vote", published -> post("/api/comments/" + published.commentId() + "/upvote")
                         .cookie(published.owner().cookies()),
                         published -> Set.of(planner(published))),
-                new Row("author comment notification toggle", published -> patch("/api/comments/"
+                new Row("author comment notification setting", published -> patch("/api/comments/"
                         + published.commentId() + "/notifications")
                         .contentType(APPLICATION_JSON)
                         .content(NOTIFICATIONS_OFF_BODY)

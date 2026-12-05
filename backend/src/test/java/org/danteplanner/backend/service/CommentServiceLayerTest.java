@@ -4,7 +4,7 @@ import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclaration;
 import org.danteplanner.backend.comment.exception.CommentVoteAlreadyExistsException;
-import org.danteplanner.backend.comment.dto.ToggleNotificationResponse;
+import org.danteplanner.backend.comment.dto.CommentNotificationsResponse;
 import org.danteplanner.backend.comment.repository.PlannerCommentStatsRepository;
 import org.danteplanner.backend.comment.repository.PlannerCommentContentRepository;
 import org.danteplanner.backend.support.CommentRows;
@@ -72,7 +72,7 @@ import org.danteplanner.backend.planner.repository.PlannerStatsRepository;
 
 /**
  * Unit tests for the comment service layer.
- * Tests CRUD operations and upvote toggle logic.
+ * Tests CRUD operations and the one-time upvote.
  */
 @ExtendWith(MockitoExtension.class)
 class CommentServiceLayerTest {
@@ -513,28 +513,28 @@ class CommentServiceLayerTest {
     }
 
     @Nested
-    class ToggleUpvoteTests {
+    class CastUpvoteTests {
 
         @Test
-        void toggleUpvote_WhenVoteCast_ReportsTheReReadCount() {
+        void castUpvote_WhenVoteCast_ReportsTheReReadCount() {
             UUID commentPublicId = UUID.randomUUID();
             givenALiveComment(commentPublicId);
             when(commentVoteRepository.insertIgnore(10L, testUser.getId(), "UP")).thenReturn(1);
             when(statsRepository.upvoteCountOf(10L)).thenReturn(8);
 
-            var response = engagementService.toggleUpvote(commentPublicId, testUser.getId());
+            var response = engagementService.castUpvote(commentPublicId, testUser.getId());
 
             assertThat(response.upvoteCount()).isEqualTo(8);
             verify(statsRepository).incrementUpvoteCount(10L);
         }
 
         @Test
-        void toggleUpvote_WhenTheVoteIsAlreadyStored_IsRefusedAndCountsNothing() {
+        void castUpvote_WhenTheVoteIsAlreadyStored_IsRefusedAndCountsNothing() {
             UUID commentPublicId = UUID.randomUUID();
             givenALiveComment(commentPublicId);
             when(commentVoteRepository.insertIgnore(10L, testUser.getId(), "UP")).thenReturn(0);
 
-            assertRejected(() -> engagementService.toggleUpvote(commentPublicId, testUser.getId()))
+            assertRejected(() -> engagementService.castUpvote(commentPublicId, testUser.getId()))
                     .withCode("VOTE_ALREADY_EXISTS")
                     .isInstanceOfSatisfying(CommentVoteAlreadyExistsException.class,
                             refusal -> assertThat(refusal.getCommentPublicId()).isEqualTo(commentPublicId));
@@ -547,14 +547,14 @@ class CommentServiceLayerTest {
         }
 
         @Test
-        void toggleUpvote_WhenCommentDeleted_IsRefusedBeforeTheVoteIsRead() {
+        void castUpvote_WhenCommentDeleted_IsRefusedBeforeTheVoteIsRead() {
             UUID commentPublicId = UUID.randomUUID();
             CommentRow comment = CommentRows.deleted(
                     CommentRows.live(100L, commentPublicId, plannerId, otherUser.getId(), "text", null, 0),
                     Instant.now());
             when(commentRepository.findByPublicId(commentPublicId)).thenReturn(Optional.of(comment));
 
-            assertRejected(() -> engagementService.toggleUpvote(commentPublicId, testUser.getId()))
+            assertRejected(() -> engagementService.castUpvote(commentPublicId, testUser.getId()))
                     .withCode("COMMENT_FORBIDDEN")
                     .satisfies(rejection -> assertThat(rejection.getMessage()).isEqualTo("Cannot vote on a deleted comment"));
             verifyNoInteractions(commentVoteRepository);
@@ -562,23 +562,23 @@ class CommentServiceLayerTest {
     }
 
     @Nested
-    class ToggleNotificationTests {
+    class SetNotificationsTests {
 
         @Test
-        void toggleNotification_WhenByNonAuthor_IsRefused() {
+        void setNotifications_WhenByNonAuthor_IsRefused() {
             UUID commentPublicId = UUID.randomUUID();
             CommentRow comment = CommentRows.live(100L, commentPublicId, plannerId, testUser.getId(), "text", null, 0);
             when(commentRepository.findByPublicId(commentPublicId)).thenReturn(Optional.of(comment));
 
-            assertRejected(() -> engagementService.toggleNotification(commentPublicId, otherUser.getId(), NotificationSetting.OFF))
+            assertRejected(() -> engagementService.setNotifications(commentPublicId, otherUser.getId(), NotificationSetting.OFF))
                     .withCode("COMMENT_FORBIDDEN")
                     .satisfies(rejection -> assertThat(rejection.getMessage())
-                            .isEqualTo("Only the author can toggle notification settings"));
+                            .isEqualTo("Only the author can change notification settings"));
             verifyNoInteractions(contentRepository);
         }
 
         @Test
-        void toggleNotification_WhenTheAuthorsCommentIsDeleted_StillStoresTheChoiceAndLogsIt() {
+        void setNotifications_WhenTheAuthorsCommentIsDeleted_StillStoresTheChoiceAndLogsIt() {
             UUID commentPublicId = UUID.randomUUID();
             CommentRow comment = CommentRows.deleted(
                     CommentRows.live(100L, commentPublicId, plannerId, testUser.getId(), "text", null, 0),
@@ -587,32 +587,32 @@ class CommentServiceLayerTest {
             when(contentRepository.setAuthorNotifications(100L, false)).thenReturn(1);
 
             List<ILoggingEvent> logged = LogCapture.during(
-                    () -> engagementService.toggleNotification(commentPublicId, testUser.getId(), NotificationSetting.OFF),
+                    () -> engagementService.setNotifications(commentPublicId, testUser.getId(), NotificationSetting.OFF),
                     Level.INFO, CommentEngagementService.class);
 
             assertThat(logged).extracting(ILoggingEvent::getFormattedMessage).containsExactly(
-                    "User " + testUser.getId() + " toggled notifications off for comment " + commentPublicId);
+                    "User " + testUser.getId() + " set notifications off for comment " + commentPublicId);
         }
 
         @Test
-        void toggleNotification_WhenTurnedOn_EnablesThem() {
+        void setNotifications_WhenTurnedOn_EnablesThem() {
             UUID commentPublicId = UUID.randomUUID();
             when(commentRepository.findByPublicId(commentPublicId)).thenReturn(Optional.of(
                     CommentRows.live(100L, commentPublicId, plannerId, testUser.getId(), "text", null, 0)));
             when(contentRepository.setAuthorNotifications(100L, true)).thenReturn(1);
 
-            assertThat(engagementService.toggleNotification(commentPublicId, testUser.getId(), NotificationSetting.ON))
-                    .isEqualTo(new ToggleNotificationResponse(true));
+            assertThat(engagementService.setNotifications(commentPublicId, testUser.getId(), NotificationSetting.ON))
+                    .isEqualTo(new CommentNotificationsResponse(true));
         }
 
         @Test
-        void toggleNotification_WhenNoRowMatches_IsNotFound() {
+        void setNotifications_WhenNoRowMatches_IsNotFound() {
             UUID commentPublicId = UUID.randomUUID();
             when(commentRepository.findByPublicId(commentPublicId)).thenReturn(Optional.of(
                     CommentRows.live(100L, commentPublicId, plannerId, testUser.getId(), "text", null, 0)));
             when(contentRepository.setAuthorNotifications(100L, false)).thenReturn(0);
 
-            assertRejected(() -> engagementService.toggleNotification(commentPublicId, testUser.getId(), NotificationSetting.OFF))
+            assertRejected(() -> engagementService.setNotifications(commentPublicId, testUser.getId(), NotificationSetting.OFF))
                     .withCode("COMMENT_NOT_FOUND");
         }
     }

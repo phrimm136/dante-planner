@@ -5,7 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.moderation.api.ModeratedPlanner;
 import org.danteplanner.backend.planner.exception.PlannerValidationException;
 import org.danteplanner.backend.planner.dto.PlannerResponse;
-import org.danteplanner.backend.planner.dto.ToggleOwnerNotificationsResponse;
+import org.danteplanner.backend.planner.dto.OwnerNotificationsResponse;
 import org.danteplanner.backend.planner.dto.UpsertPlannerRequest;
 import org.danteplanner.backend.planner.entity.MDCategory;
 import org.danteplanner.backend.planner.entity.Publication;
@@ -224,7 +224,7 @@ public class PlannerPublishingService {
 
 
     @Transactional
-    public ToggleOwnerNotificationsResponse toggleOwnerNotifications(Long userId, UUID plannerId,
+    public OwnerNotificationsResponse setOwnerNotifications(Long userId, UUID plannerId,
             NotificationSetting setting) {
         OwnedPlanner owned = ownershipValidator.requireOwner(accessGuard.requireAggregate(plannerId), userId);
 
@@ -235,6 +235,6 @@ public class PlannerPublishingService {
         }
 
         log.info("User {} set owner notifications for planner {} to {}", userId, plannerId, setting);
-        return ToggleOwnerNotificationsResponse.of(setting);
+        return OwnerNotificationsResponse.of(setting);
     }
 }

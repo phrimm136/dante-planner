@@ -221,13 +221,13 @@ class PlannerStateRaceIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void toggleOwnerNotifications_WhenItsTransactionReadThePlannerBeforeAPublish_KeepsThePublication() {
+    void setOwnerNotifications_WhenItsTransactionReadThePlannerBeforeAPublish_KeepsThePublication() {
         UUID id = draft();
 
         transactionTemplate.executeWithoutResult(status -> {
             assertThat(published(id)).isFalse();
             elsewhere(() -> publishingService.publish(owner.getId(), id));
-            publishingService.toggleOwnerNotifications(owner.getId(), id, NotificationSetting.OFF);
+            publishingService.setOwnerNotifications(owner.getId(), id, NotificationSetting.OFF);
         });
 
         assertThat(publication(id).isOwnerNotificationsEnabled()).isFalse();

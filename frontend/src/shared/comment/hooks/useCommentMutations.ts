@@ -124,14 +124,14 @@ export function useReportComment() {
   })
 }
 
-interface ToggleNotificationsInput {
+interface SetCommentNotificationsInput {
   commentId: string
   enabled: boolean
   plannerId: string
 }
 
-export function useToggleCommentNotifications() {
-  return useApiMutation<void, ToggleNotificationsInput>({
+export function useSetCommentNotifications() {
+  return useApiMutation<void, SetCommentNotificationsInput>({
     mutationFn: async ({ commentId, enabled }) => {
       await ApiClient.patch(`/api/comments/${commentId}/notifications`, { enabled })
     },

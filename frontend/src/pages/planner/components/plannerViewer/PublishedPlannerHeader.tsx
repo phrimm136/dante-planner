@@ -30,7 +30,7 @@ import { useAuthQuery, isStaff } from '@/shared/auth'
 import { usePlannerHeaderActions } from '../../hooks/usePlannerHeaderActions'
 import { usePlannerSubscription } from '../../hooks/usePlannerSubscription'
 import { useModeratorPlannerDelete } from '../../hooks/useModeratorPlannerDelete'
-import { useToggleOwnerNotifications } from '../../hooks/usePlannerOwnerNotifications'
+import { useSetOwnerNotifications } from '../../hooks/usePlannerOwnerNotifications'
 import { plannerQueryKeys } from '../../lib/plannerQueryKeys'
 
 import type { PublishedPlannerDetail } from '../../types/PlannerListTypes'
@@ -70,7 +70,7 @@ export function PublishedPlannerHeader({
 
   const subscriptionMutation = usePlannerSubscription()
   const moderatorDeleteMutation = useModeratorPlannerDelete()
-  const ownerNotificationMutation = useToggleOwnerNotifications()
+  const ownerNotificationMutation = useSetOwnerNotifications()
 
   const {
     config,

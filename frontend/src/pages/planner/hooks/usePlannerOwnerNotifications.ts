@@ -6,35 +6,31 @@ import { ApiClient } from '@/lib/api'
 import { validateData } from '@/lib/validation'
 import { publishedPlannerQueryKeys } from './usePublishedPlannerQuery'
 
-interface ToggleOwnerNotificationsInput {
+interface SetOwnerNotificationsInput {
   plannerId: string
   enabled: boolean
 }
 
-const ToggleOwnerNotificationsResponseSchema = z
+const OwnerNotificationsResponseSchema = z
   .object({
     ownerNotificationsEnabled: z.boolean(),
   })
   .strict()
 
-type ToggleOwnerNotificationsResponse = z.infer<typeof ToggleOwnerNotificationsResponseSchema>
+type OwnerNotificationsResponse = z.infer<typeof OwnerNotificationsResponseSchema>
 
-export function useToggleOwnerNotifications() {
+export function useSetOwnerNotifications() {
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: async ({
       plannerId,
       enabled,
-    }: ToggleOwnerNotificationsInput): Promise<ToggleOwnerNotificationsResponse> => {
+    }: SetOwnerNotificationsInput): Promise<OwnerNotificationsResponse> => {
       const data = await ApiClient.patch(`/api/planner/md/${plannerId}/notifications`, {
         enabled,
       })
-      return validateData(
-        data,
-        ToggleOwnerNotificationsResponseSchema,
-        'planner owner notifications',
-      )
+      return validateData(data, OwnerNotificationsResponseSchema, 'planner owner notifications')
     },
     onSuccess: (_, { plannerId }) => {
       void queryClient.invalidateQueries({
@@ -42,7 +38,7 @@ export function useToggleOwnerNotifications() {
       })
     },
     onError: (error) => {
-      console.error('Toggle owner notifications failed:', error)
+      console.error('Set owner notifications failed:', error)
     },
   })
 }

@@ -3,7 +3,7 @@ package org.danteplanner.backend.comment.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.comment.dto.CommentVoteResponse;
-import org.danteplanner.backend.comment.dto.ToggleNotificationResponse;
+import org.danteplanner.backend.comment.dto.CommentNotificationsResponse;
 import org.danteplanner.backend.comment.entity.CommentVoteType;
 import org.danteplanner.backend.comment.repository.PlannerCommentContentRepository;
 import org.danteplanner.backend.comment.repository.PlannerCommentStatsRepository;
@@ -41,7 +41,7 @@ public class CommentEngagementService {
     private final CommentReports reportService;
 
     @Transactional
-    public CommentVoteResponse toggleUpvote(UUID commentPublicId, Long userId) {
+    public CommentVoteResponse castUpvote(UUID commentPublicId, Long userId) {
         LiveComment live = LiveComment
                 .of(commentQueryService.requireByPublicId(commentPublicId), CommentRefusal.VOTE_DELETED)
                 .orElseThrow(CommentRefusal::toException);
@@ -65,10 +65,10 @@ public class CommentEngagementService {
     }
 
     @Transactional
-    public ToggleNotificationResponse toggleNotification(UUID commentPublicId, Long userId,
+    public CommentNotificationsResponse setNotifications(UUID commentPublicId, Long userId,
             NotificationSetting setting) {
         AuthoredComment authored = AuthoredComment
-                .of(commentQueryService.requireByPublicId(commentPublicId), userId, CommentRefusal.TOGGLE_NOT_AUTHOR)
+                .of(commentQueryService.requireByPublicId(commentPublicId), userId, CommentRefusal.NOTIFICATIONS_NOT_AUTHOR)
                 .orElseThrow(CommentRefusal::toException);
 
         switch (WriteOutcome.of(contentRepository.setAuthorNotifications(authored.comment().id(),
@@ -78,10 +78,10 @@ public class CommentEngagementService {
             case NOTHING -> throw CommentStateValidator.gone(commentPublicId);
         }
 
-        log.info("User {} toggled notifications {} for comment {}", userId,
+        log.info("User {} set notifications {} for comment {}", userId,
                 setting.name().toLowerCase(Locale.ROOT), commentPublicId);
 
-        return ToggleNotificationResponse.of(setting);
+        return CommentNotificationsResponse.of(setting);
     }
 
     public CommentReportResponse reportComment(UUID commentPublicId, Long userId, CommentReportRequest request) {
