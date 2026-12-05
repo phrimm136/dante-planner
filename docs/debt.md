@@ -1769,3 +1769,12 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   last), switch the everyday profiles' `sso_role_name`, and drop the AdministratorAccess role from
   the iam-bootstrap trust list.
   re-check: `.claude/skills/debt-ledger/bin/debt absent terraform/organization/account.tfvars.example '= "Operator"'`
+- The backend answers a steady 12.8 requests/s per region on `/actuator/health/**` (Mimir,
+  2026-11-22 onward), about 97% of its requests, while the kubelet probes account for about 0.17/s
+  and the load balancer monitor runs every 60 s. The pools set no probe regions, and the account's
+  plan refuses two, so "every Cloudflare data center probes" does not fit as the cause. Worth doing
+  before the edge moves: find the sender (a request header or source address on the
+  `/healthz-local` route, or the Cloudflare monitor's own analytics) and cut what is not needed.
+  The re-check guards only the assumption that the pools set no probe regions; the entry goes
+  after an `ops metrics` read shows the rate gone.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent terraform/cloudflare/load-balancer.tf 'check_regions'`

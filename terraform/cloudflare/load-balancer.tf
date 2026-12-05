@@ -39,7 +39,6 @@ resource "cloudflare_load_balancer_pool" "region" {
   account_id      = var.account_id
   name            = "${var.name_prefix}-${each.key}"
   monitor         = cloudflare_load_balancer_monitor.through_tunnel[0].id
-  check_regions   = var.monitor_check_regions
   enabled         = true
   minimum_origins = 1
 

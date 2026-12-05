@@ -22,7 +22,6 @@ zone_id    = "REPLACE_WITH_CLOUDFLARE_ZONE_ID"
 # origin_ca_pool_path      = "/etc/cloudflared/origin-ca.pem"
 # health_check_path        = "/healthz-local"
 # monitor_interval_seconds = 60
-# monitor_check_regions    = ["NEAS", "WNAM"]
 
 # Cutover uses a throwaway hostname first, so both paths are live and production traffic is
 # untouched while the tunnels are verified:
