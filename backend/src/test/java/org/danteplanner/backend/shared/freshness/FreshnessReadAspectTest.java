@@ -191,30 +191,6 @@ class FreshnessReadAspectTest {
     }
 
     @Test
-    void route_WhenReadOnlyWithNoTransactionActive_IsGuarded() {
-        assertThat(FreshnessReadAspect.FreshnessRoute.of(true, false))
-                .isEqualTo(FreshnessReadAspect.FreshnessRoute.GUARDED);
-    }
-
-    @Test
-    void route_WhenReadOnlyInsideAnActiveTransaction_IsDirect() {
-        assertThat(FreshnessReadAspect.FreshnessRoute.of(true, true))
-                .isEqualTo(FreshnessReadAspect.FreshnessRoute.DIRECT);
-    }
-
-    @Test
-    void route_WhenNotReadOnlyWithNoTransactionActive_IsDirect() {
-        assertThat(FreshnessReadAspect.FreshnessRoute.of(false, false))
-                .isEqualTo(FreshnessReadAspect.FreshnessRoute.DIRECT);
-    }
-
-    @Test
-    void route_WhenNotReadOnlyInsideAnActiveTransaction_IsDirect() {
-        assertThat(FreshnessReadAspect.FreshnessRoute.of(false, true))
-                .isEqualTo(FreshnessReadAspect.FreshnessRoute.DIRECT);
-    }
-
-    @Test
     void scoped_WhenCalledWithNoTransaction_DecidesOutsideTheTransactionAndLoadsInsideAReadOnlyOne() {
         views.put(ENTITY, new MarkerView.Absent());
 

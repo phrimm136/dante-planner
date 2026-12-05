@@ -27,9 +27,13 @@ public final class LogCapture implements AutoCloseable {
     };
 
     private LogCapture(Predicate<ILoggingEvent> keeps, Class<?>... loggerOwners) {
+        this(keeps, Arrays.stream(loggerOwners).map(Class::getName).toList());
+    }
+
+    private LogCapture(Predicate<ILoggingEvent> keeps, List<String> loggerNames) {
         this.keeps = keeps;
-        this.loggers = Arrays.stream(loggerOwners)
-                .map(loggerOwner -> (Logger) LoggerFactory.getLogger(loggerOwner))
+        this.loggers = loggerNames.stream()
+                .map(loggerName -> (Logger) LoggerFactory.getLogger(loggerName))
                 .toList();
         appender.start();
         loggers.forEach(logger -> logger.addAppender(appender));
@@ -38,6 +42,11 @@ public final class LogCapture implements AutoCloseable {
     public static LogCapture onThisThread(Class<?>... loggerOwners) {
         Thread owner = Thread.currentThread();
         return new LogCapture(event -> Thread.currentThread() == owner, loggerOwners);
+    }
+
+    public static LogCapture onThisThreadNamed(String loggerName) {
+        Thread owner = Thread.currentThread();
+        return new LogCapture(event -> Thread.currentThread() == owner, List.of(loggerName));
     }
 
     public static LogCapture onThread(String threadName, Class<?> loggerOwner) {

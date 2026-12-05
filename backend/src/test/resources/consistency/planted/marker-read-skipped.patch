@@ -1,10 +1,10 @@
 diff --git a/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java b/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java
-index 7d1ac97..b1b0b90 100644
+index c0f4355..8bdc2e2 100644
 --- a/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java
 +++ b/backend/src/main/java/org/danteplanner/backend/shared/freshness/FreshnessReadAspect.java
-@@ -37,7 +37,7 @@ public class FreshnessReadAspect {
-             case DIRECT -> joinPoint.proceed();
-             case GUARDED -> {
+@@ -27,7 +27,7 @@ public class FreshnessReadAspect {
+             case JOINS_OR_WRITES -> joinPoint.proceed();
+             case OPENS_READ -> {
                  try {
 -                    yield guard.read(() -> (ScopedRead<?>) joinPoint.proceed());
 +                    yield joinPoint.proceed();

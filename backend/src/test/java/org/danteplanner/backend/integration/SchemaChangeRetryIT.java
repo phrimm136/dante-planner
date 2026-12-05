@@ -23,18 +23,22 @@ import org.springframework.boot.test.context.TestConfiguration;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.hibernate.engine.jdbc.spi.SQLExceptionLogging;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import org.danteplanner.backend.comment.exception.CommentNotFoundException;
-import org.danteplanner.backend.config.TestConfig;
 import org.danteplanner.backend.shared.config.ChosenReadSource;
 import org.danteplanner.backend.shared.config.ReadSourceSelector;
 import org.danteplanner.backend.shared.freshness.ScopedRead;
+import org.danteplanner.backend.support.LogCapture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -42,7 +46,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @ActiveProfiles("it")
 @Tag("containerized")
-@Import({TestConfig.class, SchemaChangeRetryIT.Probes.class})
+@Import(SchemaChangeRetryIT.Probes.class)
 class SchemaChangeRetryIT extends SharedRoutingSupport {
 
     private static final String OPENED = "ddl_retry.opened";
@@ -57,12 +61,16 @@ class SchemaChangeRetryIT extends SharedRoutingSupport {
     private static final String SEOUL_REPLICA = "seoul-replica";
     private static final String PRIMARY = "primary";
     private static final String NO_SOURCE = "none";
+    private static final String HELD_LOCK = "schemaChangeRetryIT";
 
     @Autowired
     private SnapshotReads reads;
 
     @Autowired
     private WriteAroundRead writes;
+
+    @Autowired
+    private LockedReads lockedReads;
 
     @Autowired
     private ReadSourceSelector selector;
@@ -87,11 +95,19 @@ class SchemaChangeRetryIT extends SharedRoutingSupport {
     void read_WhenATableItTouchesIsAlteredAfterItsSnapshot_AnswersOnASecondTransactionAndCountsIt() {
         double answeredBefore = retries(ANSWERED);
 
-        ScopedRead<Long> read = reads.countAcross(ALTERED, alterOnFirstAttempt());
+        ScopedRead<Long> read;
+        List<ILoggingEvent> driverErrorLines;
+        try (LogCapture capture = LogCapture.onThisThreadNamed(SQLExceptionLogging.ERROR_NAME)) {
+            read = reads.countAcross(ALTERED, alterOnFirstAttempt());
+            driverErrorLines = capture.events();
+        }
 
         assertThat(read.value()).isZero();
         assertThat(attempts).hasValue(2);
         assertThat(retries(ANSWERED) - answeredBefore).isEqualTo(1.0);
+        assertThat(driverErrorLines).extracting(ILoggingEvent::getFormattedMessage)
+                .anyMatch(message -> message.contains(String.valueOf(TABLE_DEFINITION_CHANGED)));
+        assertThat(driverErrorLines).extracting(ILoggingEvent::getLevel).containsOnly(Level.WARN);
     }
 
     @Test
@@ -200,6 +216,16 @@ class SchemaChangeRetryIT extends SharedRoutingSupport {
         assertThat(retries(ANSWERED)).isEqualTo(answeredBefore);
     }
 
+    @Test
+    void scheduledRead_WhenItsSnapshotMeetsASchemaChange_RunsTwiceUnderTheOneLockItHolds() {
+        Long answer = lockedReads.countUnderLock(alterOnFirstAttempt());
+        Long whileLockIsHeld = lockedReads.countUnderLock(alterOnFirstAttempt());
+
+        assertThat(answer).isZero();
+        assertThat(attempts).hasValue(2);
+        assertThat(whileLockIsHeld).isNull();
+    }
+
     private Runnable alterOnFirstAttempt() {
         return () -> {
             if (attempt() == 1) {
@@ -269,6 +295,24 @@ class SchemaChangeRetryIT extends SharedRoutingSupport {
         @Bean
         WriteAroundRead writeAroundRead(SnapshotReads reads) {
             return new WriteAroundRead(reads);
+        }
+
+        @Bean
+        LockedReads lockedReads() {
+            return new LockedReads();
+        }
+    }
+
+    @Repository
+    static class LockedReads {
+
+        @PersistenceContext
+        private EntityManager entityManager;
+
+        @SchedulerLock(name = HELD_LOCK, lockAtLeastFor = "PT30S")
+        @Transactional(readOnly = true)
+        public Long countUnderLock(Runnable betweenTables) {
+            return countAcrossTables(entityManager, ALTERED, betweenTables);
         }
     }
 
