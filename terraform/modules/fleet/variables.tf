@@ -54,20 +54,14 @@ variable "availability_zones" {
 }
 
 variable "public_subnet_cidrs" {
-  description = "Public subnet CIDRs, one per AZ in availability_zones order. Public (no NAT gateway) is a deliberate cost choice; SGs are the boundary and Cloudflare mTLS is the real gate."
+  description = "Public subnet CIDRs, one per AZ in availability_zones order. Public (no NAT gateway) is a deliberate cost choice; SGs are the boundary, and public traffic reaches the origin only through the Cloudflare tunnel."
   type        = list(string)
   default     = ["10.20.0.0/24", "10.20.1.0/24"]
 }
 
 variable "ingress_allowed_cidrs" {
-  description = "CIDRs allowed to reach the ingress node on 443. Production value = Cloudflare edge ranges + Global Accelerator health-check ranges only (requirements: Entry plane). The mTLS Authenticated Origin Pull at the origin is the real gate; this SG is defense-in-depth."
+  description = "CIDRs allowed to reach the ingress node on 443 directly. Public traffic arrives through the Cloudflare tunnel, whose cloudflared dials Traefik on the node itself and needs no rule here."
   type        = list(string)
-}
-
-variable "enable_global_accelerator" {
-  description = "When true, allowlist the AWS-managed Global Accelerator prefix list on the ingress SG (443) so GA's direct health checks reach /healthz-local. Set alongside applying terraform/global-accelerator; default false keeps the single-region SG surface unchanged."
-  type        = bool
-  default     = false
 }
 
 variable "redis_cross_region_cidr" {
@@ -159,18 +153,6 @@ variable "argocd_version" {
   description = "Pinned ArgoCD release for the core-install manifest applied at CP bootstrap."
   type        = string
   default     = "v2.13.2"
-}
-
-variable "gateway_api_version" {
-  description = "Pinned Gateway API CRD release. The CP applies the standard CRDs at bootstrap (k3s ships none; --disable traefik removes the bundled path) so Traefik's Gateway/HTTPRoute resources have their kinds."
-  type        = string
-  default     = "v1.1.0"
-}
-
-variable "traefik_version" {
-  description = "Pinned Traefik release tag for the traefik.io CRDs installed at CP bootstrap (must match the traefik:<tag> image in deploy/chart/templates/traefik-controller.yaml). Enables the mTLS TLSOption."
-  type        = string
-  default     = "v3.1"
 }
 
 variable "external_secrets_chart_version" {

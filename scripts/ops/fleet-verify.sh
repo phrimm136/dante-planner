@@ -70,12 +70,12 @@ else
   printf '%s\n' SNAPSHOT_READ_FAILED
 fi
 printf '%s\n' "=== SNAPSHOT METRIC ==="
-if metric_text=$(k3s kubectl get --raw /api/v1/namespaces/danteplanner/services/kube-state-metrics:8080/proxy/metrics 2>&1); then
+if metric_text=$(k3s kubectl -n danteplanner exec deploy/prometheus -- wget -qO- -T 10 http://kube-state-metrics:8080/metrics 2>&1); then
   printf '%s\n' "series=$(printf '%s\n' "$metric_text" | grep -c '^kube_etcd_snapshot_creation_timestamp_seconds[{ ]' || true)"
-elif printf '%s\n' "$metric_text" | grep -q 'no endpoints available'; then
+elif printf '%s\n' "$metric_text" | grep -q 'Connection refused'; then
   printf '%s\n' METRIC_SOURCE_DOWN
 else
-  printf '%s\n' METRIC_PROXY_FAILED
+  printf '%s\n' METRIC_READ_FAILED
 fi
 REMOTE
 }
@@ -137,8 +137,8 @@ snapshot_verdict() {
     if grep -qx METRIC_SOURCE_DOWN <<<"$section"; then
         log_error "SNAPSHOT METRIC: kube-state-metrics has no ready endpoint"
         fatal=1
-    elif grep -qx METRIC_PROXY_FAILED <<<"$section"; then
-        log_error "SNAPSHOT METRIC: the API server proxy call to kube-state-metrics failed"
+    elif grep -qx METRIC_READ_FAILED <<<"$section"; then
+        log_error "SNAPSHOT METRIC: reading kube-state-metrics from the prometheus pod failed"
         fatal=1
     elif [[ ! "$series" =~ ^[0-9]+$ ]]; then
         log_error "SNAPSHOT METRIC: no series count reported"

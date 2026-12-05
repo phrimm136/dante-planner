@@ -34,8 +34,15 @@ spec:
             create: false
             name: alloy-logs-config
             key: config.alloy
-          listenAddr: 127.0.0.1
-          enableHttpServerPort: false
+          listenAddr: 0.0.0.0
+          enableHttpServerPort: true
+          livenessProbe:
+            httpGet:
+              path: /-/ready
+              port: 12345
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            failureThreshold: 3
           enableReporting: false
           envFrom:
             - configMapRef:

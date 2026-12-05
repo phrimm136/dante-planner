@@ -52,6 +52,18 @@
       "depNameTemplate": "yannh/kubernetes-json-schema",
       "packageNameTemplate": "https://github.com/yannh/kubernetes-json-schema",
       "datasourceTemplate": "git-refs"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/scripts/deploy-test\\.sh$/",
+        "/^\\.github/deploy-test/vendor-schemas\\.py$/"
+      ],
+      "matchStrings": [
+        "raw\\.githubusercontent\\.com/kubernetes-sigs/gateway-api/(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)/"
+      ],
+      "depNameTemplate": "https://github.com/kubernetes-sigs/gateway-api",
+      "datasourceTemplate": "git-tags"
     }
   ],
   "packageRules": [
@@ -64,7 +76,8 @@
     {
       "matchDatasources": [
         "docker",
-        "git-refs"
+        "git-refs",
+        "git-tags"
       ],
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
@@ -99,7 +112,16 @@
       "matchDepNames": [
         "traefik"
       ],
-      "allowedVersions": "<3.2"
+      "allowedVersions": "<3.2",
+      "matchDatasources": [
+        "docker"
+      ]
+    },
+    {
+      "matchDepNames": [
+        "https://github.com/kubernetes-sigs/gateway-api"
+      ],
+      "groupName": "gateway-api"
     }
   ],
   "kubernetes": {

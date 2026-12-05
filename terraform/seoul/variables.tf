@@ -143,12 +143,6 @@ variable "argocd_version" {
   default     = "v2.13.2"
 }
 
-variable "gateway_api_version" {
-  description = "Pinned Gateway API CRD release. The CP applies the standard CRDs at bootstrap (k3s ships none; --disable traefik removes the bundled path) so Traefik's Gateway/HTTPRoute resources have their kinds."
-  type        = string
-  default     = "v1.1.0"
-}
-
 variable "external_secrets_chart_version" {
   description = "Pinned External Secrets Operator Helm chart version. The CP installs ESO (CRDs + controller) at bootstrap, pinned to role=app nodes so its SDK-default-chain credential is the app node role granted secretsmanager:GetSecretValue."
   type        = string
@@ -171,10 +165,4 @@ variable "etcd_snapshot_retention" {
   description = "Number of scheduled etcd snapshots k3s keeps on the CP disk and in S3 before pruning."
   type        = number
   default     = 5
-}
-
-variable "enable_global_accelerator" {
-  description = "Allowlist the Global Accelerator health-check prefix list on the ingress security group. Matches terraform/oregon; false retires the rule."
-  type        = bool
-  default     = false
 }

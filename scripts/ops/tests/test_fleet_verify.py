@@ -12,7 +12,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "fleet-verify.sh"
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
 INTERVAL_SECONDS = 21600
 ANSI_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
-METRIC_PATH = "/api/v1/namespaces/danteplanner/services/kube-state-metrics:8080/proxy/metrics"
+METRIC_READ = "-n danteplanner exec deploy/prometheus -- wget -qO- -T 10 http://kube-state-metrics:8080/metrics"
 CLOCK_NOW = 1767225600
 FAKE_DATE = f"""#!/bin/sh
 [ "$*" = +%s ] && {{ printf '%s\\n' {CLOCK_NOW}; exit 0; }}
@@ -30,7 +30,7 @@ case "$*" in
     [ -n "${FAKE_SNAPSHOT_ERROR:-}" ] && { printf '%s\n' "$FAKE_SNAPSHOT_ERROR" >&2; exit 1; }
     [ -f "$FAKE_DIR/snapshot-times" ] && while IFS= read -r one_time; do printf 'row %s\\n' "$one_time"; done < "$FAKE_DIR/snapshot-times"
     exit 0 ;;
-  "kubectl get --raw """ + METRIC_PATH + """")
+  "kubectl """ + METRIC_READ + """")
     [ -n "${FAKE_METRIC_ERROR:-}" ] && { printf '%s\n' "$FAKE_METRIC_ERROR" >&2; exit 1; }
     cat "$FAKE_DIR/metrics"
     exit 0 ;;
@@ -152,16 +152,15 @@ class FleetVerifyTest(unittest.TestCase):
 
     def test_kube_state_metrics_down_is_fatal(self):
         output_text = self.remote_output(snapshot_ages=(60,), extra_env={
-            "FAKE_METRIC_ERROR": 'Error from server (ServiceUnavailable): no endpoints available for service '
-                                 '"kube-state-metrics:8080"'})
+            "FAKE_METRIC_ERROR": "wget: can't connect to remote host (10.43.0.10): Connection refused"})
         exit_code, verdict_lines = self.snapshot_verdict(output_text)
         self.assertEqual((exit_code, verdict_lines[1]), (1, "SNAPSHOT METRIC: kube-state-metrics has no ready endpoint"))
 
-    def test_a_failed_proxy_call_is_fatal(self):
+    def test_a_failed_read_is_fatal(self):
         output_text = self.remote_output(snapshot_ages=(60,), extra_env={
-            "FAKE_METRIC_ERROR": "Error from server (InternalError): an error on the server"})
+            "FAKE_METRIC_ERROR": "error: unable to upgrade connection: container not found"})
         self.assertEqual(self.snapshot_verdict(output_text)[1][1],
-                         "SNAPSHOT METRIC: the API server proxy call to kube-state-metrics failed")
+                         "SNAPSHOT METRIC: reading kube-state-metrics from the prometheus pod failed")
 
     def test_missing_sections_are_fatal_not_a_crash(self):
         self.assertEqual(self.snapshot_verdict("=== NODES ===\n"),

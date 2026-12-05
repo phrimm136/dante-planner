@@ -244,6 +244,17 @@
       ]
     },
     {
+      "file": "/chart-traefik-edge.yaml",
+      "findings": [
+        {
+          "check_ids": [
+            "CKV2_K8S_6"
+          ],
+          "resource": "Pod.danteplanner.traefik-edge.app-traefik-edge.app.kubernetes.io/instance-traefik-edge-danteplanner.app.kubernetes.io/managed-by-Helm.app.kubernetes.io/name-traefik"
+        }
+      ]
+    },
+    {
       "file": "/oregon.yaml",
       "findings": [
         {

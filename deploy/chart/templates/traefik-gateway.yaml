@@ -1,38 +1,13 @@
-# Traefik via Gateway API (Gateway + HTTPRoute) — ingress-nginx is retired.
-# Traefik streams SSE natively (no proxy-buffering gotcha), so no annotation is
-# needed to keep the event stream unbuffered.
-apiVersion: gateway.networking.k8s.io/v1
-kind: Gateway
-metadata:
-  name: web
-  namespace: danteplanner
-spec:
-  gatewayClassName: traefik
-  listeners:
-    - name: https
-      protocol: HTTPS
-      port: 443
-      tls:
-        mode: Terminate
-        # Cloudflare Authenticated Origin Pull (mTLS) is the real gate; the
-        # origin cert + client-CA trust live in this secret (operator-populated).
-        certificateRefs:
-          - kind: Secret
-            name: origin-tls
-      allowedRoutes:
-        namespaces:
-          from: Same
----
-# Application traffic. In Phase 14 the cross-region Traefik failover service
-# attaches HERE (connection-failure only). SSE flows through natively.
+{{- define "danteplanner.backend-routes" -}}
+# Application traffic. SSE flows through natively.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: backend
+  name: backend{{ .suffix }}
   namespace: danteplanner
 spec:
   parentRefs:
-    - name: web
+    - name: {{ .gateway }}
   rules:
     - matches:
         - path:
@@ -49,17 +24,17 @@ spec:
         - name: backend
           port: 8080
 ---
-# GA health check target: /healthz-local → LOCAL Spring readiness only. The
-# fallback route is deliberately excluded so a region serving via cross-region
-# fallback looks unhealthy and GA routes clients direct (requirements: Entry plane).
+# The Cloudflare load balancer monitor probes /healthz-local through the tunnel; it
+# is rewritten to the region's local Spring readiness, so a region whose backend is
+# not ready fails its pool.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: healthz-local
+  name: healthz-local{{ .suffix }}
   namespace: danteplanner
 spec:
   parentRefs:
-    - name: web
+    - name: {{ .gateway }}
   rules:
     - matches:
         - path:
@@ -74,17 +49,63 @@ spec:
       backendRefs:
         - name: backend
           port: 8080
----
-# cloudflared presents no client certificate, so RequireAndVerifyClientCert blackholes every
-# request arriving over the tunnel. Nothing produces a Secret named origin-client-ca; restoring
-# mutual TLS means committing that public CA as a plain manifest.
-apiVersion: traefik.io/v1alpha1
-kind: TLSOption
+{{- end -}}
+# Traefik via Gateway API (Gateway + HTTPRoute) — ingress-nginx is retired.
+# Traefik streams SSE natively (no proxy-buffering gotcha), so no annotation is
+# needed to keep the event stream unbuffered.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
 metadata:
-  name: default
+  name: traefik-edge
+  labels:
+    edge: chart
+spec:
+  controllerName: traefik.io/gateway-controller
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: edge
   namespace: danteplanner
 spec:
-  clientAuth:
-    secretNames:
-      - origin-client-ca
-    clientAuthType: VerifyClientCertIfGiven
+  gatewayClassName: traefik-edge
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 8443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: origin-tls
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+{{- if .Values.edge.legacy }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: web
+  namespace: danteplanner
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: origin-tls
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+{{ include "danteplanner.backend-routes" (dict "suffix" "" "gateway" "web") }}
+---
+{{ include "danteplanner.backend-routes" (dict "suffix" "-edge" "gateway" "edge") }}
+{{- else }}
+{{ include "danteplanner.backend-routes" (dict "suffix" "" "gateway" "edge") }}
+{{- end }}

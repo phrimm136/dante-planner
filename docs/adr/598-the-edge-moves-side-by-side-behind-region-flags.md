@@ -1,0 +1,22 @@
+# 598 the-edge-moves-side-by-side-behind-region-flags
+epic: none · pr: none
+
+## Decisions
+- @edge @cutover — The edge moves from the hostNetwork Traefik and cloudflared on the dedicated ingress node to an upstream-chart Traefik (`traefik-edge`, a DaemonSet on `role=data` behind a ClusterIP Service) and a pod-network `cloudflared-edge`, side by side, with each region's step chosen by `edge.origin` (`localhost` or `service`) and `edge.legacy` (whether the old pair still renders). The old Traefik runs v3.1 against the host's port 443, while the chart ships v3.7 for a ClusterIP Service, and the tunnel's origin is one value for the whole tunnel, so a connector on the pod network that joins before the origin moves forwards to a loopback where nothing listens; the order is new Traefik, origin switch, new connector, then the old pair goes. Re-check [manual]: the cloudflare stack's tunnel configuration names one `originService` per region, not per connector.
+  REJECTED: upgrading the hostNetwork Traefik in place — it changes the Traefik major-minor and the network mode in one step, and the only way back is another full rollout of the region's entry.
+  INVARIANT: `edge.legacy: false` only with `edge.origin: service`, and `networkPolicy.enabled` and `pss.enforce` each only with `edge.legacy: false` — enforced by the chart's values schema and the deploy-test chart refusals.
+  NON-GOAL: the app nodes — the data node holds the edge for now because the app nodes lack the memory; spreading it to every node stays the end state of the edge-on-every-node decision.
+- @edge @versions — The upstream Traefik chart version is the pin for the Traefik image, the same as every other upstream-chart component; no digest is set on the chart's image. A digest beside the chart version would let a chart raise leave the image behind, or the reverse.
+  REJECTED: a digest in the chart values, as the hand-written images carry — the chart's appVersion and the digest would then be two pins Renovate moves separately.
+- @gateway-api @crds — The Gateway API CRDs are owned by an Argo CD Application with a git source at a release tag (the standard channel), server-side apply, no pruning and no resources finalizer, at sync wave -1; the root Applications skip the dry run of kinds still missing and retry with backoff, so a fresh control plane converges once the CRDs are established. The CP boot script installed them before, but the CP ignores a changed boot script after its first boot, so raising the version there never reached a running cluster. The standard bundle also ships the `safe-upgrades` admission policy, so once applied the CRDs cannot be lowered below the release that policy allows.
+  REJECTED: keeping the boot-script install — a version raise needs a command on every control plane, outside Git and outside review.
+  REJECTED: an Argo CD health check for Application objects so waves wait for the CRDs — one more cluster-wide setting the boot script must carry, where a retry gives the same convergence.
+  INVARIANT: the tag the Application installs equals the tag deploy-test installs — enforced by the deploy-test charts stage.
+  NON-GOAL: deleting the CRDs with the Application — without the finalizer, removing the Application leaves every Gateway and route in place.
+- @edge @network-policy — The app namespace gets an ingress-only default deny once a region's legacy edge is gone, and Prometheus reaches the backend on its serving port 8080, where the annotation-driven scrape already reads. The public route already refuses `/actuator`, and the readiness route, the probes and Traefik all use 8080, so a second management port would still need Traefik's allow on it.
+  REJECTED: moving actuator to a management port — the probes, the health route and the Service change too, and a reader-first two-step deploy is needed for the scrape, for no reduction in who reaches the backend.
+  REJECTED: egress rules in the first step — DNS, the API server and the database all leave the namespace, and an ingress deny already closes the paths between pods.
+  INVARIANT: every pod rendered into the namespace is admitted by an allow or listed as receiving no ingress — enforced by the deploy-test rendered NetworkPolicy check.
+
+## Takeaway
+- takeaway: when a value applies to every instance at once (a tunnel's origin), add the new instances only after the value moves, and keep the old ones until the new ones serve.

@@ -75,10 +75,8 @@ variable "origin_ca_pool_path" {
 
 variable "health_check_path" {
   description = <<-EOT
-    Monitor path, probed through the tunnel. /healthz-local is the region's LOCAL readiness
-    through Traefik: it deliberately excludes the cross-region fallback route, so a region that
-    can only serve via the other region reports unhealthy and the load balancer steers clients
-    to the healthy region directly instead of chaining a hop.
+    Monitor path, probed through the tunnel. /healthz-local is the region's local Spring
+    readiness through Traefik, so a region whose backend is not ready fails its pool.
   EOT
   type        = string
   default     = "/healthz-local"

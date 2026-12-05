@@ -1,0 +1,75 @@
+import importlib.util
+import unittest
+from pathlib import Path
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+RULE_PATH = REPO_ROOT / ".github" / "scripts" / "rendered-edge.py"
+FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
+CHART_PATHS = sorted((FIXTURE_DIR / "rendered-netpol").glob("chart-*.yaml"))
+
+
+def load_rule():
+    rule_spec = importlib.util.spec_from_file_location("rendered_edge", RULE_PATH)
+    rule_module = importlib.util.module_from_spec(rule_spec)
+    rule_spec.loader.exec_module(rule_module)
+    return rule_module
+
+
+RENDERED_EDGE = load_rule()
+
+
+def recorded_objects(file_name):
+    return [manifest for manifest in yaml.safe_load_all((FIXTURE_DIR / "rendered-edge" / file_name).read_text()) if manifest]
+
+
+def final_problems(manifests):
+    return RENDERED_EDGE.final_problems(manifests, RENDERED_EDGE.chart_workloads_in_namespace(manifests, CHART_PATHS))
+
+
+def named_object(manifests, kind_name, object_name):
+    return next(manifest for manifest in manifests if manifest["kind"] == kind_name and manifest["metadata"]["name"] == object_name)
+
+
+class RenderedEdgeTest(unittest.TestCase):
+    def test_the_recorded_renders_pass(self):
+        self.assertEqual(RENDERED_EDGE.default_problems(recorded_objects("oregon-default.yaml")), [])
+        self.assertEqual(final_problems(recorded_objects("oregon-final.yaml")), [])
+
+    def test_an_unlabeled_legacy_class_fails(self):
+        manifests = recorded_objects("oregon-default.yaml")
+        named_object(manifests, "GatewayClass", "traefik")["metadata"].pop("labels")
+        self.assertEqual(RENDERED_EDGE.default_problems(manifests),
+                         ["GatewayClass traefik is not labeled edge=legacy, so traefik-edge would serve it too"])
+
+    def test_a_legacy_traefik_without_the_selector_fails(self):
+        manifests = recorded_objects("oregon-default.yaml")
+        container_args = named_object(manifests, "DaemonSet", "traefik")["spec"]["template"]["spec"]["containers"][0]["args"]
+        container_args.remove(RENDERED_EDGE.LEGACY_SELECTOR_ARG)
+        self.assertEqual(RENDERED_EDGE.default_problems(manifests), [
+            f"DaemonSet traefik lacks {RENDERED_EDGE.LEGACY_SELECTOR_ARG}, so it would serve GatewayClass traefik-edge too"])
+
+    def test_an_edge_route_that_drifts_from_its_twin_fails(self):
+        manifests = recorded_objects("oregon-default.yaml")
+        named_object(manifests, "HTTPRoute", "backend-edge")["spec"]["rules"][0]["filters"] = []
+        self.assertEqual(RENDERED_EDGE.default_problems(manifests),
+                         ["HTTPRoute backend-edge differs from backend beyond its parentRefs"])
+
+    def test_the_final_render_checked_as_default_fails(self):
+        problem_lines = RENDERED_EDGE.default_problems(recorded_objects("oregon-final.yaml"))
+        self.assertIn("renders no DaemonSet traefik, which edge.legacy=true keeps", problem_lines)
+        self.assertIn("renders DaemonSet cloudflared-edge although edge.origin is localhost", problem_lines)
+        self.assertIn("renders a NetworkPolicy although networkPolicy.enabled is false", problem_lines)
+        self.assertIn("Namespace danteplanner carries pod-security.kubernetes.io/enforce although pss.enforce is false", problem_lines)
+
+    def test_the_default_render_checked_as_final_fails(self):
+        problem_lines = final_problems(recorded_objects("oregon-default.yaml"))
+        self.assertIn("HTTPRoute backend attaches to ['web'], want ['edge']", problem_lines)
+        self.assertIn("renders no DaemonSet cloudflared-edge on role=data", problem_lines)
+        self.assertIn("DaemonSet traefik shares the host network", problem_lines)
+        self.assertIn("DaemonSet cloudflared shares the host network", problem_lines)
+
+
+if __name__ == "__main__":
+    unittest.main()

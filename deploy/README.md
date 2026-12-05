@@ -119,8 +119,8 @@ Renovate often has no release date for an image tag and never has one for a comm
 update is proposed without the seven-day wait, while one with a date still waits.
 The Helm image stays on major 3 (`allowedVersions` in `renovate.json`), the major of the Helm
 that ArgoCD renders with; raise the limit together with an ArgoCD release that ships a newer major.
-`GATEWAY_API_CRDS` stays pinned by hand: its commit follows the
-Gateway API release the cluster installs (`gateway_api_version`), not the tip of a branch.
+`GATEWAY_API_CRDS` names a Gateway API release tag, the same tag the `gateway-api-crds`
+Application installs; one Renovate group moves both, and the charts stage fails when they differ.
 
 Moving kube-state-metrics to its chart changed one behavior: the chart's ClusterRole also lets
 it list and watch CustomResourceDefinitions, which the etcd snapshot metric
@@ -201,10 +201,10 @@ namespace, `privileged-exporter`, with `enforce: privileged`. Put a workload in 
 ## Platform prerequisites (installed unattended by the CP bootstrap)
 
 The CP user-data (`terraform/modules/fleet/user-data/cp.sh.tftpl`) installs these before ArgoCD syncs
-the chart, because the API server rejects a custom resource whose CRD is absent:
+the chart, because the API server rejects a custom resource whose CRD is absent. The Gateway API
+CRDs are not among them: the `gateway-api-crds` Application installs them at sync wave -1, and the
+root Application skips the dry run of kinds still missing and retries until they exist.
 
-- **Gateway API CRDs** (`gateway_api_version`) — k3s ships none and the bundled Traefik is
-  disabled; the authored `Gateway`/`HTTPRoute`/`GatewayClass` need these kinds.
 - **External Secrets Operator** (`external_secrets_chart_version`, Helm) — CRDs + controller, the
   same chart and release that `chart/templates/external-secrets.yaml` then manages,
   pinned `nodeSelector.role=app` so its credential resolves to the app node instance profile
@@ -213,8 +213,9 @@ the chart, because the API server rejects a custom resource whose CRD is absent:
 
 ## Operator-supplied at apply time
 
-- `origin-tls` Secret (Cloudflare Authenticated Origin Pull cert) referenced by the
-  Gateway — populate before serving traffic.
+- `origin-tls` Secret (the origin certificate cloudflared verifies, created by an ExternalSecret
+  from the `danteplanner/origin-tls` Secrets Manager entry) referenced by the Gateway — populate
+  that entry before serving traffic.
 - `MYSQL_HOST` in the runtime-config bundle (Secrets Manager) = the terraform/rds `rds_endpoint` output.
 - The JWT material must exist in Secrets Manager as the `danteplanner/jwt/material` JSON
   bundle with the keys `rs256_private_key` (private key PEM), `rs256_public_key` (X.509 public
