@@ -31,6 +31,8 @@ final class ProofKeyFlow {
 
     private static final String ASSERT = "org/springframework/util/Assert";
 
+    private static final Set<String> ASSERTIONS = Set.of("isTrue", "state");
+
     private static final String OBJECTS = "java/util/Objects";
 
     private static final String EQUALS = "(Ljava/lang/Object;)Z";
@@ -39,6 +41,18 @@ final class ProofKeyFlow {
             "java/lang/Short", "java/lang/Integer", "java/lang/Long", "java/lang/Float", "java/lang/Double");
 
     private ProofKeyFlow() {
+    }
+
+    private enum Flow { KEY, EQUAL_IS_TRUE, EQUAL_IS_ZERO, FALSE, OTHER }
+
+    private enum Goal {
+        WRITE_OR_CHECK(Flow.EQUAL_IS_TRUE), THROW_ON_UNEQUAL(Flow.FALSE);
+
+        private final Flow assertedCondition;
+
+        Goal(Flow assertedCondition) {
+            this.assertedCondition = assertedCondition;
+        }
     }
 
     private record Insn(int opcode, String owner, String name, String descriptor, int var, Label target,
@@ -81,12 +95,16 @@ final class ProofKeyFlow {
     }
 
     private static boolean keyReachesAWriteOrACheck(List<Insn> code, int read) {
-        Deque<Boolean> stack = new ArrayDeque<>();
-        stack.push(true);
-        Set<Integer> keyedLocals = new HashSet<>();
-        int at = read + 1;
+        Deque<Flow> stack = new ArrayDeque<>();
+        stack.push(Flow.KEY);
+        return walk(code, read + 1, stack, new HashSet<>(), Goal.WRITE_OR_CHECK);
+    }
+
+    private static boolean walk(List<Insn> code, int from, Deque<Flow> stack, Set<Integer> keyedLocals, Goal goal) {
+        int at = from;
         for (int step = 0; step < STEP_LIMIT && at < code.size(); step++) {
-            if (!stack.contains(true) && keyedLocals.isEmpty()) {
+            if (goal == Goal.WRITE_OR_CHECK && keyedLocals.isEmpty()
+                    && stack.stream().allMatch(value -> value == Flow.OTHER || value == Flow.FALSE)) {
                 return false;
             }
             Insn insn = code.get(at);
@@ -97,30 +115,32 @@ final class ProofKeyFlow {
                 continue;
             }
             if (opcode >= Opcodes.ILOAD && opcode <= Opcodes.ALOAD) {
-                stack.push(keyedLocals.contains(insn.var()));
+                stack.push(keyedLocals.contains(insn.var()) ? Flow.KEY : Flow.OTHER);
             } else if (opcode >= Opcodes.ISTORE && opcode <= Opcodes.ASTORE) {
-                if (pop(stack, 1)) {
+                if (pop(stack, 1).contains(Flow.KEY)) {
                     keyedLocals.add(insn.var());
                 } else {
                     keyedLocals.remove(insn.var());
                 }
+            } else if (opcode == Opcodes.ICONST_0) {
+                stack.push(Flow.FALSE);
             } else if ((opcode >= Opcodes.ACONST_NULL && opcode <= Opcodes.LDC) || opcode == Opcodes.GETSTATIC
                     || opcode == Opcodes.NEW) {
-                stack.push(false);
+                stack.push(Flow.OTHER);
             } else if (opcode == Opcodes.DUP) {
-                stack.push(!stack.isEmpty() && stack.peek());
+                stack.push(stack.isEmpty() ? Flow.OTHER : stack.peek());
             } else if (opcode >= Opcodes.LCMP && opcode <= Opcodes.DCMPG) {
-                stack.push(pop(stack, 2));
+                stack.push(comparesTheKey(pop(stack, 2)) ? Flow.EQUAL_IS_ZERO : Flow.OTHER);
             } else if ((opcode >= Opcodes.IALOAD && opcode <= Opcodes.SALOAD)
                     || (opcode >= Opcodes.IADD && opcode <= Opcodes.DREM)
                     || (opcode >= Opcodes.ISHL && opcode <= Opcodes.LXOR)) {
                 pop(stack, 2);
-                stack.push(false);
+                stack.push(Flow.OTHER);
             } else if ((opcode >= Opcodes.INEG && opcode <= Opcodes.DNEG) || opcode == Opcodes.GETFIELD
                     || opcode == Opcodes.NEWARRAY || opcode == Opcodes.ANEWARRAY || opcode == Opcodes.ARRAYLENGTH
                     || opcode == Opcodes.INSTANCEOF) {
                 pop(stack, 1);
-                stack.push(false);
+                stack.push(Flow.OTHER);
             } else if (opcode >= Opcodes.IASTORE && opcode <= Opcodes.SASTORE) {
                 pop(stack, 3);
             } else if (opcode == Opcodes.POP || opcode == Opcodes.PUTSTATIC || opcode == Opcodes.MONITORENTER
@@ -129,36 +149,70 @@ final class ProofKeyFlow {
             } else if (opcode == Opcodes.PUTFIELD) {
                 pop(stack, 2);
             } else if (opcode >= Opcodes.INVOKEVIRTUAL && opcode <= Opcodes.INVOKEDYNAMIC) {
-                int arguments = Type.getArgumentTypes(insn.descriptor()).length
-                        + (opcode == Opcodes.INVOKESTATIC || opcode == Opcodes.INVOKEDYNAMIC ? 0 : 1);
-                boolean keyed = pop(stack, arguments);
-                if (keyed && opcode != Opcodes.INVOKEDYNAMIC && (writesTheKey(insn) || insn.owner().equals(ASSERT))) {
+                List<Flow> arguments = pop(stack, Type.getArgumentTypes(insn.descriptor()).length
+                        + (opcode == Opcodes.INVOKESTATIC || opcode == Opcodes.INVOKEDYNAMIC ? 0 : 1));
+                if (goal == Goal.WRITE_OR_CHECK && opcode != Opcodes.INVOKEDYNAMIC && arguments.contains(Flow.KEY)
+                        && writesTheKey(insn)) {
+                    return true;
+                }
+                if (assertsItsFirstArgument(insn) && arguments.get(0) == goal.assertedCondition) {
                     return true;
                 }
                 if (!insn.descriptor().endsWith(")V")) {
-                    stack.push(keyed && carriesTheKey(insn));
+                    stack.push(resultOf(insn, arguments));
                 }
-            } else if ((opcode >= Opcodes.IFEQ && opcode <= Opcodes.IFLE) || opcode == Opcodes.IFNULL
-                    || opcode == Opcodes.IFNONNULL || (opcode >= Opcodes.IF_ICMPEQ && opcode <= Opcodes.IF_ACMPNE)) {
-                boolean keyed = pop(stack, opcode >= Opcodes.IF_ICMPEQ && opcode <= Opcodes.IF_ACMPNE ? 2 : 1);
-                if (keyed && (endsInACheck(code, at) || endsInACheck(code, indexOf(code, insn.target())))) {
+            } else if (opcode == Opcodes.IFEQ || opcode == Opcodes.IFNE) {
+                Flow condition = pop(stack, 1).get(0);
+                boolean jumpsWhenEqual = condition == Flow.EQUAL_IS_TRUE ? opcode == Opcodes.IFNE
+                        : opcode == Opcodes.IFEQ;
+                if (goal == Goal.THROW_ON_UNEQUAL) {
+                    return false;
+                }
+                if ((condition == Flow.EQUAL_IS_TRUE || condition == Flow.EQUAL_IS_ZERO)
+                        && throwsOnUnequal(code, jumpsWhenEqual ? at : indexOf(code, insn.target()), stack,
+                                keyedLocals)) {
                     return true;
+                }
+            } else if (opcode >= Opcodes.IF_ICMPEQ && opcode <= Opcodes.IF_ACMPNE) {
+                boolean compared = comparesTheKey(pop(stack, 2));
+                if (goal == Goal.THROW_ON_UNEQUAL) {
+                    return false;
+                }
+                boolean jumpsWhenEqual = opcode == Opcodes.IF_ICMPEQ || opcode == Opcodes.IF_ACMPEQ;
+                if (compared && (jumpsWhenEqual || opcode == Opcodes.IF_ICMPNE || opcode == Opcodes.IF_ACMPNE)
+                        && throwsOnUnequal(code, jumpsWhenEqual ? at : indexOf(code, insn.target()), stack,
+                                keyedLocals)) {
+                    return true;
+                }
+            } else if ((opcode >= Opcodes.IFLT && opcode <= Opcodes.IFLE) || opcode == Opcodes.IFNULL
+                    || opcode == Opcodes.IFNONNULL) {
+                pop(stack, 1);
+                if (goal == Goal.THROW_ON_UNEQUAL) {
+                    return false;
                 }
             } else if (opcode == Opcodes.GOTO) {
                 at = indexOf(code, insn.target());
             } else {
-                return false;
+                return opcode == Opcodes.ATHROW && goal == Goal.THROW_ON_UNEQUAL;
             }
         }
         return false;
     }
 
-    private static boolean pop(Deque<Boolean> stack, int values) {
-        boolean keyed = false;
-        for (int popped = 0; popped < values; popped++) {
-            keyed |= !stack.isEmpty() && stack.pop();
+    private static boolean throwsOnUnequal(List<Insn> code, int unequal, Deque<Flow> stack, Set<Integer> keyedLocals) {
+        return walk(code, unequal, new ArrayDeque<>(stack), new HashSet<>(keyedLocals), Goal.THROW_ON_UNEQUAL);
+    }
+
+    private static List<Flow> pop(Deque<Flow> stack, int values) {
+        List<Flow> popped = new ArrayList<>();
+        for (int count = 0; count < values; count++) {
+            popped.add(0, stack.isEmpty() ? Flow.OTHER : stack.pop());
         }
-        return keyed;
+        return popped;
+    }
+
+    private static boolean comparesTheKey(List<Flow> operands) {
+        return operands.stream().filter(operand -> operand == Flow.KEY).count() == 1;
     }
 
     private static boolean writesTheKey(Insn call) {
@@ -171,30 +225,18 @@ final class ProofKeyFlow {
                 || (jakarta.persistence.Query.class.isAssignableFrom(owner) && call.name().equals("setParameter"));
     }
 
-    private static boolean carriesTheKey(Insn call) {
-        return (BOXES.contains(call.owner()) && (call.name().equals("valueOf") || call.name().endsWith("Value")))
-                || (call.name().equals("equals") && call.descriptor().equals(EQUALS))
-                || (call.owner().equals(OBJECTS) && call.name().equals("equals"));
+    private static boolean assertsItsFirstArgument(Insn call) {
+        return call.opcode() == Opcodes.INVOKESTATIC && call.owner().equals(ASSERT)
+                && ASSERTIONS.contains(call.name()) && call.descriptor().startsWith("(Z");
     }
 
-    private static boolean endsInACheck(List<Insn> code, int from) {
-        int at = from;
-        for (int step = 0; step < STEP_LIMIT && at < code.size(); step++) {
-            Insn insn = code.get(at);
-            if (insn.opcode() == Opcodes.ATHROW
-                    || (insn.opcode() == Opcodes.INVOKESTATIC && insn.owner().equals(ASSERT))) {
-                return true;
-            }
-            if (insn.opcode() == Opcodes.GOTO) {
-                at = indexOf(code, insn.target());
-            } else if ((insn.opcode() >= Opcodes.IFEQ && insn.opcode() <= Opcodes.RETURN)
-                    || insn.opcode() == Opcodes.IFNULL || insn.opcode() == Opcodes.IFNONNULL) {
-                return false;
-            } else {
-                at++;
-            }
+    private static Flow resultOf(Insn call, List<Flow> arguments) {
+        if (BOXES.contains(call.owner()) && (call.name().equals("valueOf") || call.name().endsWith("Value"))) {
+            return arguments.contains(Flow.KEY) ? Flow.KEY : Flow.OTHER;
         }
-        return false;
+        boolean equality = (call.name().equals("equals") && call.descriptor().equals(EQUALS))
+                || (call.owner().equals(OBJECTS) && call.name().equals("equals"));
+        return equality && comparesTheKey(arguments) ? Flow.EQUAL_IS_TRUE : Flow.OTHER;
     }
 
     private static int indexOf(List<Insn> code, Label label) {

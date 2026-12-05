@@ -13,6 +13,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
+import org.springframework.util.Assert;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -81,6 +82,12 @@ public final class GatedRepositoryFixtures {
 
         void insertLogged(LockedPlanner planner, GatedRow row);
 
+        void insertAsserted(LockedPlanner planner, GatedRow row);
+
+        void insertNullChecked(LockedPlanner planner, GatedRow row);
+
+        void insertThrowingWhenEqual(LockedPlanner planner, GatedRow row);
+
         void insertUnread(LockedPlanner planner, GatedRow row);
 
         void insertAggregate(HeldAccount held, AggregateRow row);
@@ -112,6 +119,28 @@ public final class GatedRepositoryFixtures {
         @Override
         public void insertLogged(LockedPlanner planner, GatedRow row) {
             LOG.info("inserting a row under planner {}", planner.id());
+            entityManager.persist(row);
+        }
+
+        @Override
+        public void insertAsserted(LockedPlanner planner, GatedRow row) {
+            Assert.notNull(planner.id(), "planner");
+            entityManager.persist(row);
+        }
+
+        @Override
+        public void insertNullChecked(LockedPlanner planner, GatedRow row) {
+            if (planner.id() == null) {
+                throw new IllegalStateException("no planner");
+            }
+            entityManager.persist(row);
+        }
+
+        @Override
+        public void insertThrowingWhenEqual(LockedPlanner planner, GatedRow row) {
+            if (planner.id().equals(row.plannerId)) {
+                throw new IllegalStateException("row of planner " + row.plannerId + " under " + planner);
+            }
             entityManager.persist(row);
         }
 

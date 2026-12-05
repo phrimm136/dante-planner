@@ -119,19 +119,36 @@ final class UnprovenWrites {
         if (!readsAProof(gated, classes)) {
             return Stream.of("unproven");
         }
-        Method method = gated.method();
-        List<Parameter> proofs = proofsOf(method);
-        Query query = method.getAnnotation(Query.class);
-        List<Parameter> keyed = query == null ? writingTheKey(gated, proofs, classes) : selecting(proofs, query.value());
+        List<Parameter> proofs = proofsOf(gated.method());
+        Query query = gated.method().getAnnotation(Query.class);
+        return query == null
+                ? fragmentBreaches(gated, proofs, classes)
+                : queryBreaches(gated, proofs, query.value(), classes);
+    }
+
+    private static Stream<String> queryBreaches(GatedMethod gated, List<Parameter> proofs, String query,
+            Collection<JavaClass> classes) {
+        List<Parameter> keyed = selecting(proofs, query);
         return Stream.of(
-                        query != null && proofs.stream().anyMatch(proof -> excludes(proof, query.value()))
-                                ? "excluding by its proof" : "",
-                        keyed.isEmpty() && query != null ? "selecting without its proof" : "",
-                        keyed.isEmpty() && query == null ? "writing without its proof's key" : "",
-                        writesAggregate(gated, classes)
-                                && keyed.stream().noneMatch(proof -> PLANNER_PROOFS.contains(proof.getType()))
-                                ? "aggregate without a planner proof" : "")
+                        proofs.stream().anyMatch(proof -> excludes(proof, query)) ? "excluding by its proof" : "",
+                        keyed.isEmpty() ? "selecting without its proof" : "",
+                        aggregateWithoutAPlannerProof(gated, keyed, classes) ? "aggregate without a planner proof" : "")
                 .filter(breach -> !breach.isEmpty());
+    }
+
+    private static Stream<String> fragmentBreaches(GatedMethod gated, List<Parameter> proofs,
+            Collection<JavaClass> classes) {
+        List<Parameter> keyed = writingTheKey(gated, proofs, classes);
+        return Stream.of(
+                        keyed.isEmpty() ? "writing without its proof's key" : "",
+                        aggregateWithoutAPlannerProof(gated, keyed, classes) ? "aggregate without a planner proof" : "")
+                .filter(breach -> !breach.isEmpty());
+    }
+
+    private static boolean aggregateWithoutAPlannerProof(GatedMethod gated, List<Parameter> keyed,
+            Collection<JavaClass> classes) {
+        return writesAggregate(gated, classes)
+                && keyed.stream().noneMatch(proof -> PLANNER_PROOFS.contains(proof.getType()));
     }
 
     private static List<Parameter> proofsOf(Method method) {
