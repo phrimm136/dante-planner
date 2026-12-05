@@ -11,6 +11,7 @@ import org.danteplanner.backend.user.api.ActorAndTarget;
 import org.danteplanner.backend.user.api.RoleChange;
 import org.danteplanner.backend.user.api.RoleShift;
 import org.danteplanner.backend.user.api.UserMiss;
+import org.danteplanner.backend.user.api.UserNotFoundException;
 import org.danteplanner.backend.user.api.UserRole;
 import org.danteplanner.backend.user.api.UserSummary;
 import org.danteplanner.backend.user.api.Users;
@@ -40,7 +41,8 @@ public class AdminService {
     public UserSummary changeRole(Long actorId, Long targetId, UserRole newRole) {
         ActorAndTarget locked = accountLocks.lockActorAndTarget(actorId, targetId);
         StaffMember staff = staffAdmission.admit(locked.actor(), UserRole.ADMIN);
-        RoleChange change = users.changeRole(staff.held(), locked.target(), newRole);
+        RoleChange change = users.changeRole(staff.held(),
+                locked.target().orElseThrow(() -> new UserNotFoundException(targetId)), newRole);
         UserRole oldRole = change.previousRole();
         UserSummary updated = change.user();
 

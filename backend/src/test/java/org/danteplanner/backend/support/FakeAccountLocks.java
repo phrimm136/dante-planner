@@ -8,6 +8,7 @@ import org.danteplanner.backend.user.api.AccountLocks;
 import org.danteplanner.backend.user.api.AnyLifeOutcome;
 import org.danteplanner.backend.user.api.HeldAccount;
 import org.danteplanner.backend.user.api.HoldOutcome;
+import org.danteplanner.backend.user.api.OwnOutcome;
 import org.danteplanner.backend.user.api.OwnedAccount;
 import org.danteplanner.backend.user.api.PurgeableOutcome;
 import org.danteplanner.backend.user.api.UserNotFoundException;
@@ -59,6 +60,13 @@ public class FakeAccountLocks implements AccountLocks {
         UserSummary user = active(userId, new UserNotFoundException(userId));
         taken.add("own " + userId);
         return Proofs.ownedAccount(user);
+    }
+
+    @Override
+    public OwnOutcome ownIfActive(long userId) {
+        taken.add("own " + userId);
+        return users.findActiveById(userId).<OwnOutcome>fold(
+                user -> new OwnOutcome.Owned(Proofs.ownedAccount(user)), OwnOutcome.Inactive::new);
     }
 
     @Override

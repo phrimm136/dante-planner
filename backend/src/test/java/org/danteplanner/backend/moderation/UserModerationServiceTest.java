@@ -266,6 +266,27 @@ class UserModerationServiceTest {
             assertRejected(() -> moderationService.timeoutUser(moderatorUser.getId(), nonExistentId, 60, "Test"))
                     .withCode("USER_NOT_FOUND");
         }
+
+        @Test
+        void timeoutUser_WhenADeactivatedModeratorBelowAMissingTargetActs_RefusesAsForbiddenLikeTheRoute() {
+            TestDataFactory.softDelete(moderatorUser, java.time.Instant.now(), java.time.Instant.now().plusSeconds(86400));
+
+            assertRejected(() -> moderationService.timeoutUser(moderatorUser.getId(), Long.MAX_VALUE, 60, "Test"))
+                    .withCode("FORBIDDEN");
+
+            assertThat(accountLocks.taken()).containsExactly("hold " + moderatorUser.getId(), "own " + Long.MAX_VALUE);
+        }
+
+        @Test
+        void timeoutUser_WhenTheModeratorTargetsThemselves_TakesOneLockAndRefusesByRank() {
+            assertRejected(() -> moderationService.timeoutUser(moderatorUser.getId(), moderatorUser.getId(), 60, "Test"))
+                    .withCode("FORBIDDEN")
+                    .satisfies(rejection -> assertThat(rejection.getMessage())
+                            .contains("Cannot timeout a user of equal or higher rank"));
+
+            assertThat(accountLocks.taken()).containsExactly("own " + moderatorUser.getId());
+            verify(userRepository, never()).timeOut(any(), any(), any());
+        }
     }
 
     @Nested
@@ -312,6 +333,22 @@ class UserModerationServiceTest {
             assertThat(result.restriction()).isEqualTo(new Restriction.Active());
             verify(userRepository, never()).clearTimeout(any(), any());
             verifyNoInteractions(moderationActionRepository, domainEventRepository);
+        }
+
+        @Test
+        void removeTimeout_WhenTheLockedTargetIsBannedAndTheLoadedRowIsNot_AnswersTheBan() {
+            java.time.Instant bannedAt = java.time.Instant.now();
+            TestDataFactory.ban(normalUser, bannedAt, adminUser.getId());
+            TestDataFactory.timeOut(normalUser, bannedAt.plusSeconds(3600));
+            User loadedBeforeTheBan = TestDataFactory.unsavedUser(UserRole.NORMAL);
+            when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
+                    .thenReturn(Optional.of(loadedBeforeTheBan));
+            when(userRepository.clearTimeout(owned(normalUser), any())).thenReturn(1);
+            givenTheActionInsertAssignsAnId();
+
+            RestrictedAccount result = moderationService.removeTimeout(moderatorUser.getId(), normalUser.getId(), "Test");
+
+            assertThat(result.restriction()).isEqualTo(new Restriction.Banned(bannedAt));
         }
 
         @Test
@@ -420,6 +457,22 @@ class UserModerationServiceTest {
         }
 
         @Test
+        void banUser_WhenTheLockedTargetIsTimedOutAndTheLoadedRowIsNot_AnswersTheTimeout() {
+            java.time.Instant until = java.time.Instant.now().plusSeconds(3600);
+            TestDataFactory.timeOut(normalUser, until);
+            User loadedBeforeTheTimeout = TestDataFactory.unsavedUser(UserRole.NORMAL);
+            when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
+                    .thenReturn(Optional.of(loadedBeforeTheTimeout));
+            when(userRepository.ban(owned(normalUser), any(), any())).thenReturn(1);
+            givenTheActionInsertAssignsAnId();
+            givenTheEventInsertAssignsAnId();
+
+            RestrictedAccount result = moderationService.banUser(adminUser.getId(), normalUser.getId(), "Reason");
+
+            assertThat(result.timeoutUntil()).isEqualTo(until);
+        }
+
+        @Test
         void banUser_WhenModeratorBansUser_ThrowsException() {
             // Arrange
 
@@ -478,6 +531,23 @@ class UserModerationServiceTest {
             assertThat(result.restriction()).isEqualTo(new Restriction.Active());
             verify(userRepository, never()).unban(any(), any());
             verifyNoInteractions(moderationActionRepository, domainEventRepository);
+        }
+
+        @Test
+        void unbanUser_WhenTheLockedTargetIsTimedOutAndTheLoadedRowIsNot_AnswersTheTimeout() {
+            java.time.Instant until = java.time.Instant.now().plusSeconds(3600);
+            TestDataFactory.ban(normalUser, java.time.Instant.now(), adminUser.getId());
+            TestDataFactory.timeOut(normalUser, until);
+            User loadedBeforeTheTimeout = TestDataFactory.unsavedUser(UserRole.NORMAL);
+            when(userRepository.findByIdAndDeletedAtIsNull(normalUser.getId()))
+                    .thenReturn(Optional.of(loadedBeforeTheTimeout));
+            when(userRepository.unban(owned(normalUser), any())).thenReturn(1);
+            givenTheActionInsertAssignsAnId();
+
+            RestrictedAccount result = moderationService.unbanUser(adminUser.getId(), normalUser.getId(), "Test");
+
+            assertThat(result.restriction()).isEqualTo(new Restriction.TimedOut(until));
+            assertThat(result.timeoutUntil()).isEqualTo(until);
         }
 
         @Test

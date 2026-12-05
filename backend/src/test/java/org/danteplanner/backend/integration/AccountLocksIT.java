@@ -32,6 +32,7 @@ import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.api.AccountLocks;
 import org.danteplanner.backend.user.api.AnyLifeOutcome;
 import org.danteplanner.backend.user.api.HeldAccount;
+import org.danteplanner.backend.user.api.OwnOutcome;
 import org.danteplanner.backend.user.api.OwnedAccount;
 import org.danteplanner.backend.user.api.PurgeableOutcome;
 import org.danteplanner.backend.user.api.UserNotFoundException;
@@ -195,6 +196,26 @@ class AccountLocksIT extends SharedMySqlContainerSupport {
                 accountLocks.ownPurgeable(user.getId(), cutoff), accountLocks.ownPurgeable(live.getId(), cutoff)));
 
         assertThat(answers).containsOnly(new PurgeableOutcome.NotPurgeable());
+    }
+
+    @Test
+    void ownIfActive_WhenTheAccountIsActive_AnswersOwnedWithItsFacts() {
+        Object answer = transaction.execute(status -> switch (accountLocks.ownIfActive(user.getId())) {
+            case OwnOutcome.Owned(OwnedAccount owned) -> List.of(owned.userId(), owned.role());
+            case OwnOutcome.Inactive inactive -> inactive;
+        });
+
+        assertThat(answer).isEqualTo(List.of(user.getId(), user.getRole()));
+    }
+
+    @Test
+    void ownIfActive_WhenTheAccountIsDeactivatedOrMissing_AnswersInactive() {
+        jdbc.update("UPDATE users SET deleted_at = NOW(6) WHERE id = ?", user.getId());
+
+        List<OwnOutcome> answers = transaction.execute(status -> List.of(
+                accountLocks.ownIfActive(user.getId()), accountLocks.ownIfActive(Long.MAX_VALUE)));
+
+        assertThat(answers).containsOnly(new OwnOutcome.Inactive());
     }
 
     @Test

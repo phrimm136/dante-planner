@@ -59,6 +59,7 @@ class LockProofRuleTest {
             "org.danteplanner.backend.user.api.PurgeableAccount",
             "org.danteplanner.backend.user.api.AnyLifeOutcome",
             "org.danteplanner.backend.user.api.HoldOutcome",
+            "org.danteplanner.backend.user.api.OwnOutcome",
             "org.danteplanner.backend.user.api.PurgeableOutcome",
             "org.danteplanner.backend.user.api.ActorAndTarget",
             "org.danteplanner.backend.planner.repository.LockedPlanner",

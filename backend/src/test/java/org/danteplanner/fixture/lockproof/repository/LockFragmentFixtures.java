@@ -21,6 +21,7 @@ import org.danteplanner.backend.user.api.AnyLifeOutcome;
 import org.danteplanner.backend.user.api.DeactivatedAccount;
 import org.danteplanner.backend.user.api.HeldAccount;
 import org.danteplanner.backend.user.api.HoldOutcome;
+import org.danteplanner.backend.user.api.OwnOutcome;
 import org.danteplanner.backend.user.api.OwnedAccount;
 import org.danteplanner.backend.user.api.PurgeableAccount;
 import org.danteplanner.backend.user.api.PurgeableOutcome;
@@ -68,6 +69,11 @@ public final class LockFragmentFixtures {
 
         @Override
         public OwnedAccount ownNamed(long userId) {
+            throw new UnsupportedOperationException("the fixture owns through own");
+        }
+
+        @Override
+        public OwnOutcome ownIfActive(long userId) {
             throw new UnsupportedOperationException("the fixture owns through own");
         }
 

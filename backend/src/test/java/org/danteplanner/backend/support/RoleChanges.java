@@ -18,7 +18,8 @@ public final class RoleChanges {
             UserRole newRole) {
         ActorAndTarget locked = locks.lockActorAndTarget(actorId, targetId);
         return switch (locked.actor()) {
-            case HoldOutcome.Held(HeldAccount actor) -> users.changeRole(actor, locked.target(), newRole);
+            case HoldOutcome.Held(HeldAccount actor) -> users.changeRole(actor,
+                    locked.target().orElseThrow(() -> new UserNotFoundException(targetId)), newRole);
             case HoldOutcome.Inactive inactive -> throw new UserNotFoundException(actorId);
         };
     }

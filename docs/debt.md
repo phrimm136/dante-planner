@@ -1744,12 +1744,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   conflict or a refusal. Worth doing when first saves of one account queue behind each other: a
   parse that returns its refusal as a value, acted on only after a claim that inserted.
   re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/planner/validation/PlannerContentValidator.java 'Result<' `
-- A role change answers 404, not the route's 403, when the acting administrator is deactivated
-  after the route check and is changing their own role, or has an id below a missing target: the
-  exclusive lock (`ownNamed` inside `AccountLocks.lockActorAndTarget`) answers before the staff
-  admission runs. A race only. Worth doing when `AccountLocks` gains an exclusive entry point
-  that reports an inactive account as a value.
-  re-check: `rg -q 'ownNamed' backend/src/main/java/org/danteplanner/backend/user/api/AccountLocks.java`
 - 2026-08-17 — `PlannerPublishingService.publish` with a body runs the whole save
   (`plannerCommandService.save(..., WriteMode.CHECKED, ...)`: arbitration, the version bump, and
   the claim of an id the server has never seen) before `applyPublish` reaches the

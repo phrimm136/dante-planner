@@ -166,6 +166,84 @@ class AdminServiceTest {
         }
 
         @Test
+        void changeRole_WhenTheDeactivatedAdminChangesTheirOwnRole_TakesOneLockAndRefusesAsForbidden() {
+            User deactivated = TestDataFactory.unsavedUser(UserRole.ADMIN);
+            TestDataFactory.softDelete(deactivated, NOW.minus(1, ChronoUnit.HOURS), NOW.plus(30, ChronoUnit.DAYS));
+            users.add(deactivated);
+
+            assertRejected(() -> adminService.changeRole(deactivated.getId(), deactivated.getId(),
+                    UserRole.MODERATOR))
+                    .withCode("FORBIDDEN")
+                    .satisfies(rejection -> assertThat(rejection.getMessage())
+                            .isEqualTo("Only administrators can access this route"));
+
+            assertThat(accountLocks.taken()).containsExactly("own " + deactivated.getId());
+            assertThat(deactivated.getRole()).isEqualTo(UserRole.ADMIN);
+            verifyNoInteractions(moderationActionRepository);
+        }
+
+        @Test
+        void changeRole_WhenADeactivatedAdminBelowAMissingTargetActs_RefusesAsForbidden() {
+            User deactivated = TestDataFactory.unsavedUser(UserRole.ADMIN);
+            TestDataFactory.softDelete(deactivated, NOW.minus(1, ChronoUnit.HOURS), NOW.plus(30, ChronoUnit.DAYS));
+            users.add(deactivated);
+
+            assertRejected(() -> adminService.changeRole(deactivated.getId(), Long.MAX_VALUE, UserRole.MODERATOR))
+                    .withCode("FORBIDDEN");
+
+            assertThat(accountLocks.taken()).containsExactly("hold " + deactivated.getId(), "own " + Long.MAX_VALUE);
+            verifyNoInteractions(moderationActionRepository);
+        }
+
+        @Test
+        void changeRole_WhenADeactivatedAdminAboveAMissingTargetActs_RefusesAsForbidden() {
+            User deactivated = TestDataFactory.unsavedUser(UserRole.ADMIN);
+            TestDataFactory.softDelete(deactivated, NOW.minus(1, ChronoUnit.HOURS), NOW.plus(30, ChronoUnit.DAYS));
+            users.add(deactivated);
+
+            assertRejected(() -> adminService.changeRole(deactivated.getId(), 0L, UserRole.MODERATOR))
+                    .withCode("FORBIDDEN");
+
+            assertThat(accountLocks.taken()).containsExactly("own 0", "hold " + deactivated.getId());
+            verifyNoInteractions(moderationActionRepository);
+        }
+
+        @Test
+        void changeRole_WhenADeactivatedAdminTargetsADeactivatedUser_RefusesAsForbidden() {
+            User deactivated = TestDataFactory.unsavedUser(UserRole.ADMIN);
+            TestDataFactory.softDelete(deactivated, NOW.minus(1, ChronoUnit.HOURS), NOW.plus(30, ChronoUnit.DAYS));
+            users.add(deactivated);
+            User deactivatedTarget = TestDataFactory.unsavedUser(UserRole.NORMAL);
+            TestDataFactory.softDelete(deactivatedTarget, NOW.minus(1, ChronoUnit.HOURS),
+                    NOW.plus(30, ChronoUnit.DAYS));
+            users.add(deactivatedTarget);
+
+            assertRejected(() -> adminService.changeRole(deactivated.getId(), deactivatedTarget.getId(),
+                    UserRole.MODERATOR))
+                    .withCode("FORBIDDEN");
+        }
+
+        @Test
+        void changeRole_WhenAHealthyAdminTargetsAMissingUserAboveThem_ThrowsUserNotFoundException() {
+            assertRejected(() -> adminService.changeRole(adminUser.getId(), Long.MAX_VALUE, UserRole.MODERATOR))
+                    .withCode("USER_NOT_FOUND");
+
+            assertThat(accountLocks.taken()).containsExactly("hold " + adminUser.getId(), "own " + Long.MAX_VALUE);
+        }
+
+        @Test
+        void changeRole_WhenAHealthyAdminTargetsADeactivatedUser_ThrowsUserNotFoundException() {
+            User deactivatedTarget = TestDataFactory.unsavedUser(UserRole.NORMAL);
+            TestDataFactory.softDelete(deactivatedTarget, NOW.minus(1, ChronoUnit.HOURS),
+                    NOW.plus(30, ChronoUnit.DAYS));
+            users.add(deactivatedTarget);
+
+            assertRejected(() -> adminService.changeRole(adminUser.getId(), deactivatedTarget.getId(),
+                    UserRole.MODERATOR))
+                    .withCode("USER_NOT_FOUND");
+        }
+
+        @Test
         void changeRole_WhenAHealthyAdminPromotes_AuditsOnce() {
             adminService.changeRole(adminUser.getId(), normalUser.getId(), UserRole.MODERATOR);
 
@@ -214,6 +292,8 @@ class AdminServiceTest {
             // Act & Assert
             assertRejected(() -> adminService.changeRole(adminUser.getId(), nonExistentId, UserRole.MODERATOR))
                     .withCode("USER_NOT_FOUND");
+
+            assertThat(accountLocks.taken()).containsExactly("own 999", "hold " + adminUser.getId());
         }
 
         @Test
