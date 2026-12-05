@@ -217,16 +217,6 @@ data "aws_iam_policy_document" "provisioning" {
     resources = ["*"]
   }
 
-  # The database stack resolves this at PLAN time, so without it that stack cannot be inspected,
-  # let alone applied. Not an escalation beyond the statement above: rds:* already permits
-  # resetting the same password, which is the louder way to obtain it.
-  statement {
-    sid       = "RdsMasterPassword"
-    effect    = "Allow"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = ["arn:aws:secretsmanager:${var.region}:${local.account_id}:secret:${var.rds_master_password_secret_name}-*"]
-  }
-
   # The edge gate drives the suites through the STANDING staging edge, so it reads the tunnel
   # tokens and the endpoint bundle at run time rather than receiving them as workflow inputs.
   statement {

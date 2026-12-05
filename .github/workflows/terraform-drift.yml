@@ -1,12 +1,11 @@
 name: Terraform drift
 
-# Triggers carry no attacker-controlled payload: manual dispatch only, so no
+# Triggers carry no attacker-controlled payload: a schedule and manual dispatch, so no
 # github.event field reaches a run block. Secrets arrive through env and are dereferenced as
 # shell variables, never interpolated into the script text.
 on:
-  # The nightly schedule is off until the TFVARS_CLOUDFLARE input exists: without it the cloudflare
-  # stack plans with empty variables and reports its own resources as destroyed, which files a drift
-  # issue each night for a check that cannot pass. workflow_dispatch stays for running it by hand.
+  schedule:
+    - cron: '23 3 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -17,6 +16,7 @@ jobs:
   drift:
     name: Detect drift
     runs-on: ubuntu-latest
+    environment: drift
     permissions:
       contents: read
       id-token: write
@@ -25,29 +25,29 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
+      - name: Read the Terraform version
+        id: terraform-version
+        run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e  # v4.0.1
         with:
+          terraform_version: ${{ steps.terraform-version.outputs.version }}
           terraform_wrapper: false
 
-      - name: Assume the provisioning role
+      - name: Assume the drift-plan role
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd  # v6
         with:
-          role-to-assume: ${{ secrets.AWS_PROVISIONER_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_DRIFT_ROLE_ARN }}
           aws-region: ${{ secrets.AWS_REGION }}
 
-      # Reconstruct each stack's inputs exactly as they exist on the operator machine. A partial
-      # set is worse than none: variables that gate a resource default to empty, so a plan missing
-      # one reports the resource's destruction as drift.
-      - name: Materialize stack inputs
-        env:
-          TFVARS_CLOUDFLARE: ${{ secrets.TFVARS_CLOUDFLARE }}
-          AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+      - name: Write the backend file from the caller's account
         run: |
           set -euo pipefail
-          printf '%s' "$TFVARS_CLOUDFLARE" > terraform/cloudflare/prod.tfvars
-          printf 'bucket = "danteplanner-tfstate-%s"\n' "$AWS_ACCOUNT_ID" > terraform/backend.prod.hcl
-          # A name Terraform auto-loads would apply inputs no step here names. Every file above is
-          # environment-scoped and reaches a plan only through an explicit -var-file.
+          account=$(aws sts get-caller-identity --query Account --output text)
+          echo "::add-mask::$account"
+          printf 'bucket = "danteplanner-tfstate-%s"\n' "$account" > terraform/backend.prod.hcl
+          # A name Terraform auto-loads would apply inputs no step here names. Every stack the
+          # check plans takes its settings only through an explicit -var-file.
           ! find terraform -mindepth 2 -maxdepth 2 -name terraform.tfvars | grep -q .
 
       # The script writes every plan to /tmp and emits only stack names and counts. Nothing here

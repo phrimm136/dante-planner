@@ -10,7 +10,8 @@ epic: none · pr: none
   boundary brings the set to eight containers, which is the rotation unit (one token change
   rewrites one container and refreshes only its consumers) and the IAM unit (a grant names the
   bundle, not a glob over a prefix). A value stays a plain string when its reader needs a plain
-  string: the RDS master password is read by terraform as an ephemeral string at plan time.
+  string: the RDS master password is written by the rds stack as a write-only value and read as
+  a plain string by the operator scripts.
   REJECTED: one container for everything — the app-node role would read the master password,
   which the grant enumerates patterns specifically to exclude, and terraform's plan-time read
   would pull the signing key into the provisioner's memory.

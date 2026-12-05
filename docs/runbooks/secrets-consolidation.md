@@ -23,7 +23,8 @@ accounts share `terraform/secrets` and end with the same layout.
 | `danteplanner/rds/readonly-password` | `danteplanner/rds/readonly` | `password` |
 | `danteplanner/origin-client-ca` | none (public CA, leaves the store) | |
 
-Unchanged: `danteplanner/backend/runtime-config`, `danteplanner/rds/master-password`,
+Unchanged: `danteplanner/backend/runtime-config`, `danteplanner/rds/master-password` (its container
+is now owned by the `rds` stack, not `secret_names`),
 `danteplanner/cloudflare/tunnel-tokens`, `danteplanner/origin-tls`.
 
 Prerequisites: AWS profiles `prod` and `staging`, `jq`, SSM access to both control planes, and a
@@ -128,7 +129,6 @@ secret_names = [
   "danteplanner/grafana/cloud",
   "danteplanner/mysqld-exporter/dsn",
   "danteplanner/rds/readonly",
-  "danteplanner/rds/master-password",
   "danteplanner/cloudflare/tunnel-tokens",
   "danteplanner/jwt/rs256-private-key",
   "danteplanner/jwt/rs256-public-key",

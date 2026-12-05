@@ -53,10 +53,10 @@ variable "edge_gate_secret_names" {
   default     = ["danteplanner/cloudflare/tunnel-tokens", "danteplanner/staging/e2e-endpoints"]
 }
 
-variable "rds_master_password_secret_name" {
-  description = "Secrets Manager entry the database stack reads at plan time. Must match that stack's master_password_secret_name; a mismatch is a plan that cannot resolve the password."
+variable "drift_oidc_subject" {
+  description = "GitHub OIDC `sub` claim the drift-plan role trusts, matched exactly. Pair it with a GitHub environment so only jobs running in it can assume the role."
   type        = string
-  default     = "danteplanner/rds/master-password"
+  default     = "repo:phrimm136/dante-planner:environment:drift"
 }
 
 variable "aws_account_id" {
