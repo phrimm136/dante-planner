@@ -1580,9 +1580,11 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
 - **Traefik can read every Secret in the cluster.** Its ClusterRole
   (`deploy/chart/templates/traefik-controller.yaml`) grants get, list and watch on `secrets` in all
   namespaces, but Traefik needs only `origin-tls` in `danteplanner`. A compromised edge proxy
-  therefore reads the DB credentials and the JWT keys. Move the `secrets` rule into a
-  namespaced Role and RoleBinding and keep the rest in the ClusterRole. Worth doing with the
-  ingress entry above.
+  therefore reads the DB credentials and the JWT keys. The upstream-chart `traefik-edge` has the
+  same scope: its chart refuses `rbac.namespaced` while the Gateway API provider is on, so its
+  ClusterRole reads secrets cluster-wide too, and only the provider's `namespaces` filter narrows
+  what it watches. Worth doing when the chart offers a namespaced Gateway provider role, or with
+  a policy engine that can deny the read.
   re-check: `rg -qU 'kind: ClusterRole\nmetadata:\n  name: traefik\nrules:\n  - apiGroups: \[""\]\n    resources: \["services", "endpoints", "secrets", "namespaces"\]' deploy/chart/templates/traefik-controller.yaml`
 - **Each region's entry runs on one ingress node.** cloudflared and Traefik are DaemonSets
   pinned to `role=ingress`, and each region has one such node, so losing it removes the
@@ -1638,18 +1640,21 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   Worth doing before the data node's generation number is raised or the node is replaced for any
   other reason: an EBS-backed volume that survives the node, or a tested restore path.
   re-check: `rg -q 'volumeClaimTemplates' deploy/chart/templates/redis-auth.yaml && .claude/skills/debt-ledger/bin/debt absent deploy/chart/templates/redis-auth.yaml 'storageClassName'`
-- **No NetworkPolicy exists.** The rendered chart holds no `NetworkPolicy`, so every pod in
-  `danteplanner` reaches every other, and a compromised cloudflared or exporter can open a
-  connection to both Redis instances, with `requirepass` as the last control. Start from a
-  default-deny policy per namespace and allow the known paths. k3s ships a network policy
-  controller (assumed from its documentation, not checked on the fleet). Worth doing with the
-  ingress entries above, or at the next security review.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent deploy 'kind: NetworkPolicy'`
-- **Pod Security is warn and audit only.** `deploy/chart/templates/namespace.yaml` labels `danteplanner`
-  `restricted` for `warn` and `audit` but sets no `enforce`, so a pod that breaks the
-  restricted profile is still admitted. Which pods break it today is not listed. Worth doing
-  once the warnings are listed and fixed: add `enforce: restricted`.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent deploy/chart/templates/namespace.yaml 'pod-security.kubernetes.io/enforce'`
+- **No NetworkPolicy is live.** `network-policy.yaml` holds an ingress default-deny and the
+  allowed paths, but it renders only with `networkPolicy.enabled`, which defaults to false and
+  needs `edge.legacy: false` (the hostNetwork edge cannot be selected). Until a region turns it
+  on, every pod in `danteplanner` reaches every other, and a compromised cloudflared or exporter
+  can open a connection to both Redis instances, with `requirepass` as the last control. Whether
+  kube-router passes kubelet probes and how the Oregon NodePort's source address looks after SNAT
+  are checked by the deploy-test behavior stage and by `redis_master_link_up` on the flip, not
+  yet on the fleet. Worth doing right after the region's `edge.legacy: false`.
+  re-check: `rg -qU '^networkPolicy:\n  enabled: false' deploy/chart/values.yaml && .claude/skills/debt-ledger/bin/debt absent deploy/chart -g 'values-*.yaml' -e '^networkPolicy:'`
+- **Pod Security is warn and audit only.** `deploy/chart/templates/namespace.yaml` adds
+  `enforce: restricted` only with `pss.enforce`, which defaults to false, so a pod that breaks the
+  restricted profile is still admitted. The deploy-test pss stage shows every pod of the final
+  edge state passing restricted; the legacy Traefik and cloudflared fail it, so the flag waits for
+  `edge.legacy: false`. Worth doing in each region after that flip.
+  re-check: `rg -qU '^pss:\n  enforce: false' deploy/chart/values.yaml && .claude/skills/debt-ledger/bin/debt absent deploy/chart -g 'values-*.yaml' -e '^pss:'`
 - **Redis stays on 7.4 under its source-available license.** `redis-auth` and `redis-ratelimit` run
   `redis:7.4.12-alpine` pinned by digest, and Renovate holds `redis` below 8. Redis 7.4 ships under
   RSALv2/SSPL, and 8.x adds AGPLv3; Valkey (the Linux Foundation fork of Redis 7.2.4, BSD) is the
@@ -1662,13 +1667,13 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   re-creates the volume anyway: the official valkey-io/valkey-helm chart in an Argo CD
   Application.
   re-check: `rg -q 'image: redis:7\.4' deploy/chart/templates/redis-auth.yaml`
-- **The alloy log shipper has no liveness probe.** `alloy-logs.yaml` sets no probe, and
-  `kubernetes.baseline.json` keeps CKV_K8S_8 and CKV_K8S_9 for `Deployment.danteplanner.alloy`.
-  No Service sends it traffic, so a readiness probe changes nothing; a hung alloy stops shipping
-  logs and nothing restarts it. Its HTTP server is off (`enableHttpServerPort: false`, listening
-  on 127.0.0.1), so a probe needs that server on the pod address, which the NetworkPolicy unit
-  should scope. Worth doing with the NetworkPolicy entry above.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent deploy/chart/templates/alloy-logs.yaml -i 'probe'`
+- **The alloy chart's config-reloader sidecar has no probes.** The alloy container now has a
+  liveness probe on its HTTP server, but `kubernetes.baseline.json` still keeps CKV_K8S_8 and
+  CKV_K8S_9 for `Deployment.danteplanner.alloy`, because the chart's `config-reloader` sidecar has
+  neither probe and the chart's values offer none for it. A hung reloader stops picking up config
+  changes and nothing restarts it. Worth doing when the chart adds probe values for the reloader,
+  or by turning `configReloader.enabled` off if config changes may restart the pod instead.
+  re-check: `rg -q 'Deployment.danteplanner.alloy' .github/config-scan/kubernetes.baseline.json`
 
 ## 2026-11-19 tests that need a hand edit after a data refresh
 
@@ -1792,3 +1797,29 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   outbox executor: set the grace period from the bounded terms plus a stated allowance for the
   fan-out wait, and give the outbox pool the same stop-then-wait lifecycle.
   re-check: `.claude/skills/debt-ledger/bin/debt absent deploy/chart 'terminationGracePeriodSeconds'`
+
+## 2026-12-05 edge cutover follow-ups
+
+- **The staging-e2e routes attach to the legacy Gateway.** `deploy/staging-e2e/frontend.yaml` and
+  `oauth-stub.yaml` give their HTTPRoutes parentRef Gateway `web`, which renders only while
+  `edge.legacy` is true, and no NetworkPolicy allows traefik-edge to reach them or the backend to
+  reach the OAuth stub. The rehearsal keeps working on the legacy edge; after a region's
+  `edge.legacy: false` its routes find no Gateway, and after `networkPolicy.enabled` default-deny
+  cuts them off. Worth doing before staging runs on the final edge state: parentRef `edge` and
+  allows for those paths.
+  re-check: `rg -q 'name: web' deploy/staging-e2e/frontend.yaml deploy/staging-e2e/oauth-stub.yaml`
+- **The NetworkPolicy coverage check does not see the staging-e2e manifests.**
+  `.github/scripts/rendered-netpol.py` checks every pod of the chart and its upstream-chart renders,
+  but the staging-e2e workloads are applied by a script, so a staging pod with no allow passes CI.
+  Worth doing with the staging-e2e entry above.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent .github/scripts/rendered-netpol.py 'staging-e2e'`
+- **`terraform-validate.sh` leaves `.terraform` directories in the checkout.** Each stack's
+  `init -backend=false` writes its data directory into the working tree and nothing removes it, so a
+  later `ops tf plan` in a worktree finds a backend-less init. Worth doing at the next change to
+  the script: point `TF_DATA_DIR` at a temporary directory per stack.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent .github/scripts/terraform-validate.sh 'TF_DATA_DIR'`
+- **`deploy-test.sh` runs only whole.** Its stages (alerts, render, charts, pss, schema, behavior)
+  run in one pass, and the behavior stage needs kernel modules a workstation may lack, so running
+  the static stages locally needs a copy of the script with the behavior line removed. Worth doing
+  at the next change to the harness: a stage argument.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent .github/scripts/deploy-test.sh -e '--stage' -e 'DEPLOY_TEST_STAGES'`

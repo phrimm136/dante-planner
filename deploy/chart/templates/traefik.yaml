@@ -1,0 +1,78 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: traefik-edge
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://traefik.github.io/charts
+    chart: traefik
+    targetRevision: 42.4.1
+    helm:
+      releaseName: traefik-edge
+      skipCrds: true
+      valuesObject:
+        fullnameOverride: traefik-edge
+        deployment:
+          kind: DaemonSet
+          podLabels:
+            app: traefik-edge
+          goMemLimitPercentage: 0.75
+          annotations:
+            checkov.io/skip1: CKV_K8S_11=no workload in the fleet sets a CPU limit
+            checkov.io/skip2: CKV_K8S_15=the chart pins the image by tag, pulled IfNotPresent like every workload in the fleet
+            checkov.io/skip3: CKV_K8S_38=Traefik reads its Gateway API objects from the Kubernetes API
+            checkov.io/skip4: CKV_K8S_43=the chart pins its image by tag, raised with the chart version
+        nodeSelector:
+          role: data
+        priorityClassName: edge
+        service:
+          spec:
+            type: ClusterIP
+        ports:
+          web:
+            expose:
+              default: false
+          websecure:
+            port: 8443
+            exposedPort: 443
+        metrics:
+          prometheus: null
+        providers:
+          kubernetesCRD:
+            enabled: false
+          kubernetesIngress:
+            enabled: false
+          kubernetesGateway:
+            enabled: true
+            labelSelector: edge=chart
+            namespaces:
+              - danteplanner
+        gateway:
+          enabled: false
+        gatewayClass:
+          enabled: false
+        ingressClass:
+          enabled: false
+        resources:
+          requests:
+            cpu: 100m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: danteplanner
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
