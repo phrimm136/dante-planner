@@ -35,7 +35,6 @@ import io.lettuce.core.RedisCommandTimeoutException;
 import io.lettuce.core.RedisException;
 import io.lettuce.core.RedisURI;
 import io.lettuce.core.SocketOptions;
-import io.lettuce.core.StaticCredentialsProvider;
 import io.lettuce.core.api.async.RedisAsyncCommands;
 import io.lettuce.core.codec.ByteArrayCodec;
 import io.lettuce.core.output.MapOutput;
@@ -170,10 +169,7 @@ public class MarkerStore implements AutoCloseable {
     private static RaiseBatcher.Endpoint raiseEndpoint(
             LettuceConnectionFactory writeStore, ClientResources clientResources) {
         RedisStandaloneConfiguration configuration = writeStore.getStandaloneConfiguration();
-        RedisURI uri = BoundedRedisConnections.redisUri(configuration.getHostName(), configuration.getPort());
-        uri.setDatabase(configuration.getDatabase());
-        configuration.getPassword().toOptional()
-                .ifPresent(password -> uri.setCredentialsProvider(new StaticCredentialsProvider(null, password)));
+        RedisURI uri = BoundedRedisConnections.redisUri(configuration, BoundedRedisConnections.COMMAND_TIMEOUT);
         RedisClient client = BoundedRedisConnections.redisClient(
                 clientResources, configuration.getHostName(), configuration.getPort());
         client.setOptions(ClientOptions.builder()

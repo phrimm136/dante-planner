@@ -1,9 +1,11 @@
 id: no-common-pool-in-tests
 language: Java
 severity: error
-message: 'The ForkJoin common pool has one worker fewer than the cores and every test class in the JVM shares it: a task that blocks there stalls the others. Pass an executor the test owns, or start a thread (backend/src/test/CLAUDE.md, Mechanics).'
+message: 'The ForkJoin common pool has one worker fewer than the cores and every test class in the JVM shares it: a task that blocks there stalls the others. Pass an executor the test owns, or start a thread (backend/src/test/CLAUDE.md, Mechanics). The one ignored class parks every common-pool worker on purpose, to prove a Redis connect needs none of them.'
 files:
   - src/test/java/**/*.java
+ignores:
+  - src/test/java/org/danteplanner/backend/shared/config/RedisHandshakeCommonPoolIT.java
 rule:
   any:
     - pattern: $OWNER.supplyAsync($TASK)
