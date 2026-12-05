@@ -95,12 +95,17 @@ epic: none · pr: none · supersedes: 590 @locks @proof, 001 @users @role-change
   exclusive lock. Both locks answer with a value when the account is inactive (`HoldOutcome`,
   `OwnOutcome`), so the staff admission is answered first: an inactive actor gets the route's
   403 whatever the target is, and only a healthy actor is told the target does not exist (404).
-  The rank rule reads the locked target's role, and the write takes the target's `OwnedAccount`. The role change keeps its exclusive target read under `SERIALIZABLE` (001): two
-  changes to one target would otherwise both hold shared locks and deadlock on the write. Before
-  this, moderation did not lock its target and arbitrated by a role predicate in the update, so
-  a moderation racing a role change answered 404 for a user who existed.
+  The rank rule reads the locked target's role, and the write takes the target's `OwnedAccount`.
+  The role change keeps its exclusive target read under `SERIALIZABLE` (001): two changes to one
+  target would otherwise both hold shared locks and deadlock on the write. Before this,
+  moderation did not lock its target and arbitrated by a role predicate in the update, so a
+  moderation racing a role change answered 404 for a user who existed.
   REJECTED: the actor exclusive, as before — it serializes a staff member's own requests for no
   decision that needs it.
+  INVARIANT: an actor who is inactive at the lock is refused with 403 on themselves, on a
+  missing target and on an inactive one, in either id order, and a healthy actor gets 404 for
+  such a target — `AdminServiceTest`, `UserModerationServiceTest`,
+  `RestrictedModeratorAuthorityIT`.
   INVARIANT: a moderation and a role change of one target wait for each other and decide from
   the committed row, with the actor's id above or below the target's — `UserWriteRaceIT`.
 - @locks @create — A first save claims its planner id with an insert that ignores a duplicate
