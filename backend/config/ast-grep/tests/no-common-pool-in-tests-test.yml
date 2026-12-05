@@ -14,6 +14,146 @@ valid:
         CompletableFuture.runAsync(() -> write(), command -> Thread.ofPlatform().start(command));
       }
     }
+  - |
+    class A {
+      @Test
+      void m() {
+        CompletableFuture<String> answer = supplyAsync(() -> read(), racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        runAsync(() -> write(), racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.thenApplyAsync(value -> value + 1, racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.thenAcceptAsync(value -> record(value), racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.thenRunAsync(() -> write(), racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.thenComposeAsync(value -> next(value), racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.whenCompleteAsync((value, failure) -> record(value), racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.handleAsync((value, failure) -> value, racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.exceptionallyAsync(failure -> fallback(), racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.exceptionallyComposeAsync(failure -> retry(), racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.completeAsync(() -> read(), racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.thenCombineAsync(other, (left, right) -> left + right, racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.thenAcceptBothAsync(other, (left, right) -> record(left), racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.runAfterBothAsync(other, () -> write(), racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.applyToEitherAsync(other, value -> value, racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.acceptEitherAsync(other, value -> record(value), racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.runAfterEitherAsync(other, () -> write(), racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Executor later = CompletableFuture.delayedExecutor(1, TimeUnit.SECONDS, racer);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.thenApply(value -> value + 1).thenRun(() -> write());
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        rows.stream().map(row -> row.id()).toList();
+      }
+    }
 invalid:
   - |
     class A {
@@ -33,6 +173,132 @@ invalid:
     class A {
       @Test
       void m() {
+        CompletableFuture<String> answer = supplyAsync(() -> read());
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        runAsync(this::write);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.thenApplyAsync(value -> value + 1);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.thenAcceptAsync(value -> record(value));
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.thenApply(value -> value + 1).thenRunAsync(() -> write());
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.thenComposeAsync(value -> next(value));
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.whenCompleteAsync((value, failure) -> record(value));
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.handleAsync((value, failure) -> value);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.exceptionallyAsync(failure -> fallback());
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.exceptionallyComposeAsync(failure -> retry());
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.completeAsync(() -> read());
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.thenCombineAsync(other, (left, right) -> left + right);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.thenAcceptBothAsync(other, (left, right) -> record(left));
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.runAfterBothAsync(other, () -> write());
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.applyToEitherAsync(other, value -> value);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.acceptEitherAsync(other, value -> record(value));
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        future.runAfterEitherAsync(other, () -> write());
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        Executor later = CompletableFuture.delayedExecutor(1, TimeUnit.SECONDS);
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
         Executor shared = new CompletableFuture<Void>().defaultExecutor();
       }
     }
@@ -41,5 +307,33 @@ invalid:
       @Test
       void m() {
         ForkJoinPool.commonPool().submit(() -> write());
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        rows.parallelStream().map(row -> row.id()).toList();
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        IntStream.range(0, ROUNDS).parallel().forEach(round -> race(round));
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        java.util.concurrent.CompletableFuture.supplyAsync(() -> read());
+      }
+    }
+  - |
+    class A {
+      @Test
+      void m() {
+        java.util.concurrent.ForkJoinPool.commonPool().submit(() -> write());
       }
     }

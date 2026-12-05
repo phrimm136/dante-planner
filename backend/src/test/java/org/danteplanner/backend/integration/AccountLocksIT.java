@@ -28,6 +28,7 @@ import javax.sql.DataSource;
 import org.danteplanner.backend.config.TestConfig;
 import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.OwnThread;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.api.AccountLocks;
 import org.danteplanner.backend.user.api.AnyLifeOutcome;
@@ -232,7 +233,7 @@ class AccountLocksIT extends SharedMySqlContainerSupport {
         CountDownLatch release = new CountDownLatch(1);
         CompletableFuture<Void> first = holdUntil(release);
         try {
-            CompletableFuture<Long> second = CompletableFuture.supplyAsync(
+            CompletableFuture<Long> second = OwnThread.supply(
                     () -> transaction.execute(status -> accountLocks.hold(user.getId()).userId()));
 
             assertThat(Hang.get(second, "the second hold beside the first")).isEqualTo(user.getId());
@@ -249,7 +250,7 @@ class AccountLocksIT extends SharedMySqlContainerSupport {
         AtomicLong ownerConnection = new AtomicLong();
         CompletableFuture<Long> second;
         try {
-            second = CompletableFuture.supplyAsync(() -> transaction.execute(status -> {
+            second = OwnThread.supply(() -> transaction.execute(status -> {
                 ownerConnection.set(jdbc.queryForObject("SELECT CONNECTION_ID()", Long.class));
                 return accountLocks.own(user.getId()).userId();
             }));
@@ -287,7 +288,7 @@ class AccountLocksIT extends SharedMySqlContainerSupport {
 
     private CompletableFuture<Void> holdUntil(CountDownLatch release) {
         CountDownLatch held = new CountDownLatch(1);
-        CompletableFuture<Void> first = CompletableFuture.runAsync(() -> transaction.executeWithoutResult(status -> {
+        CompletableFuture<Void> first = OwnThread.run(() -> transaction.executeWithoutResult(status -> {
             accountLocks.hold(user.getId());
             held.countDown();
             Hang.await(release, "the test releasing the first hold");

@@ -36,6 +36,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import org.danteplanner.backend.shared.config.BoundedRedisConnections;
 import org.danteplanner.backend.support.Hang;
 import org.danteplanner.backend.support.LogCapture;
+import org.danteplanner.backend.support.OwnThread;
 import org.danteplanner.backend.support.RealClockBounds;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -155,7 +156,7 @@ class RaiseBatcherTest {
                     worker.set(Thread.currentThread());
                     return redis.endpoint();
                 }, now::get, UNTIL_LANDED)) {
-            CompletableFuture<RaiseBatcher.RaiseOutcome> raised = CompletableFuture.supplyAsync(() -> batcher.raise(KEYS, ARGUMENTS));
+            CompletableFuture<RaiseBatcher.RaiseOutcome> raised = OwnThread.supply(() -> batcher.raise(KEYS, ARGUMENTS));
             Hang.await(redis.evalshaReceived, "the fake receiving EVALSHA");
             Hang.until(() -> worker.get().getState() == Thread.State.TIMED_WAITING, "the worker parking on the reply");
 
@@ -215,7 +216,7 @@ class RaiseBatcherTest {
         try (FakeRedis redis = new FakeRedis(WaitReply.ACKNOWLEDGES, EvalshaReply.HELD);
                 RaiseBatcher batcher = batcher(redis::endpoint, STOPPED_CLOCK, callerBound)) {
             CompletableFuture<RaiseBatcher.RaiseOutcome> abandoning =
-                    CompletableFuture.supplyAsync(() -> batcher.raise(KEYS, ARGUMENTS));
+                    OwnThread.supply(() -> batcher.raise(KEYS, ARGUMENTS));
             Hang.await(redis.evalshaReceived, "the batch reaching Redis");
             callerBound.elapseTheWaitingBound();
             RaiseBatcher.RaiseOutcome abandoned = Hang.get(abandoning, "the caller giving up at its bound");
@@ -251,7 +252,7 @@ class RaiseBatcherTest {
                     return redis.endpoint();
                 }, STOPPED_CLOCK, callerBound)) {
             CompletableFuture<RaiseBatcher.RaiseOutcome> abandoning =
-                    CompletableFuture.supplyAsync(() -> batcher.raise(KEYS, ARGUMENTS));
+                    OwnThread.supply(() -> batcher.raise(KEYS, ARGUMENTS));
             callerBound.elapseTheWaitingBound();
             RaiseBatcher.RaiseOutcome abandoned = Hang.get(abandoning, "the caller giving up at its bound");
             double abandonedAtTheBound = raiseAbandoned.count();
@@ -285,7 +286,7 @@ class RaiseBatcherTest {
             throw new IllegalStateException("injected");
         }, STOPPED_CLOCK, callerBound)) {
             CompletableFuture<RaiseBatcher.RaiseOutcome> abandoning =
-                    CompletableFuture.supplyAsync(() -> batcher.raise(KEYS, ARGUMENTS));
+                    OwnThread.supply(() -> batcher.raise(KEYS, ARGUMENTS));
             callerBound.elapseTheWaitingBound();
             RaiseBatcher.RaiseOutcome raised = Hang.get(abandoning, "the caller giving up at its bound");
             double failuresAtTheBound = raiseFailures.count();

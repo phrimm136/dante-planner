@@ -12,6 +12,7 @@ import org.danteplanner.backend.planner.service.PlannerPublishingService;
 import org.danteplanner.backend.support.FilterRowsSync;
 import org.danteplanner.backend.support.Hang;
 import org.danteplanner.backend.support.LockWaits;
+import org.danteplanner.backend.support.OwnThread;
 import org.danteplanner.backend.support.PlannerSeeds;
 import org.danteplanner.backend.support.TransactionSpans;
 import org.danteplanner.backend.support.TransactionSpans.Span;
@@ -215,7 +216,7 @@ class PlannerFilterRowsConcurrencyIT extends ExclusiveDatabaseSupport {
                 lock.executeQuery().close();
             }
 
-            CompletableFuture<Void> pass = CompletableFuture.runAsync(
+            CompletableFuture<Void> pass = OwnThread.run(
                     () -> publishingService.publish(owner.getId(), planner));
             try {
                 assertThat(LockWaits.await(jdbc, 1, pass::isDone, "the publish waiting on the held content row"))

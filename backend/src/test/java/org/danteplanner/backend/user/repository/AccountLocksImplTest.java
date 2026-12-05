@@ -14,6 +14,7 @@ import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.lock.LockOrder.LockRequest;
 import org.danteplanner.backend.shared.lock.LockOrder.Mode;
 import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.OwnThread;
 import org.danteplanner.backend.support.ProofScope;
 import org.danteplanner.backend.support.Proofs;
 import org.danteplanner.backend.user.api.AnyLifeOutcome;
@@ -150,7 +151,7 @@ class AccountLocksImplTest {
 
     @Test
     void hold_WhenNoTransactionIsActive_ThrowsWithoutAStatement() {
-        CompletableFuture<HeldAccount> outside = CompletableFuture.supplyAsync(() -> locks().hold(USER_ID));
+        CompletableFuture<HeldAccount> outside = OwnThread.supply(() -> locks().hold(USER_ID));
 
         assertThatThrownBy(() -> Hang.get(outside, "a hold on a thread with no transaction"))
                 .isInstanceOf(ExecutionException.class)

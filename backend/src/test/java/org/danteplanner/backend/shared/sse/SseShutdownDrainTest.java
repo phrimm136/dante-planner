@@ -50,6 +50,7 @@ import org.junit.jupiter.api.Test;
 import org.assertj.core.api.SoftAssertions;
 
 import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.OwnThread;
 import org.danteplanner.backend.support.SseStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -99,7 +100,7 @@ class SseShutdownDrainTest {
 
         List<List<String>> rest = new ArrayList<>();
         for (BufferedReader body : bodies) {
-            rest.add(Hang.get(CompletableFuture.supplyAsync(() -> readToEnd(body)), "a drained stream's end"));
+            rest.add(Hang.get(OwnThread.supply(() -> readToEnd(body)), "a drained stream's end"));
             body.close();
         }
         assertThat(rest).satisfiesExactly(

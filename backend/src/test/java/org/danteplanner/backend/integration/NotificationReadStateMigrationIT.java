@@ -8,7 +8,6 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
@@ -32,6 +31,7 @@ import org.junit.jupiter.api.Test;
 
 import org.danteplanner.backend.notification.entity.Notification;
 import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.OwnThread;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.repository.UserRepository;
 
@@ -130,7 +130,7 @@ class NotificationReadStateMigrationIT extends ExclusiveDatabaseSupport {
         new TransactionTemplate(new DataSourceTransactionManager(dataSource)).executeWithoutResult(status -> {
             jdbc.queryForList("SELECT id FROM notifications WHERE id = ? FOR UPDATE", held);
             try {
-                Hang.get(CompletableFuture.runAsync(() -> inMigrationSession(session -> {
+                Hang.get(OwnThread.run(() -> inMigrationSession(session -> {
                     session.execute("SET SESSION innodb_lock_wait_timeout = 1");
                     statements().stream().filter(statement -> !statement.startsWith("ALTER"))
                             .forEach(session::update);

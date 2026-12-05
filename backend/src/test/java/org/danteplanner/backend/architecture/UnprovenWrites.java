@@ -122,11 +122,12 @@ final class UnprovenWrites {
         Method method = gated.method();
         List<Parameter> proofs = proofsOf(method);
         Query query = method.getAnnotation(Query.class);
-        List<Parameter> keyed = query == null ? proofs : selecting(proofs, query.value());
+        List<Parameter> keyed = query == null ? writingTheKey(gated, proofs, classes) : selecting(proofs, query.value());
         return Stream.of(
                         query != null && proofs.stream().anyMatch(proof -> excludes(proof, query.value()))
                                 ? "excluding by its proof" : "",
-                        keyed.isEmpty() ? "selecting without its proof" : "",
+                        keyed.isEmpty() && query != null ? "selecting without its proof" : "",
+                        keyed.isEmpty() && query == null ? "writing without its proof's key" : "",
                         writesAggregate(gated, classes)
                                 && keyed.stream().noneMatch(proof -> PLANNER_PROOFS.contains(proof.getType()))
                                 ? "aggregate without a planner proof" : "")
@@ -147,12 +148,26 @@ final class UnprovenWrites {
                 .toList();
     }
 
+    private static List<Parameter> writingTheKey(GatedMethod gated, List<Parameter> proofs,
+            Collection<JavaClass> classes) {
+        List<JavaCodeUnit> bodies = bodiesOf(gated.method(), classes).toList();
+        List<Parameter> parameters = List.of(gated.method().getParameters());
+        return proofs.stream()
+                .filter(proof -> !bodies.isEmpty() && bodies.stream().allMatch(body -> ProofKeyFlow.reachesTheWrite(
+                        body, parameters.indexOf(proof), proof.getType(), accessorOf(proof))))
+                .toList();
+    }
+
     private static boolean excludes(Parameter proof, String query) {
         return Pattern.compile("(<>|!=)\\s*" + Pattern.quote(":#{#" + nameOf(proof) + ".")).matcher(query).find();
     }
 
     private static String keyOf(Parameter proof) {
-        return ":#{#" + nameOf(proof) + "." + KEY_ACCESSORS.getOrDefault(proof.getType(), ACCOUNT_KEY_ACCESSOR) + "()}";
+        return ":#{#" + nameOf(proof) + "." + accessorOf(proof) + "()}";
+    }
+
+    private static String accessorOf(Parameter proof) {
+        return KEY_ACCESSORS.getOrDefault(proof.getType(), ACCOUNT_KEY_ACCESSOR);
     }
 
     private static String withoutSetClause(String query) {

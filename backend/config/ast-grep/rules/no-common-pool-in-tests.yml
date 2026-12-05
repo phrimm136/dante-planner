@@ -4,22 +4,29 @@ severity: error
 message: 'The ForkJoin common pool has one worker fewer than the cores and every test class in the JVM shares it: a task that blocks there stalls the others. Pass an executor the test owns, or start a thread (backend/src/test/CLAUDE.md, Mechanics).'
 files:
   - src/test/java/**/*.java
-ignores:
-  - src/test/java/org/danteplanner/backend/integration/AccountLocksIT.java
-  - src/test/java/org/danteplanner/backend/integration/CommentReconcileMigrationIT.java
-  - src/test/java/org/danteplanner/backend/integration/DeactivatedOwnerVisibilityIT.java
-  - src/test/java/org/danteplanner/backend/integration/NotificationReadStateMigrationIT.java
-  - src/test/java/org/danteplanner/backend/integration/PlannerFilterRowsConcurrencyIT.java
-  - src/test/java/org/danteplanner/backend/shared/freshness/MarkerStoreIT.java
-  - src/test/java/org/danteplanner/backend/shared/freshness/MarkerStoreReplicationIT.java
-  - src/test/java/org/danteplanner/backend/shared/freshness/RaiseBatcherTest.java
-  - src/test/java/org/danteplanner/backend/shared/sse/SseSameDeviceStreamsTest.java
-  - src/test/java/org/danteplanner/backend/shared/sse/SseShutdownDrainTest.java
-  - src/test/java/org/danteplanner/backend/support/PongRedisTest.java
-  - src/test/java/org/danteplanner/backend/user/repository/AccountLocksImplTest.java
 rule:
   any:
-    - pattern: CompletableFuture.supplyAsync($TASK)
-    - pattern: CompletableFuture.runAsync($TASK)
+    - pattern: $OWNER.supplyAsync($TASK)
+    - pattern: $OWNER.runAsync($TASK)
+    - pattern: supplyAsync($TASK)
+    - pattern: runAsync($TASK)
+    - pattern: $FUTURE.thenApplyAsync($FN)
+    - pattern: $FUTURE.thenAcceptAsync($FN)
+    - pattern: $FUTURE.thenRunAsync($FN)
+    - pattern: $FUTURE.thenComposeAsync($FN)
+    - pattern: $FUTURE.whenCompleteAsync($FN)
+    - pattern: $FUTURE.handleAsync($FN)
+    - pattern: $FUTURE.exceptionallyAsync($FN)
+    - pattern: $FUTURE.exceptionallyComposeAsync($FN)
+    - pattern: $FUTURE.completeAsync($TASK)
+    - pattern: $FUTURE.thenCombineAsync($OTHER, $FN)
+    - pattern: $FUTURE.thenAcceptBothAsync($OTHER, $FN)
+    - pattern: $FUTURE.runAfterBothAsync($OTHER, $FN)
+    - pattern: $FUTURE.applyToEitherAsync($OTHER, $FN)
+    - pattern: $FUTURE.acceptEitherAsync($OTHER, $FN)
+    - pattern: $FUTURE.runAfterEitherAsync($OTHER, $FN)
+    - pattern: $OWNER.delayedExecutor($DELAY, $UNIT)
     - pattern: $FUTURE.defaultExecutor()
-    - pattern: ForkJoinPool.commonPool()
+    - pattern: $OWNER.commonPool()
+    - pattern: $SOURCE.parallelStream()
+    - pattern: $STREAM.parallel()

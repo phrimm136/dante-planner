@@ -10,7 +10,6 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 
 import org.springframework.core.task.SyncTaskExecutor;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -18,6 +17,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 
 import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.OwnThread;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -81,7 +81,7 @@ class SseSameDeviceStreamsTest {
             List<SseEmitter> arrived = service.openEmitters();
 
             arrived.get(0).complete();
-            Hang.get(CompletableFuture.runAsync(() -> readToEnd(firstTab)), "the first stream's response ending");
+            Hang.get(OwnThread.run(() -> readToEnd(firstTab)), "the first stream's response ending");
             Hang.until(() -> service.openCount() < 2, "the registry dropping the completed stream");
 
             assertThat(service.openEmitters()).containsExactly(arrived.get(1));
