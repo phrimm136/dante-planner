@@ -6,13 +6,15 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
-import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.core.task.SyncTaskExecutor;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
@@ -34,6 +36,7 @@ import org.danteplanner.backend.support.OwnThread;
 import org.danteplanner.backend.support.TestJsonMappers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.danteplanner.backend.shared.dto.NotificationSetting.ON;
 
 @Tag("containerized")
@@ -49,28 +52,21 @@ class SseFanOutShutdownIT {
             throws Exception {
         try (RedisContainer redis = new RedisContainer("redis:7-alpine")) {
             redis.start();
-            AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
-            context.registerBean("sseLocalRedisConnectionFactory", LettuceConnectionFactory.class,
-                    () -> BoundedRedisConnections.connectionFactory(
-                            new RedisStandaloneConfiguration(redis.getRedisHost(), redis.getRedisPort())));
-            context.register(ProbeContext.class);
+            AnnotationConfigApplicationContext context = unrefreshedContext(redis);
             context.refresh();
             HeldPreferences persistence = context.getBean(HeldPreferences.class);
-            List<SimpleAsyncTaskExecutor> handlerExecutors =
-                    List.copyOf(context.getBeansOfType(SimpleAsyncTaskExecutor.class).values());
+            List<ExecutorService> handlerExecutors =
+                    List.copyOf(context.getBeansOfType(ExecutorService.class).values());
             Hang.get(context.getBean(SseSubscription.class).connect(), "the SSE subscription");
 
             RedisClient publisherClient =
                     BoundedRedisConnections.redisClient(redis.getRedisHost(), redis.getRedisPort());
             try (StatefulRedisConnection<String, String> publisher = publisherClient.connect()) {
-                publisher.sync().publish(SseChannel.USER.topic(), OBJECT_MAPPER.writeValueAsString(
-                        new SseEnvelope.UserEvent(USER_WITHOUT_A_STREAM_HERE, SseEventType.NOTIFY_COMMENT, "n1",
-                                Map.of("id", "n1"))));
+                publishUserEvent(publisher);
                 Hang.await(persistence.entered, "the fan-out handler entering the settings read");
 
                 CompletableFuture<Void> closing = OwnThread.run(context::close);
-                Hang.until(() -> persistence.closed
-                                || handlerExecutors.stream().anyMatch(executor -> !executor.isActive()),
+                Hang.until(() -> persistence.closed || handlerExecutors.stream().anyMatch(ExecutorService::isShutdown),
                         "the close reaching either the persistence layer or the fan-out handlers' executor");
                 persistence.release.countDown();
                 Hang.get(closing, "the context close");
@@ -81,6 +77,64 @@ class SseFanOutShutdownIT {
             assertThat(persistence.violations).isEmpty();
             assertThat(persistence.closed).isTrue();
         }
+    }
+
+    @Test
+    void refresh_WhenItFailsAfterTheSubscriptionDeliveredAMessage_ClosesPersistenceOnlyAfterTheHandlerReturns() {
+        try (RedisContainer redis = new RedisContainer("redis:7-alpine")) {
+            redis.start();
+            AnnotationConfigApplicationContext context = unrefreshedContext(redis);
+            AtomicReference<HeldPreferences> persistence = new AtomicReference<>();
+            AtomicReference<ExecutorService> handlers = new AtomicReference<>();
+            CountDownLatch handlerEntered = new CountDownLatch(1);
+            RedisClient publisherClient =
+                    BoundedRedisConnections.redisClient(redis.getRedisHost(), redis.getRedisPort());
+            try (StatefulRedisConnection<String, String> publisher = publisherClient.connect()) {
+                context.registerBean("failsAfterTheSubscribe", Object.class, () -> {
+                    handlers.set(context.getBean(SseSubscriberConfig.SSE_FAN_OUT_HANDLERS, ExecutorService.class));
+                    persistence.set(context.getBean(HeldPreferences.class));
+                    try {
+                        Hang.get(context.getBean(SseSubscription.class).connect(), "the SSE subscription");
+                    } catch (ExecutionException e) {
+                        throw new IllegalStateException(e);
+                    }
+                    publishUserEvent(publisher);
+                    Hang.await(persistence.get().entered, "the fan-out handler entering the settings read");
+                    handlerEntered.countDown();
+                    throw new IllegalStateException("a bean failed after the subscription started");
+                });
+
+                CompletableFuture<Void> refreshing = OwnThread.run(context::refresh);
+                Hang.await(handlerEntered, "the refresh reaching the failing bean with a handler in flight");
+                Hang.until(() -> persistence.get().closed || handlers.get().isShutdown(),
+                        "the failed refresh reaching either the persistence layer or the fan-out handlers' executor");
+                persistence.get().release.countDown();
+                Throwable failure = catchThrowable(() -> Hang.get(refreshing, "the failed refresh"));
+
+                assertThat(failure).isInstanceOf(ExecutionException.class)
+                        .hasRootCauseMessage("a bean failed after the subscription started");
+            } finally {
+                publisherClient.shutdown();
+            }
+
+            assertThat(persistence.get().violations).isEmpty();
+            assertThat(persistence.get().closed).isTrue();
+        }
+    }
+
+    private static AnnotationConfigApplicationContext unrefreshedContext(RedisContainer redis) {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        context.registerBean("sseLocalRedisConnectionFactory", LettuceConnectionFactory.class,
+                () -> BoundedRedisConnections.connectionFactory(
+                        new RedisStandaloneConfiguration(redis.getRedisHost(), redis.getRedisPort())));
+        context.register(ProbeContext.class);
+        return context;
+    }
+
+    private static void publishUserEvent(StatefulRedisConnection<String, String> publisher) {
+        publisher.sync().publish(SseChannel.USER.topic(), OBJECT_MAPPER.writeValueAsString(
+                new SseEnvelope.UserEvent(USER_WITHOUT_A_STREAM_HERE, SseEventType.NOTIFY_COMMENT, "n1",
+                        Map.of("id", "n1"))));
     }
 
     @Configuration

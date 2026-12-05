@@ -13,6 +13,8 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.springframework.context.support.GenericApplicationContext;
+
 import org.junit.jupiter.api.Test;
 
 import io.lettuce.core.resource.ClientResources;
@@ -163,6 +165,47 @@ class SseSubscriptionTest {
 
         assertThat(steps).containsExactly("resubscribe began", "resubscribe ended", "stopped listening");
         assertThat(attempt).isCompleted();
+    }
+
+    @Test
+    void close_WhenTheBeanIsDestroyedWithoutALifecycleStop_StopsListeningOnceAndRefusesAttempts() {
+        SseSubscription subscription = subscription(resubscribes::incrementAndGet, holding);
+
+        subscription.close();
+        subscription.close();
+
+        assertThat(stopsListening).hasValue(1);
+        assertThat(subscription.connect().isCompletedExceptionally()).isTrue();
+        assertThat(held).isEmpty();
+    }
+
+    @Test
+    void start_WhenStopped_RefusesInsteadOfLeavingFanOutDead() {
+        SseSubscription subscription = subscription(resubscribes::incrementAndGet, holding);
+        subscription.stop();
+
+        assertThat(catchThrowable(subscription::start)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void contextPauseAndRestart_WhenTheSubscriptionIsABean_LeavesItListeningAndAbleToResubscribe() {
+        try (GenericApplicationContext context = new GenericApplicationContext()) {
+            context.registerBean(SseSubscription.class,
+                    () -> subscription(resubscribes::incrementAndGet, holding));
+            context.refresh();
+            SseSubscription subscription = context.getBean(SseSubscription.class);
+
+            context.pause();
+            context.restart();
+            CompletableFuture<Void> attempt = subscription.connect();
+            held.getFirst().run();
+
+            assertThat(stopsListening).hasValue(0);
+            assertThat(subscription.isRunning()).isTrue();
+            assertThat(attempt.isCompletedExceptionally()).isFalse();
+            assertThat(resubscribes).hasValue(1);
+        }
+        assertThat(stopsListening).hasValue(1);
     }
 
     @Test

@@ -12,7 +12,7 @@ import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.redis.RedisRole;
 import org.danteplanner.backend.shared.redis.RoleConnector;
 
-public final class SseSubscription implements RoleConnector, SmartLifecycle {
+public final class SseSubscription implements RoleConnector, SmartLifecycle, AutoCloseable {
 
     private static final CompletableFuture<Void> LISTENING = CompletableFuture.completedFuture(null);
 
@@ -59,15 +59,26 @@ public final class SseSubscription implements RoleConnector, SmartLifecycle {
 
     @Override
     public void start() {
+        throw new IllegalStateException("A stopped SSE subscription does not start again");
+    }
+
+    @Override
+    public void close() {
+        stop();
     }
 
     @Override
     public void stop() {
+        State previous;
         attemptLock.lock();
         try {
+            previous = state;
             state = new State.Stopped();
         } finally {
             attemptLock.unlock();
+        }
+        if (previous instanceof State.Stopped) {
+            return;
         }
         listenerLock.lock();
         try {
@@ -84,6 +95,11 @@ public final class SseSubscription implements RoleConnector, SmartLifecycle {
 
     @Override
     public boolean isAutoStartup() {
+        return false;
+    }
+
+    @Override
+    public boolean isPauseable() {
         return false;
     }
 

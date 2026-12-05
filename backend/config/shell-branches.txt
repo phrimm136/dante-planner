@@ -226,6 +226,7 @@ org.danteplanner.backend.shared.sse.SseService.isTypeAllowed(java.lang.Long, org
 org.danteplanner.backend.shared.sse.SseService.sendToUser(java.lang.Long, org.danteplanner.backend.shared.entity.SseEventType, java.lang.Object) # 4
 org.danteplanner.backend.shared.sse.SseService.subscribe(java.lang.Long, java.util.UUID, org.danteplanner.backend.shared.sse.StreamSessionProvider$PresentedTokens) # 1
 org.danteplanner.backend.shared.sse.SseSubscription.connect() # 5
+org.danteplanner.backend.shared.sse.SseSubscription.stop() # 1
 org.danteplanner.backend.shared.util.ClientIpResolver.resolveClientIdentifier(jakarta.servlet.http.HttpServletRequest, org.danteplanner.backend.shared.config.SecurityProperties, java.util.function.Supplier) # 2
 org.danteplanner.backend.shared.util.CookieUtils.buildCookie(java.lang.String, java.lang.String, int) # 1
 org.danteplanner.backend.shared.util.CookieUtils.getCookieValue(jakarta.servlet.http.HttpServletRequest, java.lang.String) # 2
