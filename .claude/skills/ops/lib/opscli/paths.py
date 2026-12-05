@@ -121,7 +121,7 @@ def claim_log_path(log_dir, name_parts, run_moment, sibling_suffixes=()):
     stem_text = "-".join(["ops", *[slug_text(one_part) for one_part in name_parts if one_part],
                           run_moment.strftime("%Y%m%d-%H%M%S")])
     log_dir.mkdir(parents=True, exist_ok=True)
-    for collision_count in itertools.count(1):
+    for collision_count in itertools.chain([1], itertools.count(next_collision_count(log_dir, stem_text))):
         candidate_path = log_dir / (f"{stem_text}.log" if collision_count == 1 else f"{stem_text}-{collision_count}.log")
         if any(candidate_path.with_suffix(one_suffix).exists() for one_suffix in sibling_suffixes):
             continue
@@ -130,6 +130,13 @@ def claim_log_path(log_dir, name_parts, run_moment, sibling_suffixes=()):
             return candidate_path
         except FileExistsError:
             continue
+
+
+def next_collision_count(log_dir, stem_text):
+    taken_pattern = re.compile(re.escape(stem_text) + r"(?:-(\d+))?\.[^.]+")
+    taken_counts = [int(taken_match.group(1) or 1) for taken_match in
+                    (taken_pattern.fullmatch(taken_file.name) for taken_file in log_dir.iterdir()) if taken_match]
+    return max(taken_counts, default=1) + 1
 
 
 def own_checkout_dir():
