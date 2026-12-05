@@ -1150,7 +1150,7 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   `EffectPlacementTest` (six call-graph walks) and `GuaranteePlacementTest:120`. When one of
   those rules is next touched, switch it to accesses and add a by-reference violator fixture.
   re-check: `rg -q 'get(Method|Constructor)CallsFromSelf\(\)' backend/src/test/java/org/danteplanner/backend/architecture -g '{ContentWritersAdmitFloors,TestIsolationConvention,EffectPlacement,GuaranteePlacement}Test.java'`
-- `SseSubscriberConfig` gives the Redis listener container a `SimpleAsyncTaskExecutor` (ADR 582
+- `SseSubscriberConfig` gives the Redis listener container a JDK thread-per-task executor (ADR 582
   @fan-out, so shutdown can wait for its handlers), which dispatches each pub/sub message on a new
   thread, as the container's default did, so
   two pushes to one stream can reach the browser in the reverse order (reproduced 2026-10-09: 41 of
@@ -1169,7 +1169,7 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   executor: 20 inversions in round 1). The test goes into `SseFanoutIT` as a method. A new class
   with its own `@DynamicPropertySource` exceeds the context budget of 15 in
   `TestIsolationConventionTest`.
-  re-check: `rg -qF 'new SimpleAsyncTaskExecutor("sse-fan-out-")' backend/src/main/java/org/danteplanner/backend/shared/sse/SseSubscriberConfig.java`
+  re-check: `rg -qF 'newThreadPerTaskExecutor' backend/src/main/java/org/danteplanner/backend/shared/sse/SseSubscriberConfig.java`
 - `MarkerStore` keeps its own `Source` record and asks `RedisRoleHealth.isAvailable`
   itself (its order now comes from the shared `ReadOrder`), where the auth reads go through `RoleGated` (same roles, same primary-first rule); it is
   the one frozen entry of the role-health rule in `RedisRoleGateRule`. Left apart because another
@@ -1784,7 +1784,8 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   counted in the pod and dropped before Mimir. Worth doing with the next change to that list.
   re-check: `.claude/skills/debt-ledger/bin/debt absent deploy/chart/templates/prometheus.yaml 'read_schema_change_retries'`
 - A pod's worst-case close is longer than the grace period it is given: graceful web shutdown
-  (30 s), the SSE fan-out wait (20 s, ADR 582 @fan-out), the scheduler's lifecycle phase (30 s)
+  (30 s), the SSE fan-out wait (until the handlers return: a settings read is several round trips
+  of up to 15 s each, ADR 582 @fan-out), the scheduler's lifecycle phase (30 s)
   and the outbox executor's termination wait (20 s) can add up past Kubernetes's default 30 s,
   and the chart sets no `terminationGracePeriodSeconds`. Two neighbours share the shutdown gap the
   SSE handlers had: the outbox eager-dispatch pool waits for its tasks only in `destroy()`, with

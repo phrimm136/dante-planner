@@ -1,12 +1,12 @@
 package org.danteplanner.backend.shared.sse;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
@@ -41,7 +41,7 @@ class SseSubscriptionRecoveryIT {
             LettuceConnectionFactory factory = BoundedRedisConnections.connectionFactory(
                     new RedisStandaloneConfiguration(redis.getRedisHost(), redis.getRedisPort()));
             factory.afterPropertiesSet();
-            SimpleAsyncTaskExecutor handlers = config.sseFanOutHandlers();
+            ExecutorService handlers = config.sseFanOutHandlers();
             RedisMessageListenerContainer container =
                     config.sseRedisMessageListenerContainer(factory, subscriber, handlers);
             container.afterPropertiesSet();
