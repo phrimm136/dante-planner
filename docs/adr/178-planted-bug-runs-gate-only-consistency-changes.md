@@ -2,7 +2,9 @@
 epic: none · pr: none @consistency-checker @ci · supersedes: 037 @ci @gates
 
 ## Decisions
-- @consistency-checker @ci — The planted-bug run is a blocking `consistency` job in the PR gate. A
+
+## Superseded
+- @consistency-checker @ci → 517 — The planted-bug run is a blocking `consistency` job in the PR gate. A
   matrix runs the clean app and each planted bug on separate runners. A change area gates the job
   on the checker, its generator and the read-path mechanisms, on pull requests and on pushes to main
   alike. Planted bugs test the checker. If the checker or a mechanism it watches changes, they need a
@@ -19,8 +21,7 @@ epic: none · pr: none @consistency-checker @ci · supersedes: 037 @ci @gates
   matrix. A skipped matrix job reports one check under its own name instead of one per variant.
   NON-GOAL: guarding the contract against changes outside the gated paths with planted bugs — the
   small clean run inside `gradlew check` covers those.
-
-- @ci @gates — Verification attaches to events, not refs. The pull-request event runs
+- @ci @gates → 517 — Verification attaches to events, not refs. The pull-request event runs
   change-filtered blocking lanes. The trunk push event runs every lane unconditionally, except the
   planted-bug lane, which follows its change area there too. The deploy pipeline consumes only the
   trunk run's verdict. Change detection is a first job that emits per-area outputs for job-level

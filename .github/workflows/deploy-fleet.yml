@@ -402,9 +402,9 @@ jobs:
           git commit -m "chore(deploy): bump backend image to ${GIT_SHA} (Oregon+Seoul) [skip ci]"
           git push origin "HEAD:${REF_NAME}"
 
-  # After ArgoCD syncs the bump, verify the DaemonSet template actually carries
+  # After ArgoCD syncs a landed bump, verify the DaemonSet template actually carries
   # the new image and the rollout completes on BOTH clusters (checked over SSM
-  # on each CP), then scale the surge nodes back in. On any failure the surge
+  # on each CP), then scale the surge nodes back in. On a failed rollout the surge
   # stays up deliberately — two serving nodes during an incident beats a blind
   # scale-in; the job failure is the signal to investigate.
   settle-down:

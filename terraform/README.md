@@ -169,9 +169,8 @@ Once per account, with credentials for that account:
 5. Write `terraform/backend.<account>.hcl` from its `tf_state_bucket` output.
 6. Delete the override (gitignored, so `git status` will not remind you) and move that state into
    the new bucket:
-   `scripts/ops/provision/bootstrap-state-to-s3.sh state-backend terraform/backend.<account>.hcl terraform/state-backend/<account>.tfvars terraform/state-backend/terraform.tfstate`,
-   then the same script with `--remove-local state-backend terraform/state-backend/terraform.tfstate`
-   once it prints `verified:`.
+   `scripts/ops/provision/bootstrap-state-to-s3.sh terraform/backend.<account>.hcl terraform/state-backend/<account>.tfvars`,
+   then the same script with `--remove-local` once it prints `verified:`.
 7. Apply `iam-bootstrap` for any account that runs a fleet, initialized against the same backend
    file, giving it the provisioning role that applies everything below.
 

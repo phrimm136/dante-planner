@@ -88,15 +88,3 @@ resource "aws_iam_user_policy" "grafana_cloudwatch_readonly" {
     ]
   })
 }
-
-# Adding for_each re-addresses both resources. Terraform detects that automatically for count
-# but not here, and without these it plans to destroy the live user and adopt it again.
-moved {
-  from = aws_iam_user.grafana_cloudwatch_readonly
-  to   = aws_iam_user.grafana_cloudwatch_readonly["grafana-cloudwatch-readonly"]
-}
-
-moved {
-  from = aws_iam_user_policy.grafana_cloudwatch_readonly
-  to   = aws_iam_user_policy.grafana_cloudwatch_readonly["grafana-cloudwatch-readonly"]
-}
