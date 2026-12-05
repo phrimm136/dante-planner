@@ -281,8 +281,10 @@ class RulesCliTest(unittest.TestCase):
         self.assertNotIn("annotations", prom_body)
         self.assertEqual(loki_body["data"][0]["model"]["queryType"], "instant")
         self.assertEqual(loki_body["annotations"], {"summary": "{{ $labels.x }}", "description": "{{ $values.B }} in 5m"})
-        self.assertEqual((cw_body["noDataState"], cw_body["data"][0]["datasourceUid"]), ("Alerting", "cw-uid"))
-        self.assertEqual(cw_body["data"][2]["model"]["conditions"][0]["evaluator"], {"type": "gte", "params": [60]})
+        self.assertEqual((cw_body["noDataState"], cw_body["execErrState"], cw_body["data"][0]["datasourceUid"]),
+                         ("Alerting", "Alerting", "cw-uid"))
+        self.assertEqual((cw_body["data"][2]["model"]["type"], cw_body["data"][2]["model"]["expression"]),
+                         ("math", "$B >= 60 || is_nan($B) || is_null($B)"))
 
     def test_payloads_need_the_datasource_env(self):
         rule_file = self.rules_file("probe-rules.yaml", [loki_rule()])

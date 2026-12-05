@@ -77,4 +77,4 @@ while IFS= read -r payload; do
 done <<< "$payloads"
 
 echo "== done: ${created} created, ${updated} updated in folder ${FOLDER}, group app-rules"
-echo "   All noDataState=OK except seoul-replica-lag (Alerting) — non-paging while a series is absent; staleness-meta owns absence."
+echo "   All noDataState=OK except seoul-replica-lag, which also fires on an empty series or a query error — non-paging while a series is absent; staleness-meta owns absence."
