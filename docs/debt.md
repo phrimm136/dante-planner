@@ -1652,12 +1652,16 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   Seoul (a logout's blacklist add or a token refresh's rotation) succeeding. Worth doing right after Oregon's
   `edge.legacy: false`.
   re-check: `.claude/skills/debt-ledger/bin/debt absent deploy/chart/values-oregon.yaml -e '^networkPolicy:'`
-- **Pod Security is warn and audit only.** `deploy/chart/templates/namespace.yaml` adds
-  `enforce: restricted` only with `pss.enforce`, which defaults to false, so a pod that breaks the
-  restricted profile is still admitted. The deploy-test pss stage shows every pod of the final
-  edge state passing restricted; the legacy Traefik and cloudflared fail it, so the flag waits for
-  `edge.legacy: false`. Worth doing in each region after that flip.
-  re-check: `rg -qU '^pss:\n  enforce: false' deploy/chart/values.yaml && .claude/skills/debt-ledger/bin/debt absent deploy/chart -g 'values-*.yaml' -e '^pss:'`
+- **Pod Security is warn and audit only in Oregon.** `deploy/chart/templates/namespace.yaml` adds
+  `enforce: restricted` only with `pss.enforce`; Seoul enforces it, Oregon cannot until its
+  `edge.legacy: false` (the legacy Traefik and cloudflared fail restricted), so a pod that breaks
+  the profile is still admitted there. The deploy-test pss stage shows every pod of the final edge
+  state passing. Oregon's turn also meets the one pod made outside the chart:
+  `scripts/ops/provision/mysqld-secrets.sh` tells the operator to `kubectl run mysql-client` in
+  Oregon's `danteplanner` with no security context, which enforce would refuse; give it the
+  restricted fields with `--overrides` or run it in another namespace. Worth doing right after
+  Oregon's `edge.legacy: false`.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent deploy/chart/values-oregon.yaml -e '^pss:'`
 - **Redis stays on 7.4 under its source-available license.** `redis-auth` and `redis-ratelimit` run
   `redis:7.4.12-alpine` pinned by digest, and Renovate holds `redis` below 8. Redis 7.4 ships under
   RSALv2/SSPL, and 8.x adds AGPLv3; Valkey (the Linux Foundation fork of Redis 7.2.4, BSD) is the
