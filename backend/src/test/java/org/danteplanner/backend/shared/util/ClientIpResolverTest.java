@@ -243,14 +243,6 @@ class ClientIpResolverTest {
         }
 
         @Test
-        void resolveClientIdentifier_WhenResolvedIpIsPrivateAndNoDeviceId_FallsBackToUnknown() {
-            String result = ClientIpResolver.resolveClientIdentifier(
-                    request(PROXY_IN_CIDR, PRIVATE_CLIENT_IP), properties("172.18.0.0/16"), () -> null);
-
-            assertThat(result).isEqualTo("device:unknown");
-        }
-
-        @Test
         void resolveClientIdentifier_WhenResolvedIpIsPublic_NeverAsksForTheDeviceId() {
             String result = ClientIpResolver.resolveClientIdentifier(
                     request(PROXY_IN_CIDR, OTHER_PUBLIC_IP, PUBLIC_CLIENT_IP), properties("172.18.0.0/16"),

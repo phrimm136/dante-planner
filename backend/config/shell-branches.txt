@@ -133,7 +133,6 @@ org.danteplanner.backend.planner.service.PublishedPlannerQueryService.searchPlan
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.upvotedIds(org.danteplanner.backend.shared.security.Viewer, java.util.List) # 1
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.visibilityOf(java.util.UUID) # 1
 org.danteplanner.backend.planner.service.ViewCountFlushService.applyBatch(java.util.UUID, java.util.Map) # 1
-org.danteplanner.backend.shared.config.DeviceIdArgumentResolver.resolveArgument(org.springframework.core.MethodParameter, org.springframework.web.method.support.ModelAndViewContainer, org.springframework.web.context.request.NativeWebRequest, org.springframework.web.bind.support.WebDataBinderFactory) # 2
 org.danteplanner.backend.shared.config.DeviceIdResolver.resolve(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse) # 1
 org.danteplanner.backend.shared.config.JwtProperties.loadPrivateKey(java.lang.String) # 1
 org.danteplanner.backend.shared.config.JwtProperties.loadPublicKey(java.lang.String) # 1
@@ -151,9 +150,9 @@ org.danteplanner.backend.shared.config.UndeclaredPrimaryAccessGuard.reportUndecl
 org.danteplanner.backend.shared.config.ViewerArgumentResolver.resolveArgument(org.springframework.core.MethodParameter, org.springframework.web.method.support.ModelAndViewContainer, org.springframework.web.context.request.NativeWebRequest, org.springframework.web.bind.support.WebDataBinderFactory) # 1
 org.danteplanner.backend.shared.exception.ApiExceptionHandler.handleDataIntegrityViolation(org.springframework.dao.DataIntegrityViolationException, org.springframework.web.context.request.WebRequest) # 4
 org.danteplanner.backend.shared.exception.ApiExceptionHandler.handleDatabaseUnavailable(org.springframework.core.NestedRuntimeException, org.springframework.web.context.request.WebRequest) # 1
-org.danteplanner.backend.shared.exception.ApiExceptionHandler.handleExceptionInternal(java.lang.Exception, java.lang.Object, org.springframework.http.HttpHeaders, org.springframework.http.HttpStatusCode, org.springframework.web.context.request.WebRequest) # 3
-org.danteplanner.backend.shared.exception.ApiExceptionHandler.handleIOException(java.io.IOException, jakarta.servlet.http.HttpServletResponse, org.springframework.web.context.request.WebRequest) # 3
-org.danteplanner.backend.shared.exception.ApiExceptionHandler.handleTypeMismatch(org.springframework.beans.TypeMismatchException, org.springframework.http.HttpHeaders, org.springframework.http.HttpStatusCode, org.springframework.web.context.request.WebRequest) # 3
+org.danteplanner.backend.shared.exception.ApiExceptionHandler.handleExceptionInternal(java.lang.Exception, java.lang.Object, org.springframework.http.HttpHeaders, org.springframework.http.HttpStatusCode, org.springframework.web.context.request.WebRequest) # 2
+org.danteplanner.backend.shared.exception.ApiExceptionHandler.handleIOException(java.io.IOException, jakarta.servlet.http.HttpServletResponse, org.springframework.web.context.request.WebRequest) # 2
+org.danteplanner.backend.shared.exception.ApiExceptionHandler.handleTypeMismatch(org.springframework.beans.TypeMismatchException, org.springframework.http.HttpHeaders, org.springframework.http.HttpStatusCode, org.springframework.web.context.request.WebRequest) # 1
 org.danteplanner.backend.shared.freshness.FreshnessDeclarations.declaration() # 1
 org.danteplanner.backend.shared.freshness.FreshnessDeclarations.declare([Lorg.danteplanner.backend.shared.freshness.FreshnessScope;) # 1
 org.danteplanner.backend.shared.freshness.FreshnessDeclarations.declareNone(java.lang.String) # 1
@@ -191,10 +190,10 @@ org.danteplanner.backend.shared.outbox.service.DomainEventLeases.take(long) # 1
 org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor.authenticatedUserId() # 1
 org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor.chargeBucket(org.danteplanner.backend.shared.ratelimit.RateLimitService, org.danteplanner.backend.shared.ratelimit.RateLimited, jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse) # 4
 org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor.markStoreAvailable() # 1
-org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor.preHandle(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse, java.lang.Object) # 4
-org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor.warnStoreUnavailable(org.danteplanner.backend.shared.ratelimit.RateLimited, java.lang.RuntimeException) # 2
+org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor.preHandle(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse, java.lang.Object) # 2
+org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor.warnStoreUnavailable(org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor$Admission, org.danteplanner.backend.shared.ratelimit.RateLimitPolicy, java.lang.RuntimeException) # 2
 org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor.warnUnmetered(org.danteplanner.backend.shared.ratelimit.RateLimitPolicy, java.lang.RuntimeException) # 1
-org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor.withoutStore(org.danteplanner.backend.shared.ratelimit.RateLimited, jakarta.servlet.http.HttpServletResponse, java.util.function.Supplier) # 2
+org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor.withoutStore(org.danteplanner.backend.shared.ratelimit.RateLimitInterceptor$Admission, org.danteplanner.backend.shared.ratelimit.RateLimitPolicy, jakarta.servlet.http.HttpServletResponse, java.util.function.Supplier) # 2
 org.danteplanner.backend.shared.ratelimit.RateLimitStore.connect() # 6
 org.danteplanner.backend.shared.ratelimit.RateLimitStore.proxyManager() # 5
 org.danteplanner.backend.shared.redis.AuthReadSources.readFrom(int, java.util.function.Function, java.util.function.Supplier) # 1
@@ -230,7 +229,7 @@ org.danteplanner.backend.shared.sse.SseService.isTypeAllowed(java.lang.Long, org
 org.danteplanner.backend.shared.sse.SseService.sendToUser(java.lang.Long, org.danteplanner.backend.shared.entity.SseEventType, java.lang.Object) # 4
 org.danteplanner.backend.shared.sse.SseService.subscribe(java.lang.Long, java.util.UUID, org.danteplanner.backend.shared.sse.StreamSessionProvider$PresentedTokens) # 1
 org.danteplanner.backend.shared.sse.SseSubscription.connect() # 5
-org.danteplanner.backend.shared.util.ClientIpResolver.resolveClientIdentifier(jakarta.servlet.http.HttpServletRequest, org.danteplanner.backend.shared.config.SecurityProperties, java.util.function.Supplier) # 2
+org.danteplanner.backend.shared.util.ClientIpResolver.resolveClientIdentifier(jakarta.servlet.http.HttpServletRequest, org.danteplanner.backend.shared.config.SecurityProperties, java.util.function.Supplier) # 1
 org.danteplanner.backend.shared.util.CookieUtils.getCookieValue(jakarta.servlet.http.HttpServletRequest, java.lang.String) # 2
 org.danteplanner.backend.shared.util.TiptapUrlSanitizer.sanitize(tools.jackson.databind.JsonNode) # 10
 org.danteplanner.backend.user.api.AccountLocks.lockActorAndTarget(long, long) # 3

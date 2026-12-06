@@ -26,7 +26,6 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.WebRequest;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -66,37 +65,73 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         request.removeAttribute(
                 HandlerMapping.PRODUCIBLE_MEDIA_TYPES_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST);
 
-        if (ex instanceof DomainException domain) {
-            log.warn("{}", domain.getMessage());
-            if (domain.reportable()) {
-                Sentry.captureException(domain);
+        switch (HandledLogging.of(ex)) {
+            case HandledLogging.Reported reported -> {
+                log.warn("{}", reported.domain().getMessage());
+                Sentry.captureException(reported.domain());
             }
-        } else if (ex instanceof SseCapacityExceededException) {
-            log.warn("{}", ex.getMessage());
+            case HandledLogging.Warned warned -> log.warn("{}", warned.message());
+            case HandledLogging.Quiet quiet -> { }
         }
 
         return super.handleExceptionInternal(ex, body, headers, status, request);
+    }
+
+    sealed interface HandledLogging {
+
+        record Reported(DomainException domain) implements HandledLogging {
+        }
+
+        record Warned(String message) implements HandledLogging {
+        }
+
+        record Quiet() implements HandledLogging {
+        }
+
+        static HandledLogging of(Exception ex) {
+            return switch (ex) {
+                case DomainException domain when domain.reportable() -> new Reported(domain);
+                case DomainException domain -> new Warned(domain.getMessage());
+                case SseCapacityExceededException exceeded -> new Warned(exceeded.getMessage());
+                default -> new Quiet();
+            };
+        }
     }
 
     @Override
     protected @Nullable ResponseEntity<Object> handleTypeMismatch(TypeMismatchException ex, HttpHeaders headers,
             HttpStatusCode status, WebRequest request) {
 
-        String name = ex instanceof MethodArgumentTypeMismatchException mismatch
-                ? mismatch.getName()
-                : ex.getPropertyName();
-        Class<?> requiredType = ex.getRequiredType();
+        return switch (TypeMismatchProblem.of(ex)) {
+            case TypeMismatchProblem.UnreadableUuid uuid -> {
+                log.warn("Invalid UUID format for parameter '{}': {}", ex.getPropertyName(), ex.getValue());
+                yield respond(ex, Problems.fill(ProblemDetail.forStatus(HttpStatus.NOT_FOUND),
+                        NOT_FOUND_CODE, NOT_FOUND_DETAIL), headers, request);
+            }
+            case TypeMismatchProblem.BadFormat badFormat -> {
+                log.warn("Type mismatch for parameter '{}': expected {}, got {}",
+                        ex.getPropertyName(), badFormat.expectedType(), ex.getValue());
+                yield respond(ex, Problems.fill(ProblemDetail.forStatus(HttpStatus.BAD_REQUEST),
+                        VALIDATION_ERROR_CODE, "Invalid parameter format"), headers, request);
+            }
+        };
+    }
 
-        if (UUID.class.equals(requiredType)) {
-            log.warn("Invalid UUID format for parameter '{}': {}", name, ex.getValue());
-            return respond(ex, Problems.fill(ProblemDetail.forStatus(HttpStatus.NOT_FOUND),
-                    NOT_FOUND_CODE, NOT_FOUND_DETAIL), headers, request);
+    sealed interface TypeMismatchProblem {
+
+        record UnreadableUuid() implements TypeMismatchProblem {
         }
 
-        log.warn("Type mismatch for parameter '{}': expected {}, got {}",
-                name, requiredType != null ? requiredType.getSimpleName() : "unknown", ex.getValue());
-        return respond(ex, Problems.fill(ProblemDetail.forStatus(HttpStatus.BAD_REQUEST),
-                VALIDATION_ERROR_CODE, "Invalid parameter format"), headers, request);
+        record BadFormat(String expectedType) implements TypeMismatchProblem {
+        }
+
+        static TypeMismatchProblem of(TypeMismatchException ex) {
+            Class<?> requiredType = ex.getRequiredType();
+            if (UUID.class.equals(requiredType)) {
+                return new UnreadableUuid();
+            }
+            return new BadFormat(requiredType != null ? requiredType.getSimpleName() : "unknown");
+        }
     }
 
     @Override
@@ -243,20 +278,30 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     public @Nullable ResponseEntity<Object> handleIOException(
             IOException ex, HttpServletResponse response, WebRequest request) {
 
-        if (ex instanceof ClientAbortException || carriesDisconnectStrerror(ex)) {
-            log.debug("SSE client disconnected ({}): {}", ex.getClass().getName(), ex.getMessage());
-            return null;
+        return switch (IoFailure.of(ex)) {
+            case CLIENT_DISCONNECT -> {
+                log.debug("SSE client disconnected ({}): {}", ex.getClass().getName(), ex.getMessage());
+                yield null;
+            }
+            case UNEXPECTED -> {
+                Sentry.captureException(ex);
+                log.error("Unexpected IOException", ex);
+                if (response.isCommitted()) {
+                    yield null;
+                }
+                yield respond(ex, Problems.fill(ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR),
+                        INTERNAL_ERROR_CODE, INTERNAL_ERROR_DETAIL), new HttpHeaders(), request);
+            }
+        };
+    }
+
+    enum IoFailure {
+        CLIENT_DISCONNECT,
+        UNEXPECTED;
+
+        static IoFailure of(IOException ex) {
+            return ex instanceof ClientAbortException || carriesDisconnectStrerror(ex) ? CLIENT_DISCONNECT : UNEXPECTED;
         }
-
-        Sentry.captureException(ex);
-        log.error("Unexpected IOException", ex);
-
-        if (response.isCommitted()) {
-            return null;
-        }
-
-        return respond(ex, Problems.fill(ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR),
-                INTERNAL_ERROR_CODE, INTERNAL_ERROR_DETAIL), new HttpHeaders(), request);
     }
 
     /**
