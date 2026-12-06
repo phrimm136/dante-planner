@@ -176,13 +176,12 @@ registry host.
 ## Pod Security Admission labels
 
 `chart/templates/namespace.yaml` labels the `danteplanner` namespace with the `restricted` Pod Security
-Standard in `warn` and `audit` mode. There is no `enforce` label. The API server admits every pod
-as before. In `warn` mode it returns a warning to the client that applies a pod or a workload
-whose pod template breaks the profile. The k3s API server in this repo has no audit log
-configured, so the `audit` label records nothing today. Do not add `enforce` while two workloads
-in `danteplanner` break the `baseline` profile too. `traefik` uses `hostNetwork` and `hostPort`
-443. `cloudflared` uses `hostNetwork`. Add `enforce: restricted` only after both stop using
-`hostNetwork` and `traefik` stops using `hostPort`. The staging rehearsal manifests in
+Standard in `warn` and `audit` mode, and in `enforce` mode where a region's `pss.enforce` is true;
+the API server then refuses a pod that breaks the profile. The k3s API server in this repo has no
+audit log configured, so the `audit` label records nothing today. The values schema allows
+`pss.enforce` only with `edge.legacy: false`, because the legacy `traefik` (`hostNetwork`,
+`hostPort` 443) and `cloudflared` (`hostNetwork`) break the profile; deploy-test's pss stage
+checks every pod of the final edge state against it (ADR 598). The staging rehearsal manifests in
 `staging-e2e/` are applied into `danteplanner` by hand, so they must pass `restricted` too; their
 `securityContext` settings follow the chart's workloads.
 

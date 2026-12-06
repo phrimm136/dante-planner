@@ -202,9 +202,9 @@ render() {
   chart_refuses seoul --set backendConfig.REDIS_AUTHLOCAL_HOST=null
   chart_refuses seoul --set redisAuth.replicaOf.host=
   chart_refuses oregon --set image.tag=latest
-  chart_refuses oregon --set edge.legacy=false
-  chart_refuses oregon --set networkPolicy.enabled=true --set edge.origin=service
-  chart_refuses oregon --set pss.enforce=true
+  chart_refuses oregon --set edge.origin=localhost --set edge.legacy=false
+  chart_refuses oregon --set edge.origin=service --set edge.legacy=true --set networkPolicy.enabled=true
+  chart_refuses oregon --set edge.legacy=true --set pss.enforce=true
   chart_refuses seoul --set redisAuth.nodePortSourceCidrs[0]=10.20.0.0/16
   pass render "$(printf '%s\n' "${counts[@]}" | paste -sd ',' - | sed 's/,/, /g'), each also in the legacy, side-by-side and final edge states, the Redis containers keep their probes, 10 wrong values are refused"
 }

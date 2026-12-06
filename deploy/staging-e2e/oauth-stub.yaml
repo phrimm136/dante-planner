@@ -175,7 +175,7 @@ metadata:
   namespace: danteplanner
 spec:
   parentRefs:
-    - name: web
+    - name: edge
   hostnames:
     - idp-staging.dante-planner.com
   rules:

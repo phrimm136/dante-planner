@@ -60,7 +60,7 @@ variable "public_subnet_cidrs" {
 }
 
 variable "ingress_allowed_cidrs" {
-  description = "CIDRs allowed to reach the ingress node on 443 directly. Public traffic arrives through the Cloudflare tunnel, whose cloudflared dials Traefik on the node itself and needs no rule here."
+  description = "CIDRs allowed to reach the ingress node on 443 directly. Public traffic arrives through the Cloudflare tunnel, whose connector runs on the data node and needs no rule here; nothing on the ingress node listens on 443."
   type        = list(string)
 }
 

@@ -1,6 +1,6 @@
-# --- Ingress node (pet): Traefik and cloudflared, the tunnel's origin ------
-# Joins as a k3s agent labeled role=ingress; the Traefik Gateway (deploy/chart)
-# is pinned here. Carries the public-443 ingress SG.
+# --- Ingress node (pet) -------------------------------------------------------
+# Joins as a k3s agent labeled role=ingress. No workload of the chart is pinned
+# here: the edge runs on the data node. Carries the public-443 ingress SG.
 resource "aws_instance" "ingress" {
   ami                    = var.node_ami_id
   instance_type          = var.instance_type

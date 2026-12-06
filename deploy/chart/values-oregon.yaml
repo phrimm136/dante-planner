@@ -31,3 +31,9 @@ backendConfig:
   # DB connection (MYSQL_HOST/DATABASE/USER/PASSWORD) + SENTRY_DSN come from the
   # backend-runtime-config Secrets Manager bundle (runtime-config.yaml), not here —
   # environment-specific and secret values stay out of the committed values.
+# Edge cutover (ADR 598): the tunnel's origin is the traefik-edge Service (applied from this change's
+# tree before it merges) and cloudflared-edge serves it, so the legacy Traefik and cloudflared on the
+# ingress node no longer render; the legacy connector prunes last, after cloudflared-edge is healthy.
+edge:
+  origin: service
+  legacy: false
