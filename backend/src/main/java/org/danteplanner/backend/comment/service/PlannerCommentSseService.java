@@ -75,7 +75,7 @@ public class PlannerCommentSseService extends AbstractSseService<UUID> implement
 
     public void broadcast(UUID plannerId, SseEventType eventType, Object payload, SseEnvelope.UserExclusion exclusion) {
         var subscribers = emitters.get(plannerId);
-        if (subscribers == null || subscribers.isEmpty()) {
+        if (subscribers == null) {
             log.debug("No subscribers for planner {} comment event {}", plannerId, eventType);
             return;
         }
@@ -95,10 +95,6 @@ public class PlannerCommentSseService extends AbstractSseService<UUID> implement
     public void deliver(SseEnvelope.CommentEvent event, Object clientPayload) {
         broadcast(event.plannerId(), event.type(), clientPayload,
                 event.exclusion());
-    }
-
-    public int getSubscriberCount(UUID plannerId) {
-        return connectionCount(plannerId);
     }
 
     @Scheduled(fixedRate = HEARTBEAT_INTERVAL_MS, initialDelay = HEARTBEAT_INITIAL_DELAY_MS)

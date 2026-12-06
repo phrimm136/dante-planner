@@ -193,11 +193,6 @@ public abstract class AbstractSseService<K> implements ApplicationListener<Conte
                 Duration.between(entry.opened(), clock.instant()).toSeconds());
     }
 
-    protected int connectionCount(K key) {
-        var connections = emitters.get(key);
-        return connections != null ? connections.size() : 0;
-    }
-
     protected int totalConnectionCount() {
         int total = 0;
         for (var connections : emitters.values()) {

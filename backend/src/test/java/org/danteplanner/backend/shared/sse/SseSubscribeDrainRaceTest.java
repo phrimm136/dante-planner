@@ -22,6 +22,8 @@ import org.junit.jupiter.api.Test;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import io.micrometer.core.instrument.search.RequiredSearch;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import tools.jackson.databind.json.JsonMapper;
 
 import org.danteplanner.backend.shared.config.DeviceId;
@@ -62,7 +64,7 @@ class SseSubscribeDrainRaceTest {
                 .as("the racing subscription's emitter, completed by the drain")
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("already completed");
-        assertThat(race.service.getActiveConnectionCount(USER_ID)).isZero();
+        assertThat(race.connections()).isZero();
     }
 
     @Test
@@ -87,7 +89,7 @@ class SseSubscribeDrainRaceTest {
                         response.getStatus(), response.getContentType(), response.getContentAsString())
                 .isEmpty();
         Hang.ended(race.drain(), "the drain thread, once the preference lookup it waited on returned");
-        assertThat(race.service.getActiveConnectionCount(USER_ID)).isZero();
+        assertThat(race.connections()).isZero();
     }
 
     private static String describe(ILoggingEvent event) {
@@ -101,8 +103,13 @@ class SseSubscribeDrainRaceTest {
 
         private final SseService service = new SseService(JsonMapper.builder().build(), this::lookUp, id -> "ab12c", new FakeStreamSessions(),
                 new SyncTaskExecutor(), new UniformStreamSpread(), SseShutdownDrainTest.FIXED_CLOCK);
+        private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
         private final CompletableFuture<Thread> drain = new CompletableFuture<>();
         private SseEmitter subscribed;
+
+        private DrainRace() {
+            service.bindTo(registry);
+        }
 
         private NotificationPreferenceProvider.Preferences lookUp(Long userId) {
             Thread closing = new Thread(() -> {
@@ -112,9 +119,13 @@ class SseSubscribeDrainRaceTest {
             }, "drain-during-lookup");
             drain.complete(closing);
             closing.start();
-            Hang.until(() -> service.getActiveConnectionCount(userId) == 0,
+            Hang.until(() -> connections() == 0,
                     "the drain taking the racing entry out of the registry");
             return PREFERENCES;
+        }
+
+        private double connections() {
+            return RequiredSearch.in(registry).gauge().value();
         }
 
         private Thread drain() throws ExecutionException {

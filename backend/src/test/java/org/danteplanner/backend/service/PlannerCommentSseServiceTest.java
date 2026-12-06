@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import io.micrometer.core.instrument.search.RequiredSearch;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -30,6 +31,7 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -90,6 +92,12 @@ class PlannerCommentSseServiceTest {
                         new PlannerThread(invocation.getArgument(0), PLANNER_OWNER_ID, Visibility.SHOWN)));
     }
 
+    private static int connectionsOf(PlannerCommentSseService service) {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        service.bindTo(registry);
+        return (int) RequiredSearch.in(registry).gauge().value();
+    }
+
     @Nested
     class Subscribe {
 
@@ -97,7 +105,7 @@ class PlannerCommentSseServiceTest {
         void subscribe_WhenNewDevice_RegistersSubscriber() throws IOException {
             service.subscribe(plannerId, UUID.randomUUID(), GUEST);
 
-            assertThat(service.getSubscriberCount(plannerId)).isEqualTo(1);
+            assertThat(connectionsOf(service)).isEqualTo(1);
         }
 
         @Test
@@ -121,7 +129,7 @@ class PlannerCommentSseServiceTest {
             service.subscribe(plannerId, deviceId, GUEST);
             service.subscribe(plannerId, deviceId, GUEST);
 
-            assertThat(service.getSubscriberCount(plannerId)).isEqualTo(2);
+            assertThat(connectionsOf(service)).isEqualTo(2);
         }
 
         @Test
@@ -141,11 +149,11 @@ class PlannerCommentSseServiceTest {
                     .isInstanceOf(SseCapacityExceededException.class)
                     .hasMessageStartingWith("SSE connection limit reached for planner " + plannerId);
 
-            assertThat(service.getSubscriberCount(plannerId)).isEqualTo(MAX_CONNECTIONS_PER_PLANNER);
+            assertThat(connectionsOf(service)).isEqualTo(MAX_CONNECTIONS_PER_PLANNER);
             // A closed emitter throws on the next send and is dropped, so a count that survives a
             // heartbeat round is what proves no connected subscriber's stream was completed.
             service.sweepSseHeartbeats();
-            assertThat(service.getSubscriberCount(plannerId)).isEqualTo(MAX_CONNECTIONS_PER_PLANNER);
+            assertThat(connectionsOf(service)).isEqualTo(MAX_CONNECTIONS_PER_PLANNER);
         }
 
         @Test
@@ -159,7 +167,7 @@ class PlannerCommentSseServiceTest {
             assertThatThrownBy(() -> service.subscribe(plannerId, deviceId, GUEST))
                     .isInstanceOf(SseCapacityExceededException.class)
                     .hasMessageStartingWith("SSE connection limit reached for planner " + plannerId);
-            assertThat(service.getSubscriberCount(plannerId)).isEqualTo(MAX_CONNECTIONS_PER_PLANNER);
+            assertThat(connectionsOf(service)).isEqualTo(MAX_CONNECTIONS_PER_PLANNER);
         }
 
         private void fillToCapacity() throws IOException {
@@ -177,11 +185,11 @@ class PlannerCommentSseServiceTest {
             UUID deviceId = UUID.randomUUID();
             SseEmitter emitter = service.subscribe(plannerId, deviceId, GUEST);
             emitter.complete();
-            assertThat(service.getSubscriberCount(plannerId)).isEqualTo(1);
+            assertThat(connectionsOf(service)).isEqualTo(1);
 
             service.broadcast(plannerId, SseEventType.COMMENT_ADDED, Map.of("id", UUID.randomUUID().toString()), new SseEnvelope.UserExclusion.None());
 
-            assertThat(service.getSubscriberCount(plannerId)).isZero();
+            assertThat(connectionsOf(service)).isZero();
         }
 
         @Test
@@ -193,19 +201,19 @@ class PlannerCommentSseServiceTest {
 
             service.broadcast(plannerId, SseEventType.COMMENT_ADDED, Map.of("id", "c1"), new SseEnvelope.UserExclusion.None());
 
-            assertThat(service.getSubscriberCount(plannerId)).isEqualTo(1);
+            assertThat(connectionsOf(service)).isEqualTo(1);
 
             secondTab.complete();
             service.broadcast(plannerId, SseEventType.COMMENT_ADDED, Map.of("id", "c2"), new SseEnvelope.UserExclusion.None());
 
-            assertThat(service.getSubscriberCount(plannerId)).isZero();
+            assertThat(connectionsOf(service)).isZero();
         }
 
         @Test
         void broadcast_WhenNoSubscribers_DoesNothing() {
             assertThatCode(() -> service.broadcast(plannerId, SseEventType.COMMENT_ADDED, Map.of("id", UUID.randomUUID().toString()), new SseEnvelope.UserExclusion.None()))
                     .doesNotThrowAnyException();
-            assertThat(service.getSubscriberCount(plannerId)).isZero();
+            assertThat(connectionsOf(service)).isZero();
         }
 
         @Test
@@ -217,7 +225,7 @@ class PlannerCommentSseServiceTest {
 
             assertThatCode(() -> failingService.broadcast(plannerId, SseEventType.COMMENT_ADDED, Map.of("id", UUID.randomUUID().toString()), new SseEnvelope.UserExclusion.None()))
                     .doesNotThrowAnyException();
-            assertThat(failingService.getSubscriberCount(plannerId)).isEqualTo(1);
+            assertThat(connectionsOf(failingService)).isEqualTo(1);
         }
     }
 
@@ -228,11 +236,11 @@ class PlannerCommentSseServiceTest {
         void sweepSseHeartbeats_WhenEmitterDead_RemovesConnection() throws IOException {
             SseEmitter emitter = service.subscribe(plannerId, UUID.randomUUID(), GUEST);
             emitter.complete();
-            assertThat(service.getSubscriberCount(plannerId)).isEqualTo(1);
+            assertThat(connectionsOf(service)).isEqualTo(1);
 
             service.sweepSseHeartbeats();
 
-            assertThat(service.getSubscriberCount(plannerId)).isZero();
+            assertThat(connectionsOf(service)).isZero();
         }
 
         @Test
@@ -241,7 +249,7 @@ class PlannerCommentSseServiceTest {
 
             service.sweepSseHeartbeats();
 
-            assertThat(service.getSubscriberCount(plannerId)).isEqualTo(1);
+            assertThat(connectionsOf(service)).isEqualTo(1);
         }
     }
 
@@ -252,11 +260,11 @@ class PlannerCommentSseServiceTest {
         void cleanupZombieConnections_WhenEmitterDead_RemovesConnection() throws IOException {
             SseEmitter emitter = service.subscribe(plannerId, UUID.randomUUID(), GUEST);
             emitter.complete();
-            assertThat(service.getSubscriberCount(plannerId)).isEqualTo(1);
+            assertThat(connectionsOf(service)).isEqualTo(1);
 
             service.cleanupZombieConnections();
 
-            assertThat(service.getSubscriberCount(plannerId)).isZero();
+            assertThat(connectionsOf(service)).isZero();
         }
 
         @Test
@@ -265,7 +273,7 @@ class PlannerCommentSseServiceTest {
 
             service.cleanupZombieConnections();
 
-            assertThat(service.getSubscriberCount(plannerId)).isEqualTo(1);
+            assertThat(connectionsOf(service)).isEqualTo(1);
         }
     }
 
@@ -273,22 +281,22 @@ class PlannerCommentSseServiceTest {
     class AuthorExclusion {
 
         @Test
-        void broadcast_WhenExcludingAuthor_SkipsTheirConnectionsOnly() throws IOException {
+        void broadcast_WhenExcludingAuthor_SkipsTheirConnectionsOnly() throws Exception {
             Long author = 7L;
             SseEmitter authorTab = service.subscribe(plannerId, UUID.randomUUID(), new Viewer.Member(author));
             SseEmitter authorOtherTab = service.subscribe(plannerId, UUID.randomUUID(), new Viewer.Member(author));
             SseEmitter reader = service.subscribe(plannerId, UUID.randomUUID(), new Viewer.Member(8L));
             SseEmitter guest = service.subscribe(plannerId, UUID.randomUUID(), GUEST);
-            // A completed emitter throws on send, which the service treats as a dead connection
-            // and removes; the survivors are therefore the ones that were skipped.
-            authorTab.complete();
-            authorOtherTab.complete();
-            reader.complete();
-            guest.complete();
 
             service.broadcast(plannerId, SseEventType.COMMENT_ADDED, Map.of("id", "c1"), new SseEnvelope.UserExclusion.User(author));
 
-            assertThat(service.getSubscriberCount(plannerId)).isEqualTo(2);
+            for (SseEmitter skipped : List.of(authorTab, authorOtherTab)) {
+                assertThat(SseStream.framesOf(skipped)).extracting(SseStream.Frame::event).containsExactly("connected");
+            }
+            for (SseEmitter reached : List.of(reader, guest)) {
+                assertThat(SseStream.framesOf(reached)).extracting(SseStream.Frame::event)
+                        .containsExactly("connected", SseEventType.COMMENT_ADDED.getValue());
+            }
         }
     }
 

@@ -402,7 +402,7 @@ class SseShutdownDrainTest {
         }
 
         int openCount() {
-            return connectionCount("probe");
+            return totalConnectionCount();
         }
 
         List<SseEmitter> openEmitters() {
