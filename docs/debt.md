@@ -1821,10 +1821,3 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   the static stages locally needs a copy of the script with the behavior line removed. Worth doing
   at the next change to the harness: a stage argument.
   re-check: `.claude/skills/debt-ledger/bin/debt absent .github/scripts/deploy-test.sh -e '--stage' -e 'DEPLOY_TEST_STAGES'`
-
-## 2026-12-06 cross-origin write check (shared/security)
-
-- **The CORS allowed headers still list `X-CSRF-Token`** (`CorsConfig`, `nginx/locations.conf`,
-  `nginx/nginx.dev.conf`). Worth doing once the SPA without the header is live and open tabs of
-  the old SPA have reloaded: their preflight still asks for the header.
-  re-check: `rg -qF 'X-CSRF-Token' backend/src/main/java/org/danteplanner/backend/shared/config/CorsConfig.java nginx/locations.conf nginx/nginx.dev.conf`

@@ -218,8 +218,8 @@ User authenticated
 1. The browser sends a preflight `OPTIONS` request. In the local stack, `nginx/nginx.dev.conf`
    answers every `OPTIONS` under `/api/` itself with 204 and never forwards it. It echoes the
    request's `Origin` and allows credentials, the methods GET, POST, PUT, PATCH, DELETE and OPTIONS,
-   and the headers `Content-Type`, `Cache-Control` and `X-CSRF-Token`. A preflight therefore passes
-   for any origin.
+   and the headers `Content-Type` and `Cache-Control`. A preflight therefore passes for any
+   origin.
 2. nginx forwards the actual request to the backend, where the CORS configuration in
    `CorsConfig.java` compares a cross-origin `Origin` with `cors.allowed-origins`
    (`CORS_ALLOWED_ORIGINS`):
