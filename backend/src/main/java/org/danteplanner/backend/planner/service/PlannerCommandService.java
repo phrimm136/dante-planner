@@ -1,7 +1,6 @@
 package org.danteplanner.backend.planner.service;
 
 import org.danteplanner.backend.planner.exception.PlannerConflictException;
-import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.ObjectMapper;
 import com.google.errorprone.annotations.CheckReturnValue;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -56,6 +55,7 @@ import org.danteplanner.backend.planner.sync.SyncVersionValidator;
 import org.danteplanner.backend.planner.sync.SyncVersionValidator.WriteMode;
 import org.danteplanner.backend.planner.sync.WriteArbitration;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
+import org.danteplanner.backend.shared.failure.Assignment;
 import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.failure.Result;
 import org.danteplanner.backend.shared.failure.WriteOutcome;
@@ -281,7 +281,7 @@ public class PlannerCommandService {
                     contentValidator.season(request.contentVersion()), stage)
                     .orElseThrow(PlannerContentValidator::refused);
         };
-        countTopLevelCopy(TopLevelCopy.of(request.selectedKeywords(), document.keywords()));
+        countTopLevelCopy(TopLevelCopy.of(request.keywordAssignment(), document.keywords()));
         return new ContentWrite(
                 title,
                 attempt.statusFor(planner),
@@ -295,7 +295,7 @@ public class PlannerCommandService {
                 now);
     }
 
-    private enum TopLevelCopy {
+    enum TopLevelCopy {
         ABSENT("absent"),
         MATCH("match"),
         MISMATCH("mismatch");
@@ -306,11 +306,12 @@ public class PlannerCommandService {
             this.tag = tag;
         }
 
-        static TopLevelCopy of(@Nullable Set<String> topLevel, Set<String> derived) {
-            if (topLevel == null) {
-                return ABSENT;
-            }
-            return PlannerKeywords.fromClient(topLevel).asSet().equals(derived) ? MATCH : MISMATCH;
+        static TopLevelCopy of(Assignment<Set<String>> topLevel, Set<String> derived) {
+            return switch (topLevel) {
+                case Assignment.Keep<Set<String>> _ -> ABSENT;
+                case Assignment.Assign<Set<String>>(Set<String> keywords) ->
+                        PlannerKeywords.fromClient(keywords).asSet().equals(derived) ? MATCH : MISMATCH;
+            };
         }
     }
 
@@ -363,7 +364,7 @@ public class PlannerCommandService {
             Result<FirstSave, FirstSaveRefusal> parsed, Instant savedAt) {
         FirstSave save = parsed.orElseThrow(PlannerCommandService::refused);
         PlannerDocument document = save.document();
-        countTopLevelCopy(TopLevelCopy.of(request.selectedKeywords(), document.keywords()));
+        countTopLevelCopy(TopLevelCopy.of(request.keywordAssignment(), document.keywords()));
 
         return new NewPlanner(id, save.version().plannerType(), new ContentWrite(
                 request.titleOr(PlannerConstants.DEFAULT_TITLE),
@@ -519,7 +520,7 @@ public class PlannerCommandService {
     private SaveOutcome acknowledge(StoredPlanner planner, UpsertPlannerRequest request) {
         log.info("Upsert of planner {} would move no field, acknowledging syncVersion {} without a write",
                 planner.id(), planner.content().syncVersion());
-        countTopLevelCopy(TopLevelCopy.of(request.selectedKeywords(),
+        countTopLevelCopy(TopLevelCopy.of(request.keywordAssignment(),
                 PlannerKeywords.fromContent(planner.content().json()).asSet()));
         return new SaveOutcome.Acknowledged(planner);
     }

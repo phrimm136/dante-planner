@@ -131,6 +131,10 @@ final class HeldConnection {
 
         record Closed(List<CompletableFuture<StatefulRedisConnection<String, String>>> inFlight) implements State {
 
+            public Closed {
+                inFlight = List.copyOf(inFlight);
+            }
+
             @Override
             public State afterPingFailure(CompletableFuture<StatefulRedisConnection<String, String>> pinged) {
                 return this;

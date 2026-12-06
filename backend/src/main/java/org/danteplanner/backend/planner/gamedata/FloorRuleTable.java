@@ -21,7 +21,12 @@ public record FloorRuleTable(
         Map<MDCategory, CategoryFloors> categories,
         Map<RuleName, Set<Stage>> rules) {
 
-    public record CategoryFloors(int floorCount, List<Set<Integer>> difficulties) {}
+    public record CategoryFloors(int floorCount, List<Set<Integer>> difficulties) {
+
+        public CategoryFloors {
+            difficulties = List.copyOf(difficulties);
+        }
+    }
 
     public enum RuleName {
         EVERY_FLOOR_PRESENT("everyFloorPresent"),
@@ -134,7 +139,7 @@ public record FloorRuleTable(
         for (int index = 0; index < difficulties.size(); index++) {
             floors.add(parseDifficultySet(path + "." + DIFFICULTIES + "[" + index + "]", difficulties.path(index)));
         }
-        return new CategoryFloors(floorCount.asInt(), List.copyOf(floors));
+        return new CategoryFloors(floorCount.asInt(), floors);
     }
 
     private static Set<Integer> parseDifficultySet(String path, JsonNode node) {

@@ -201,6 +201,10 @@ public class RateLimitStore implements ProxyManager<byte[]>, RoleConnector, Auto
 
         record Closed(List<Connection> held) implements State {
 
+            public Closed {
+                held = List.copyOf(held);
+            }
+
             @Override
             public State closed() {
                 return this;

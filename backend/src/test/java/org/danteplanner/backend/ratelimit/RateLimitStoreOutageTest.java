@@ -15,6 +15,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import org.danteplanner.backend.auth.controller.AuthController;
 import org.danteplanner.backend.planner.controller.PublishedPlannerController;
+import org.danteplanner.backend.planner.precondition.CatalogReadValidator;
 import org.danteplanner.backend.planner.repository.CatalogPageSql;
 import org.danteplanner.backend.planner.repository.PlannerCatalogRepository;
 import org.danteplanner.backend.planner.service.PublishedPlannerQueryService;
@@ -381,7 +382,7 @@ class RateLimitStoreOutageTest {
                 null,
                 frontendProperties);
         PublishedPlannerQueryService queryService = new PublishedPlannerQueryService(
-                null, catalogRepository, null, null, null, null, null, null, null, Clock.systemUTC());
+                null, catalogRepository, null, null, null, null, null, null, new CatalogReadValidator(), Clock.systemUTC());
         PublishedPlannerController publishedPlannerController = new PublishedPlannerController(
                 queryService, securityProperties, deviceIdResolver);
 

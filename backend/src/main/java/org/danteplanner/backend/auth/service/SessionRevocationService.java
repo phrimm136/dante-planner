@@ -29,6 +29,10 @@ public class SessionRevocationService implements SessionEndHandler {
     private final SessionStreamEnder sessionStreamEnder;
 
     private record TokenRevocations(Long userId, List<LogoutRevocation> revocations) {
+
+        private TokenRevocations {
+            revocations = List.copyOf(revocations);
+        }
     }
 
     public void logout(List<SessionToken> tokens, UUID deviceId) {

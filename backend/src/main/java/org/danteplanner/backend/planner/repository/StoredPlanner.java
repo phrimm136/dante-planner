@@ -48,6 +48,10 @@ public record StoredPlanner(
             Device device,
             Instant lastModifiedAt) {
 
+        public StoredContent {
+            keywords = Set.copyOf(keywords);
+        }
+
         private static StoredContent of(ContentWrite write) {
             return new StoredContent(write.title(), write.status(), write.category(), write.keywords(),
                     write.json(), write.schemaVersion(), write.gameContentVersion(), write.syncVersion(),
@@ -67,7 +71,7 @@ public record StoredPlanner(
             @Nullable Instant takenDownAt, boolean hiddenFromRecommended, @Nullable Long hiddenBy,
             @Nullable String hiddenReason, @Nullable Instant hiddenAt) {
         this(id, userId, plannerType, createdAt,
-                new StoredContent(title, status, category, keywords == null ? Set.of() : Set.copyOf(keywords), json,
+                new StoredContent(title, status, category, keywords == null ? Set.of() : keywords, json,
                         schemaVersion, gameContentVersion, syncVersion, Device.of(deviceId), lastModifiedAt),
                 published ? Publication.listed(id, firstPublishedAt) : Publication.unlisted(firstPublishedAt),
                 ownerNotifications,

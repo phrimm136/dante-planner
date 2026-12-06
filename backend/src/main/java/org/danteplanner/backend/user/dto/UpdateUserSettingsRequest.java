@@ -3,7 +3,7 @@ package org.danteplanner.backend.user.dto;
 import org.jspecify.annotations.Nullable;
 
 import org.danteplanner.backend.shared.dto.NotificationSetting;
-import org.danteplanner.backend.user.dto.SettingsChange.Assignment;
+import org.danteplanner.backend.shared.failure.Assignment;
 
 public record UpdateUserSettingsRequest(
     @Nullable Boolean syncEnabled,

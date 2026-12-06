@@ -92,7 +92,7 @@ class HistoryRecorderTest {
         Path file = directory.resolve("history.jsonl");
         AtomicLong clock = new AtomicLong();
         String publicView = MAPPER.writeValueAsString(
-                PublishedPlannerDetailResponse.builder().id(KEY).syncVersion(4).build());
+                PublishedPlannerDetailResponse.builder().id(KEY).selectedKeywords(Set.of()).syncVersion(4).build());
         String key = KEY.toString();
 
         try (HistoryRecorder recorder = new HistoryRecorder(Files.newBufferedWriter(file), clock::incrementAndGet)) {

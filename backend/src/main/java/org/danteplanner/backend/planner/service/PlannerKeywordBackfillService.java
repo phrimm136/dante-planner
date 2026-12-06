@@ -144,6 +144,10 @@ public class PlannerKeywordBackfillService {
         }
 
         record Stale(List<Correction> corrections) implements RowState {
+
+            public Stale {
+                corrections = List.copyOf(corrections);
+            }
         }
 
         static RowState of(PublishState publication, KeywordColumn derived, KeywordColumn column,

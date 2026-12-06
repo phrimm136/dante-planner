@@ -3,10 +3,9 @@ package org.danteplanner.backend.planner.dto;
 import org.danteplanner.backend.shared.entity.ContentEntityType;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Collections;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 public record CatalogQuery(
         Shelf shelf,
@@ -17,7 +16,7 @@ public record CatalogQuery(
 
     public CatalogQuery {
         keywords = List.copyOf(keywords);
-        entityFilters = normalize(entityFilters);
+        entityFilters = Map.copyOf(nonEmpty(entityFilters));
     }
 
     public enum Shelf {
@@ -42,14 +41,9 @@ public record CatalogQuery(
         }
     }
 
-    private static Map<ContentEntityType, List<String>> normalize(
-            Map<ContentEntityType, List<String>> filters) {
-        Map<ContentEntityType, List<String>> byType = new EnumMap<>(ContentEntityType.class);
-        filters.forEach((type, ids) -> {
-            if (!ids.isEmpty()) {
-                byType.put(type, List.copyOf(ids));
-            }
-        });
-        return Collections.unmodifiableMap(byType);
+    private static Map<ContentEntityType, List<String>> nonEmpty(Map<ContentEntityType, List<String>> filters) {
+        return filters.entrySet().stream()
+                .filter(filter -> !filter.getValue().isEmpty())
+                .collect(Collectors.toMap(Map.Entry::getKey, filter -> List.copyOf(filter.getValue())));
     }
 }

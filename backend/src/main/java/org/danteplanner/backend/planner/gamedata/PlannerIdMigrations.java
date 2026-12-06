@@ -56,8 +56,8 @@ public record PlannerIdMigrations(Map<Kind, Map<String, String>> renames, Map<Ki
     public static final PlannerIdMigrations EMPTY = new PlannerIdMigrations(Map.of(), Map.of());
 
     public PlannerIdMigrations {
-        renames = copyRenames(renames);
-        drops = copyDrops(drops);
+        renames = Map.copyOf(copyRenames(renames));
+        drops = Map.copyOf(copyDrops(drops));
     }
 
     public static PlannerIdMigrations parse(JsonNode root) {
@@ -307,12 +307,12 @@ public record PlannerIdMigrations(Map<Kind, Map<String, String>> renames, Map<Ki
     private static Map<Kind, Map<String, String>> copyRenames(Map<Kind, Map<String, String>> source) {
         Map<Kind, Map<String, String>> copy = new EnumMap<>(Kind.class);
         source.forEach((kind, map) -> copy.put(kind, Map.copyOf(map)));
-        return Map.copyOf(copy);
+        return copy;
     }
 
     private static Map<Kind, Set<String>> copyDrops(Map<Kind, Set<String>> source) {
         Map<Kind, Set<String>> copy = new EnumMap<>(Kind.class);
         source.forEach((kind, set) -> copy.put(kind, Set.copyOf(set)));
-        return Map.copyOf(copy);
+        return copy;
     }
 }

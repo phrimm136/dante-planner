@@ -234,6 +234,25 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         }
 
         @Test
+        void createPlanner_WhenSelectedKeywordsHoldANull_Returns400AndWritesNothing() throws Exception {
+            UpsertPlannerRequest request = UpsertRequests.draft().selectedKeywords(java.util.Set.of("Burst")).build();
+            String body = objectMapper.writeValueAsString(request)
+                    .replace("\"selectedKeywords\":[\"Burst\"]", "\"selectedKeywords\":[\"Burst\",null]");
+            assertThat(body).contains("[\"Burst\",null]");
+
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
+                            .cookie(session())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                    .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(
+                            "Planner keywords must not be null")));
+
+            assertThat(plannerRepository.findAggregate(UUID.fromString(request.id()))).isEmpty();
+        }
+
+        @Test
         void createPlanner_WhenMissingContent_Returns400() throws Exception {
             UpsertPlannerRequest request = UpsertRequests.draft().content(null).build();
 

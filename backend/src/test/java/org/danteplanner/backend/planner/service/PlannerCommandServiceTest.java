@@ -19,6 +19,7 @@ import org.danteplanner.backend.planner.entity.PlannerContent;
 import org.danteplanner.backend.planner.entity.PlannerStatus;
 import org.danteplanner.backend.planner.repository.ContentWrite;
 import org.danteplanner.backend.planner.repository.PlannerContentRepository;
+import org.danteplanner.backend.shared.failure.Assignment;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclarations;
 import org.danteplanner.backend.support.MockCalls;
 import org.danteplanner.backend.support.OwnershipRows;
@@ -950,6 +951,30 @@ class PlannerCommandServiceTest {
             assertThat(result.planner().content().syncVersion()).isEqualTo(storedVersion);
             assertThat(result.planner().content().keywords()).isEqualTo(java.util.Set.of("Sinking"));
             verify(contentRepository, never()).replaceAtVersion(any(), anyLong(), any());
+        }
+    }
+
+    @Nested
+    class TopLevelCopyTests {
+
+        private static final java.util.Set<String> DERIVED = java.util.Set.of("Sinking");
+
+        @Test
+        void topLevelCopy_WhenTheRequestKeepsTheKeywords_IsAbsent() {
+            assertThat(PlannerCommandService.TopLevelCopy.of(new Assignment.Keep<>(), DERIVED))
+                    .isEqualTo(PlannerCommandService.TopLevelCopy.ABSENT);
+        }
+
+        @Test
+        void topLevelCopy_WhenTheAssignedKeywordsEqualTheDerivedOnes_Matches() {
+            assertThat(PlannerCommandService.TopLevelCopy.of(new Assignment.Assign<>(java.util.Set.of("Sinking")), DERIVED))
+                    .isEqualTo(PlannerCommandService.TopLevelCopy.MATCH);
+        }
+
+        @Test
+        void topLevelCopy_WhenTheAssignedKeywordsDifferFromTheDerivedOnes_Mismatches() {
+            assertThat(PlannerCommandService.TopLevelCopy.of(new Assignment.Assign<>(java.util.Set.of("Burst")), DERIVED))
+                    .isEqualTo(PlannerCommandService.TopLevelCopy.MISMATCH);
         }
     }
 

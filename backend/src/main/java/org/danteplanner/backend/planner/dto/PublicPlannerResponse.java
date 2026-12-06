@@ -31,7 +31,7 @@ public record PublicPlannerResponse(
     long commentCount
 ) {
     public PublicPlannerResponse {
-        selectedKeywords = selectedKeywords == null ? Set.of() : Set.copyOf(selectedKeywords);
+        selectedKeywords = Set.copyOf(selectedKeywords);
     }
 
     @JsonProperty("isBookmarked")

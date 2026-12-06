@@ -46,6 +46,10 @@ public class SecurityProperties {
     @Parsed
     public record TrustedProxies(List<IpAddressMatcher> ranges) {
 
+        public TrustedProxies {
+            ranges = List.copyOf(ranges);
+        }
+
         public static TrustedProxies parse(String commaSeparated) {
             return new TrustedProxies(Arrays.stream(commaSeparated.split(","))
                     .map(String::trim)
