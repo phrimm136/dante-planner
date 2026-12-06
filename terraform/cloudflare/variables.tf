@@ -34,28 +34,14 @@ variable "api_hostname" {
   default     = "api.dante-planner.com"
 }
 
-variable "regions" {
+variable "compose_origin" {
   description = <<-EOT
-    One entry per region, each with the origin cloudflared forwards to.
-
-    The origin is a Traefik, not the backend Service. Traefik terminates TLS with the origin-tls
-    certificate, which is why the service is https and why origin_server_name below must match
-    that certificate.
-
-    Before a region's edge cutover (ADR 598) the origin is the legacy hostNetwork Traefik, which
-    has no Service, so deploy/chart/templates/cloudflared.yaml shares its host network and reaches
-    it on the loopback (https://localhost:443). After it, the origin is the traefik-edge Service,
-    https://traefik-edge.danteplanner.svc.cluster.local:443, which both the legacy cloudflared
-    (ClusterFirstWithHostNet) and cloudflared-edge resolve. The origin is one value per tunnel, so
-    it moves before cloudflared-edge joins.
+    An origin that is not a fleet: every tunnel forwards here instead of to the Traefik the chart
+    values select (regions.tf). Set only for the docker-compose edge test (docker-compose.edge.yml),
+    whose cloudflared runs in the compose network beside nginx; a fleet leaves it null.
   EOT
-  type = map(object({
-    origin_service = string
-  }))
-  default = {
-    oregon = { origin_service = "https://localhost:443" }
-    seoul  = { origin_service = "https://localhost:443" }
-  }
+  type        = string
+  default     = null
 }
 
 variable "origin_server_name" {
@@ -136,15 +122,14 @@ variable "enable_load_balancer" {
 
 variable "extra_ingress" {
   description = <<-EOT
-    Region -> additional hostname routes appended to that region's tunnel ingress ahead of the
+    Region -> additional hostnames appended to that region's tunnel ingress ahead of the
     catch-all. Each hostname also gets a proxied DNS record at that region's tunnel, which is
-    what makes it a deterministic region pin. The service normally stays the region's origin_service;
-    routing is carried by the per-entry Host header while SNI stays origin_server_name, so the
-    origin certificate never needs to name these hosts.
+    what makes it a deterministic region pin. A pin forwards to the region's own origin
+    (regions.tf); routing is carried by the per-entry Host header while SNI stays
+    origin_server_name, so the origin certificate never needs to name these hosts.
   EOT
   type = map(list(object({
     hostname = string
-    service  = string
   })))
   default = {}
 }

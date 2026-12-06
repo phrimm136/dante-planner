@@ -34,7 +34,7 @@ locals {
 }
 
 resource "cloudflare_load_balancer_pool" "region" {
-  for_each = { for region, config in var.regions : region => config if var.enable_load_balancer }
+  for_each = { for region, config in local.regions : region => config if var.enable_load_balancer }
 
   account_id      = var.account_id
   name            = "${var.name_prefix}-${each.key}"

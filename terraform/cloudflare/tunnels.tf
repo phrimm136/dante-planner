@@ -2,7 +2,7 @@
 # the fleet needs no public inbound for it.
 
 resource "cloudflare_zero_trust_tunnel_cloudflared" "region" {
-  for_each = var.regions
+  for_each = local.regions
 
   account_id = var.account_id
   name       = "${var.name_prefix}-${each.key}"
@@ -17,7 +17,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared" "region" {
 }
 
 resource "cloudflare_zero_trust_tunnel_cloudflared_config" "region" {
-  for_each = var.regions
+  for_each = local.regions
 
   account_id = var.account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.region[each.key].id
@@ -39,7 +39,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "region" {
       [
         for extra in lookup(var.extra_ingress, each.key, []) : {
           hostname = extra.hostname
-          service  = extra.service
+          service  = each.value.origin_service
 
           origin_request = {
             origin_server_name = var.origin_server_name
@@ -61,7 +61,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "region" {
 
 # The provider does not expose the token on the tunnel resource; it is served by its own data source.
 data "cloudflare_zero_trust_tunnel_cloudflared_token" "region" {
-  for_each = var.regions
+  for_each = local.regions
 
   account_id = var.account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.region[each.key].id
