@@ -24,7 +24,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 
 /**
  * Integration tests for security boundaries that controller tests cannot reach.
@@ -150,7 +150,7 @@ class SecurityIT extends SharedMySqlContainerSupport {
         void adminEndpoint_WhenRegularUser_Returns403() throws Exception {
             StoredPlanner planner = TestDataFactory.createTestPlanner(plannerSeeds, regularUser, true);
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", planner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", planner.id()).with(withAllowedOrigin())
                             .cookie(regularUserCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Test reason for hiding planner\"}"))
@@ -161,7 +161,7 @@ class SecurityIT extends SharedMySqlContainerSupport {
         void adminEndpoint_WhenAdminUser_Returns200() throws Exception {
             StoredPlanner planner = TestDataFactory.createTestPlanner(plannerSeeds, regularUser, true);
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", planner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", planner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Test reason for hiding planner\"}"))

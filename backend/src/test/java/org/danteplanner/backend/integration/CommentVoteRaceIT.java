@@ -52,7 +52,7 @@ import org.danteplanner.backend.user.repository.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -136,7 +136,7 @@ class CommentVoteRaceIT extends SharedMySqlContainerSupport {
 
         List<ILoggingEvent> logged = LogCapture.during(() -> {
             try {
-                AuthCookies.performAuthed(mockMvc, post("/api/comments/{id}/upvote", comment).with(withCsrf()),
+                AuthCookies.performAuthed(mockMvc, post("/api/comments/{id}/upvote", comment).with(withAllowedOrigin()),
                                 TestDataFactory.generateAccessToken(jwtTokenService, first))
                         .andExpect(status().isConflict())
                         .andExpect(jsonPath("$.code").value("VOTE_ALREADY_EXISTS"))

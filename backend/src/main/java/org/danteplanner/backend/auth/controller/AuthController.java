@@ -86,10 +86,6 @@ public class AuthController {
         return redirect(authorizationUrl);
     }
 
-    /**
-     * The {@code csrf} cookie is ensured by {@link org.danteplanner.backend.shared.security.CsrfDoubleSubmitFilter}
-     * on this GET response.
-     */
     @RateLimited(value = RateLimitPolicy.AUTH, denial = RateLimitDenial.REDIRECT_LOGIN)
     @GetMapping("/google/callback")
     public ResponseEntity<Void> googleCallback(

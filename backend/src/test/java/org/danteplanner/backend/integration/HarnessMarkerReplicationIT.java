@@ -36,7 +36,7 @@ import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
@@ -127,7 +127,7 @@ class HarnessMarkerReplicationIT extends ReplicaRoutingHarnessSupport {
     }
 
     private void create(Cookie[] owner, UUID plannerId) throws Exception {
-        MvcResult result = mockMvc.perform(put(PLANNERS + plannerId).with(withCsrf())
+        MvcResult result = mockMvc.perform(put(PLANNERS + plannerId).with(withAllowedOrigin())
                         .contentType(APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 UpsertRequests.draft().id(plannerId.toString()).title("marker replication").build()))

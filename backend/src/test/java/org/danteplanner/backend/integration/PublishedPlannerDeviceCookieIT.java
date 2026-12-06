@@ -89,6 +89,20 @@ class PublishedPlannerDeviceCookieIT extends SharedMySqlContainerSupport {
     }
 
     @Test
+    void publishedDetail_WhenPublicCallerWithoutCookiesArrivesThroughTheEdge_SetsNoCookieAtAll() throws Exception {
+        MockHttpServletResponse response = mockMvc.perform(get("/api/planner/md/published/{id}", plannerId)
+                        .with(request -> {
+                            request.setRemoteAddr(TRUSTED_PROXY_IP);
+                            return request;
+                        })
+                        .header("CF-Connecting-IP", PUBLIC_CLIENT_IP))
+                .andExpect(status().isOk())
+                .andReturn().getResponse();
+
+        assertThat(response.getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
+    }
+
+    @Test
     void publishedDetail_WhenLoopbackPeerHasNoCookie_MintsOneAndChargesItsDeviceBucket() throws Exception {
         MockHttpServletResponse response = mockMvc.perform(get("/api/planner/md/published/{id}", plannerId)
                         .with(request -> {

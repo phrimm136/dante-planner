@@ -5,8 +5,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 
-import org.danteplanner.backend.shared.security.CsrfDoubleSubmitFilter;
-
 public final class RequestHeaders {
 
     private static final String X_FORWARDED_FOR = "X-Forwarded-For";
@@ -27,7 +25,7 @@ public final class RequestHeaders {
         return request.getHeader(CF_CONNECTING_IP);
     }
 
-    public static @Nullable String csrfToken(HttpServletRequest request) {
-        return request.getHeader(CsrfDoubleSubmitFilter.CSRF_HEADER);
+    public static @Nullable String origin(HttpServletRequest request) {
+        return request.getHeader(HttpHeaders.ORIGIN);
     }
 }

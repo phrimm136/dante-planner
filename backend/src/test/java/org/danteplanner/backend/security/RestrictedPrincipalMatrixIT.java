@@ -40,7 +40,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 
 /**
  * A ban withdraws distribution, never possession.
@@ -172,7 +172,7 @@ class RestrictedPrincipalMatrixIT extends SharedMySqlContainerSupport {
     private MockHttpServletRequestBuilder request(Endpoint endpoint, String path, String body, Cookie principal) {
         return MockMvcRequestBuilders.request(
                         org.springframework.http.HttpMethod.valueOf(endpoint.method()), path)
-                .with(withCsrf())
+                .with(withAllowedOrigin())
                 .cookie(principal)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body == null ? "{}" : body);

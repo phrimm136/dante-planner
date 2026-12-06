@@ -46,7 +46,7 @@ import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -337,7 +337,7 @@ class TwoRegionHarnessIT extends ReplicaRoutingHarnessSupport {
             throws Exception {
         UpsertPlannerRequest request = UpsertRequests.draft().id(plannerId.toString()).title(title).build();
         String path = plannerPath(plannerId) + (overwrite ? "?force=true" : "");
-        return target.perform(put(path).with(withCsrf())
+        return target.perform(put(path).with(withAllowedOrigin())
                 .cookie(session.auth(), session.device())
                 .contentType(APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));

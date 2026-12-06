@@ -26,7 +26,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @ActiveProfiles("it")
@@ -106,7 +106,7 @@ class AuthControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void appleCallback_WhenNotImplemented_Returns400() throws Exception {
-            mockMvc.perform(post("/api/auth/apple/callback").with(withCsrf())
+            mockMvc.perform(post("/api/auth/apple/callback").with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"code\":\"apple-code\",\"provider\":\"apple\",\"codeVerifier\":\"verifier\"}"))
                     .andExpect(status().isBadRequest());

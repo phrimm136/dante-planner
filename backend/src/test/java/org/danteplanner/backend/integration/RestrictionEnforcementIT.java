@@ -64,7 +64,7 @@ import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -284,12 +284,12 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
     @Test
     void subscriptionRequests_WhenSentByAGuest_Return401() throws Exception {
         for (MockHttpServletRequestBuilder request : subscriptionRequests(publishedPlanner.id())) {
-            mockMvc.perform(request.with(withCsrf())).andExpect(status().isUnauthorized());
+            mockMvc.perform(request.with(withAllowedOrigin())).andExpect(status().isUnauthorized());
         }
     }
 
     @Test
-    void subscriptionRequests_WhenSentWithoutACsrfToken_Return403AndWriteNoRow() throws Exception {
+    void subscriptionRequests_WhenSentWithoutAnOrigin_Return403AndWriteNoRow() throws Exception {
         User reader = reader();
         for (MockHttpServletRequestBuilder request : subscriptionRequests(publishedPlanner.id())) {
             mockMvc.perform(request.cookie(AuthCookies.accessToken(
@@ -630,7 +630,7 @@ class RestrictionEnforcementIT extends SharedMySqlContainerSupport {
     }
 
     private ResultActions perform(MockHttpServletRequestBuilder request, User principal) throws Exception {
-        return mockMvc.perform(request.with(withCsrf())
+        return mockMvc.perform(request.with(withAllowedOrigin())
                 .cookie(cookieOf(principal))
                 .contentType(MediaType.APPLICATION_JSON));
     }

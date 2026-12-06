@@ -66,7 +66,7 @@ import org.danteplanner.backend.user.service.UserAccountLifecycleService;
 import org.danteplanner.backend.user.service.UserService;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -647,7 +647,7 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
         Set<FreshnessScope> candidates = candidates(owner, plannerId);
         Map<String, Map<String, String>> before = markers(candidates);
 
-        mockMvc.perform(put(PLANNERS + plannerId + "?force=true").with(withCsrf())
+        mockMvc.perform(put(PLANNERS + plannerId + "?force=true").with(withAllowedOrigin())
                         .contentType(APPLICATION_JSON)
                         .content("{\"title\":\"no planner type or content\"}")
                         .cookie(owner.cookies()))
@@ -940,7 +940,7 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
 
     private MvcResult perform(MockHttpServletRequestBuilder request) throws Exception {
         writeCapture.forget();
-        MvcResult result = mockMvc.perform(request.with(withCsrf())).andReturn();
+        MvcResult result = mockMvc.perform(request.with(withAllowedOrigin())).andReturn();
         assertThat(result.getResponse().getStatus())
                 .as("%s %s answered %s", result.getRequest().getMethod(), result.getRequest().getRequestURI(),
                         result.getResponse().getContentAsString())

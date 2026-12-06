@@ -54,10 +54,10 @@ test('a route nothing serves answers a problem body', async ({ request }) => {
   }
 })
 
-test('a write without the csrf header is refused with its own code', async ({ request }) => {
+test('a write without an origin is refused with its own code', async ({ request }) => {
   const response = await request.post('/api/auth/logout')
 
-  await expectProblem(response, 403, 'CSRF_TOKEN_INVALID')
+  await expectProblem(response, 403, 'CROSS_ORIGIN_WRITE_REFUSED')
 })
 
 test('an unauthenticated read of a protected route answers a problem body', async ({ request }) => {

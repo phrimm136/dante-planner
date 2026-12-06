@@ -29,7 +29,7 @@ import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -107,7 +107,7 @@ class PlannerPublishMigrationIT extends ExclusiveDatabaseSupport {
 
         String body = mockMvc.perform(post("/api/planner/md/{id}/publish", planner.id())
                         .cookie(AuthCookies.accessToken(token))
-                        .with(withCsrf()))
+                        .with(withAllowedOrigin()))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 

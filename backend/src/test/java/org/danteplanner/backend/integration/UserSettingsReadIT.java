@@ -19,7 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.danteplanner.backend.support.AuthCookies.performAuthed;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -100,7 +100,7 @@ class UserSettingsReadIT extends SharedMySqlContainerSupport {
                         + "VALUES (?, false, false, true, true, false)",
                 user.getId());
 
-        performAuthed(mockMvc, put("/api/user/settings").with(withCsrf())
+        performAuthed(mockMvc, put("/api/user/settings").with(withAllowedOrigin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"syncEnabled\":true}"), token)
                 .andExpect(status().isOk())

@@ -37,7 +37,7 @@ import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -182,7 +182,7 @@ class NotificationReadRaceIT extends ExclusiveDatabaseSupport {
 
     private MockHttpServletResponse answered(MockHttpServletRequestBuilder request) {
         try {
-            return AuthCookies.performAuthed(mockMvc, request.with(withCsrf()), token).andReturn().getResponse();
+            return AuthCookies.performAuthed(mockMvc, request.with(withAllowedOrigin()), token).andReturn().getResponse();
         } catch (Exception e) {
             throw new AssertionError(e);
         }

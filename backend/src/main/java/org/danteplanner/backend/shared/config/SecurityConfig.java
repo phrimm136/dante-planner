@@ -3,7 +3,7 @@ package org.danteplanner.backend.shared.config;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.danteplanner.backend.shared.security.ChainAuthenticationFilter;
-import org.danteplanner.backend.shared.security.CsrfDoubleSubmitFilter;
+import org.danteplanner.backend.shared.security.CrossOriginWriteFilter;
 import org.danteplanner.backend.shared.security.CustomAuthenticationEntryPoint;
 import org.danteplanner.backend.shared.security.MdcLoggingFilter;
 import org.danteplanner.backend.shared.security.ProblemAccessDeniedHandler;
@@ -30,7 +30,7 @@ import java.util.List;
 @EnableWebSecurity
 public class SecurityConfig {
 
-    private final CsrfDoubleSubmitFilter csrfDoubleSubmitFilter;
+    private final CrossOriginWriteFilter crossOriginWriteFilter;
     private final ChainAuthenticationFilter authenticationFilter;
     private final MdcLoggingFilter mdcLoggingFilter;
     private final CustomAuthenticationEntryPoint authenticationEntryPoint;
@@ -46,9 +46,9 @@ public class SecurityConfig {
      * time ahead of the Spring Security chain and outside its ordering.
      */
     @Bean
-    public FilterRegistrationBean<CsrfDoubleSubmitFilter> csrfFilterRegistration(
-            CsrfDoubleSubmitFilter filter) {
-        FilterRegistrationBean<CsrfDoubleSubmitFilter> bean = new FilterRegistrationBean<>(filter);
+    public FilterRegistrationBean<CrossOriginWriteFilter> crossOriginWriteFilterRegistration(
+            CrossOriginWriteFilter filter) {
+        FilterRegistrationBean<CrossOriginWriteFilter> bean = new FilterRegistrationBean<>(filter);
         bean.setEnabled(false);
         return bean;
     }
@@ -111,7 +111,7 @@ public class SecurityConfig {
             })
 
             .addFilterBefore(authenticationFilter, UsernamePasswordAuthenticationFilter.class)
-            .addFilterBefore(csrfDoubleSubmitFilter, authenticationFilter.getClass())
+            .addFilterBefore(crossOriginWriteFilter, authenticationFilter.getClass())
             .addFilterAfter(mdcLoggingFilter, authenticationFilter.getClass())
 
             .headers(headers -> headers

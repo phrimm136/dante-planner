@@ -81,7 +81,7 @@ anywhere, so it pins a client to a region without a public bypass of health-base
 
 ```
  servlet container
-   └─ CsrfDoubleSubmitFilter        shared/security/    unsafe methods need header==cookie
+   └─ CrossOriginWriteFilter        shared/security/    unsafe methods need an allowed Origin
         └─ JwtAuthenticationFilter  shared/security/    reads access token from COOKIE,
         │                                               consults TokenBlacklistService (auth Redis)
         └─ MdcLoggingFilter

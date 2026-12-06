@@ -63,7 +63,7 @@ import java.util.stream.StreamSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -177,7 +177,7 @@ class PublishedPlannerSplitReadIT extends SharedMySqlContainerSupport {
         LocalDate before = LocalDate.now(ZoneOffset.UTC);
 
         for (int i = 0; i < 2; i++) {
-            mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withAllowedOrigin())
                             .cookie(authOf(viewer)))
                     .andExpect(status().isNoContent());
         }
@@ -200,7 +200,7 @@ class PublishedPlannerSplitReadIT extends SharedMySqlContainerSupport {
         UUID plannerId = published.id();
         LocalDate before = LocalDate.now(ZoneOffset.UTC);
 
-        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withCsrf())
+        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withAllowedOrigin())
                         .with(request -> {
                             request.setRemoteAddr("203.0.113.7");
                             return request;
@@ -219,7 +219,7 @@ class PublishedPlannerSplitReadIT extends SharedMySqlContainerSupport {
         UUID plannerId = published.id();
         int before = viewCountOf(plannerId);
 
-        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withCsrf())
+        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withAllowedOrigin())
                         .cookie(authOf(viewer)))
                 .andExpect(status().isNoContent());
         viewCountFlushJob.flush();
@@ -341,7 +341,7 @@ class PublishedPlannerSplitReadIT extends SharedMySqlContainerSupport {
                     .andExpect(jsonPath("$.detail").value(detail));
         }
         LocalDate before = LocalDate.now(ZoneOffset.UTC);
-        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withCsrf())
+        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withAllowedOrigin())
                         .cookie(authOf(viewer)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("PLANNER_NOT_FOUND"))
@@ -356,7 +356,7 @@ class PublishedPlannerSplitReadIT extends SharedMySqlContainerSupport {
     void viewCount_WhenAnonymous_Returns204AndBuffersTheView() throws Exception {
         UUID plannerId = published.id();
 
-        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withCsrf())
+        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withAllowedOrigin())
                         .cookie(AuthCookies.freshDeviceId()))
                 .andExpect(status().isNoContent());
 
@@ -390,7 +390,7 @@ class PublishedPlannerSplitReadIT extends SharedMySqlContainerSupport {
         String poison = "not-a-batch-id-" + UUID.randomUUID();
         redisTemplate.opsForSet().add(BATCHES_KEY, poison);
         try {
-            mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withAllowedOrigin())
                             .cookie(authOf(viewer)))
                     .andExpect(status().isNoContent());
             int before = viewCountOf(plannerId);
@@ -416,7 +416,7 @@ class PublishedPlannerSplitReadIT extends SharedMySqlContainerSupport {
     @Test
     void splitEndpoints_WhenTakenDownByModerator_AnswerTheDetailReadNotFound() throws Exception {
         User moderator = TestDataFactory.createModerator(userRepository, "split-read-moderator@example.com");
-        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", published.id()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", published.id()).with(withAllowedOrigin())
                         .cookie(authOf(moderator))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"Content violates community guidelines\"}"))
@@ -447,7 +447,7 @@ class PublishedPlannerSplitReadIT extends SharedMySqlContainerSupport {
                     .andExpect(jsonPath("$.detail").value(detail));
         }
         LocalDate before = LocalDate.now(ZoneOffset.UTC);
-        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withCsrf())
+        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withAllowedOrigin())
                         .cookie(authOf(viewer)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("PLANNER_NOT_FOUND"))
@@ -468,13 +468,13 @@ class PublishedPlannerSplitReadIT extends SharedMySqlContainerSupport {
         UUID deviceId = UUID.randomUUID();
         Cookie device = AuthCookies.deviceId(deviceId);
         String viewRecordKey = "device:" + deviceId + ":view-record";
-        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", published.id()).with(withCsrf())
+        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", published.id()).with(withAllowedOrigin())
                         .cookie(device))
                 .andExpect(status().isNoContent());
         assertThat(availableTokens(viewRecordKey, VIEW_RECORD_CAPACITY)).isEqualTo(VIEW_RECORD_CAPACITY - 1);
         bucket(viewRecordKey, VIEW_RECORD_CAPACITY).tryConsumeAsMuchAsPossible();
 
-        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", published.id()).with(withCsrf())
+        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", published.id()).with(withAllowedOrigin())
                         .cookie(device))
                 .andExpect(status().isTooManyRequests());
 

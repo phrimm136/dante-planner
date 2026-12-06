@@ -26,7 +26,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -93,7 +93,7 @@ class CausalReadIT extends ReplicaRoutingHarnessSupport {
         Session user = session("causal-logout-");
         writeCapture.forget();
 
-        mockMvc.perform(post("/api/auth/logout").with(withCsrf()).cookie(user.auth(), user.device()))
+        mockMvc.perform(post("/api/auth/logout").with(withAllowedOrigin()).cookie(user.auth(), user.device()))
                 .andExpect(status().is2xxSuccessful());
 
         assertThat(writeCapture.taken()).isEmpty();
@@ -125,7 +125,7 @@ class CausalReadIT extends ReplicaRoutingHarnessSupport {
 
     private void save(Session author, UUID plannerId, String title) throws Exception {
         UpsertPlannerRequest request = UpsertRequests.draft().id(plannerId.toString()).title(title).build();
-        mockMvc.perform(put("/api/planner/md/" + plannerId + "?force=true").with(withCsrf())
+        mockMvc.perform(put("/api/planner/md/" + plannerId + "?force=true").with(withAllowedOrigin())
                         .cookie(author.auth(), author.device())
                         .contentType(APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))

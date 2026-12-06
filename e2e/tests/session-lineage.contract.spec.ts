@@ -21,7 +21,6 @@ test.afterAll(closeSeedPool)
 
 const ACCESS = 'accessToken'
 const REFRESH = 'refreshToken'
-const CSRF = 'csrf'
 
 async function probe(cookies: string): Promise<{ status: number; body: string; raw: string[] }> {
   const context = await playwrightRequest.newContext({
@@ -75,16 +74,11 @@ test('a refresh token rotates on use and dies with its family at logout', async 
     expect(rotatedRefresh).not.toBe(refresh)
     expect(rotatedAccess, 'no new access token rode the refresh').not.toBeNull()
 
-    // Logout needs the csrf pair, minted on any prior response.
-    const csrfBootstrap = await probe(`${ACCESS}=${rotatedAccess}`)
-    const csrf = setCookieValue(csrfBootstrap.raw, CSRF)
-    expect(csrf, 'no csrf cookie was issued').not.toBeNull()
-
     const logoutContext = await playwrightRequest.newContext({
       baseURL: SEOUL_API,
       extraHTTPHeaders: {
-        Cookie: `${ACCESS}=${rotatedAccess}; ${REFRESH}=${rotatedRefresh}; ${CSRF}=${csrf}`,
-        'X-CSRF-Token': csrf!,
+        Cookie: `${ACCESS}=${rotatedAccess}; ${REFRESH}=${rotatedRefresh}`,
+        Origin: APP_URL,
       },
     })
     const loggedOut = await logoutContext.post('/api/auth/logout')

@@ -25,7 +25,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.danteplanner.backend.support.AuthCookies.performAuthed;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -279,7 +279,7 @@ class PlannerResponseContractIT extends SharedMySqlContainerSupport {
                 .title("Contract Upsert")
                 .syncVersion(syncVersion)
                 .build();
-        return performAuthed(mockMvc, put("/api/planner/md/{id}", id).with(withCsrf())
+        return performAuthed(mockMvc, put("/api/planner/md/{id}", id).with(withAllowedOrigin())
                         .cookie(AuthCookies.deviceId(UUID.randomUUID()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)),
@@ -303,7 +303,7 @@ class PlannerResponseContractIT extends SharedMySqlContainerSupport {
 
     @Test
     void noUpvotes_WhenBatchPulled_KeyAbsent() throws Exception {
-        performAuthed(mockMvc, post("/api/planner/md/batch").with(withCsrf())
+        performAuthed(mockMvc, post("/api/planner/md/batch").with(withAllowedOrigin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 new PlannerBatchRequest(List.of(published.id())))),

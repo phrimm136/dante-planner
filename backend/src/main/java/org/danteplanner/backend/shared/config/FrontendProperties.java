@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 
 import java.net.URI;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 
@@ -24,7 +25,7 @@ public class FrontendProperties {
     public FrontendProperties(@Value("${cors.allowed-origins}") String allowedOrigins) {
         Set<String> origins = new LinkedHashSet<>();
         for (String origin : allowedOrigins.split(",")) {
-            String trimmed = stripTrailingSlash(origin.trim());
+            String trimmed = stripTrailingSlash(origin.trim()).toLowerCase(Locale.ROOT);
             if (!trimmed.isBlank()) {
                 origins.add(trimmed);
             }
@@ -39,6 +40,10 @@ public class FrontendProperties {
 
     public String getUrl() {
         return defaultUrl;
+    }
+
+    public Set<String> getAllowedOrigins() {
+        return allowedOrigins;
     }
 
     public String resolveReturnTo(@Nullable String returnTo) {

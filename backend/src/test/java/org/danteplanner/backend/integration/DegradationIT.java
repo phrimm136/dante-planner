@@ -74,7 +74,7 @@ import org.testcontainers.utility.DockerImageName;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -518,7 +518,7 @@ class DegradationIT {
         Cookie device = AuthCookies.freshDeviceId();
         UUID seedPlannerId = UUID.randomUUID();
 
-        mockMvc.perform(put("/api/planner/md/" + seedPlannerId).with(withCsrf())
+        mockMvc.perform(put("/api/planner/md/" + seedPlannerId).with(withAllowedOrigin())
                         .cookie(auth, device)
                         .contentType(APPLICATION_JSON)
                         .content(upsertBody(seedPlannerId, "degradation-inv5-seed")))
@@ -535,7 +535,7 @@ class DegradationIT {
                 .andExpect(jsonPath("$.content").isNotEmpty());
 
         UUID writePlannerId = UUID.randomUUID();
-        mockMvc.perform(put("/api/planner/md/" + writePlannerId).with(withCsrf())
+        mockMvc.perform(put("/api/planner/md/" + writePlannerId).with(withAllowedOrigin())
                         .cookie(auth, device)
                         .contentType(APPLICATION_JSON)
                         .content(upsertBody(writePlannerId, "degradation-inv5-blocked-write")))
@@ -573,7 +573,7 @@ class DegradationIT {
         Cookie device = AuthCookies.freshDeviceId();
         UUID seedPlannerId = UUID.randomUUID();
 
-        mockMvc.perform(put("/api/planner/md/" + seedPlannerId).with(withCsrf())
+        mockMvc.perform(put("/api/planner/md/" + seedPlannerId).with(withAllowedOrigin())
                         .cookie(auth, device)
                         .contentType(APPLICATION_JSON)
                         .content(upsertBody(seedPlannerId, "degradation-blackhole-seed")))
@@ -586,7 +586,7 @@ class DegradationIT {
         try {
             long startNanos = System.nanoTime();
             UUID writePlannerId = UUID.randomUUID();
-            mockMvc.perform(put("/api/planner/md/" + writePlannerId).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/" + writePlannerId).with(withAllowedOrigin())
                             .cookie(auth, device)
                             .contentType(APPLICATION_JSON)
                             .content(upsertBody(writePlannerId, "degradation-blackhole-write")))
@@ -625,7 +625,7 @@ class DegradationIT {
 
         cutRateLimitRedis();
 
-        mockMvc.perform(put("/api/planner/md/" + plannerId).with(withCsrf())
+        mockMvc.perform(put("/api/planner/md/" + plannerId).with(withAllowedOrigin())
                         .cookie(auth, device)
                         .contentType(APPLICATION_JSON)
                         .content(upsertBody(plannerId, "degradation-f2-unmetered-during-ratelimit-outage")))
@@ -666,7 +666,7 @@ class DegradationIT {
 
         cutAuthRedis();
 
-        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withCsrf())
+        mockMvc.perform(post("/api/planner/md/published/{id}/viewcount", plannerId).with(withAllowedOrigin())
                         .cookie(AuthCookies.freshDeviceId()))
                 .andExpect(status().isNoContent());
 

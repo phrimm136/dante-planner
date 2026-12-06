@@ -37,7 +37,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @ActiveProfiles("it")
@@ -116,7 +116,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                 }
                 """;
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content(hideRequest))
@@ -134,7 +134,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                 }
                 """;
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(moderatorCookie())
                             .contentType(APPLICATION_JSON)
                             .content(hideRequest))
@@ -149,7 +149,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                 }
                 """;
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(regularUserCookie())
                             .contentType(APPLICATION_JSON)
                             .content(hideRequest))
@@ -164,7 +164,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                 }
                 """;
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .contentType(APPLICATION_JSON)
                             .content(hideRequest))
                     .andExpect(status().isUnauthorized());
@@ -178,7 +178,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                 }
                 """;
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content(hideRequest))
@@ -194,7 +194,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                 }
                 """, longReason);
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content(hideRequest))
@@ -210,7 +210,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                 }
                 """;
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content(hideRequest))
@@ -225,7 +225,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                 }
                 """;
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content(hideRequest))
@@ -245,7 +245,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
 
             Instant beforeHide = Instant.now();
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content(hideRequest))
@@ -264,7 +264,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                 }
                 """;
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content(hideRequest))
@@ -283,7 +283,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                 }
                 """, reason);
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content(hideRequest))
@@ -302,7 +302,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                 }
                 """, reason);
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content(hideRequest))
@@ -334,7 +334,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                 }
                 """;
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content(hideRequest))
@@ -356,7 +356,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                     + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
                     adminUser.getId(), "Test hide reason", testPlanner.id().toString());
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie()))
                     .andExpect(status().isOk());
 
@@ -370,7 +370,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                     + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
                     moderatorUser.getId(), "Test hide reason", testPlanner.id().toString());
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(moderatorCookie()))
                     .andExpect(status().isOk());
         }
@@ -381,7 +381,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                     + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
                     adminUser.getId(), "Test hide reason", testPlanner.id().toString());
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(regularUserCookie()))
                     .andExpect(status().isForbidden());
         }
@@ -392,7 +392,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                     + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
                     adminUser.getId(), "Test hide reason", testPlanner.id().toString());
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie()))
                     .andExpect(status().isOk());
 
@@ -406,7 +406,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                     + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
                     adminUser.getId(), "Test hide reason", testPlanner.id().toString());
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie()))
                     .andExpect(status().isOk());
 
@@ -420,7 +420,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                     + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
                     adminUser.getId(), "Test hide reason", testPlanner.id().toString());
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie()))
                     .andExpect(status().isOk());
 
@@ -434,7 +434,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                     + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
                     adminUser.getId(), "Test hide reason", testPlanner.id().toString());
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie()))
                     .andExpect(status().isOk());
 
@@ -448,7 +448,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                     + " hidden_reason = ?2, hidden_at = CURRENT_TIMESTAMP(6) WHERE planner_id = UUID_TO_BIN(?3)",
                     adminUser.getId(), "Comprehensive metadata clearing test", testPlanner.id().toString());
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie()))
                     .andExpect(status().isOk());
 
@@ -463,7 +463,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
         void unhideFromRecommended_WhenAlreadyUnhidden_IsIdempotent() throws Exception {
             assertThat(testPlanner.listing()).isEqualTo(new Listing.Listed());
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie()))
                     .andExpect(status().isOk());
 
@@ -488,7 +488,7 @@ class AdminModerationControllerIT extends SharedMySqlContainerSupport {
                     .upvotes(2)
                     .build());
 
-            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(adminCookie()))
                     .andExpect(status().isOk());
 

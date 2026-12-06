@@ -45,7 +45,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -153,7 +153,7 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
                 .build();
         mockMvc.perform(put("/api/planner/md/{id}", planner.id())
                         .cookie(AuthCookies.accessToken(token))
-                        .with(withCsrf())
+                        .with(withAllowedOrigin())
                         .contentType(APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(titleEdit)))
                 .andExpect(status().isOk());
@@ -185,7 +185,7 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
 
         mockMvc.perform(post("/api/planner/md/{id}/publish", plannerId)
                         .cookie(AuthCookies.accessToken(token))
-                        .with(withCsrf())
+                        .with(withAllowedOrigin())
                         .contentType(APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(publishRequest)))
                 .andExpect(status().isOk())
@@ -206,7 +206,7 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
 
         mockMvc.perform(post("/api/planner/md/{id}/publish", plannerId)
                         .cookie(AuthCookies.accessToken(token))
-                        .with(withCsrf())
+                        .with(withAllowedOrigin())
                         .contentType(APPLICATION_JSON)
                         .content("{\"id\":\"" + plannerId + "\",\"title\":\"No Category\"}"))
                 .andExpect(status().isBadRequest());
@@ -228,7 +228,7 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
     private ResultActions sendAs(UUID device, MockHttpServletRequestBuilder request, Object body) throws Exception {
         return mockMvc.perform(request
                 .cookie(AuthCookies.session(token, device))
-                .with(withCsrf())
+                .with(withAllowedOrigin())
                 .contentType(APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(body)));
     }
@@ -263,7 +263,7 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
                 .andExpect(status().isOk());
         String twoBody = mockMvc.perform(post("/api/planner/md/{id}/publish", throughTwoRequests)
                         .cookie(AuthCookies.session(token, device))
-                        .with(withCsrf()))
+                        .with(withAllowedOrigin()))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
@@ -350,7 +350,7 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
 
             mockMvc.perform(put("/api/planner/md/{id}", planner.id())
                             .cookie(AuthCookies.accessToken(token))
-                            .with(withCsrf())
+                            .with(withAllowedOrigin())
                             .contentType(APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(blanking)))
                     .andExpect(status().isBadRequest())
@@ -378,7 +378,7 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
 
         mockMvc.perform(put("/api/planner/md/{id}", planner.id())
                         .cookie(AuthCookies.accessToken(token))
-                        .with(withCsrf())
+                        .with(withAllowedOrigin())
                         .contentType(APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(rename)))
                 .andExpect(status().isOk());
@@ -459,7 +459,7 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
                 .build();
         mockMvc.perform(put("/api/planner/md/{id}", received.get("id").asString())
                         .cookie(AuthCookies.accessToken(token))
-                        .with(withCsrf())
+                        .with(withAllowedOrigin())
                         .contentType(APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(save)))
                 .andExpect(status().isOk());
@@ -520,13 +520,13 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
 
         mockMvc.perform(post("/api/planner/md/{id}/unpublish", planner.id())
                         .cookie(AuthCookies.accessToken(token))
-                        .with(withCsrf()))
+                        .with(withAllowedOrigin()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.published").value(false));
         assertThat(filterRowTimes(planner.id())).as("unpublishing deleted the filter rows").isEmpty();
         mockMvc.perform(post("/api/planner/md/{id}/publish", planner.id())
                         .cookie(AuthCookies.accessToken(token))
-                        .with(withCsrf()))
+                        .with(withAllowedOrigin()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.published").value(true));
 
@@ -580,12 +580,12 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
 
         mockMvc.perform(post("/api/planner/md/{id}/publish", known.id())
                         .cookie(AuthCookies.accessToken(token))
-                        .with(withCsrf()))
+                        .with(withAllowedOrigin()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.published").value(true));
         mockMvc.perform(post("/api/planner/md/{id}/publish", unknown.id())
                         .cookie(AuthCookies.accessToken(token))
-                        .with(withCsrf()))
+                        .with(withAllowedOrigin()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("UNKNOWN_KEYWORD"));
 
@@ -612,7 +612,7 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
 
         mockMvc.perform(put("/api/planner/md/{id}", planner.id())
                         .cookie(AuthCookies.accessToken(token))
-                        .with(withCsrf())
+                        .with(withAllowedOrigin())
                         .contentType(APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(titleEdit)))
                 .andExpect(status().isBadRequest())
@@ -635,7 +635,7 @@ class PlannerPublishFlowIT extends ExclusiveDatabaseSupport {
 
         mockMvc.perform(post("/api/planner/md/{id}/publish", draft.id())
                         .cookie(AuthCookies.accessToken(token))
-                        .with(withCsrf())
+                        .with(withAllowedOrigin())
                         .contentType(APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(publishBody)))
                 .andExpect(status().isBadRequest())

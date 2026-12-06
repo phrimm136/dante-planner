@@ -211,8 +211,7 @@ org.danteplanner.backend.shared.restriction.RestrictionTransactionHook.beforeCom
 org.danteplanner.backend.shared.restriction.RestrictionTransactionHook.record(org.danteplanner.backend.shared.restriction.Clearance) # 3
 org.danteplanner.backend.shared.restriction.RestrictionTransactionHook.reportUndecided(java.lang.String) # 1
 org.danteplanner.backend.shared.sanitize.SanitizedStringDeserializer.deserialize(tools.jackson.core.JsonParser, tools.jackson.databind.DeserializationContext) # 1
-org.danteplanner.backend.shared.security.CsrfDoubleSubmitFilter.doFilterInternal(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse, jakarta.servlet.FilterChain) # 3
-org.danteplanner.backend.shared.security.CsrfTokenService.parse(java.lang.String) # 1
+org.danteplanner.backend.shared.security.CrossOriginWriteFilter.doFilterInternal(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse, jakarta.servlet.FilterChain) # 1
 org.danteplanner.backend.shared.security.CustomAuthenticationEntryPoint.commence(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse, org.springframework.security.core.AuthenticationException) # 1
 org.danteplanner.backend.shared.security.MdcLoggingFilter.doFilterInternal(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse, jakarta.servlet.FilterChain) # 1
 org.danteplanner.backend.shared.security.ProblemAccessDeniedHandler.handle(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse, org.springframework.security.access.AccessDeniedException) # 1

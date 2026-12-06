@@ -39,7 +39,7 @@ import org.danteplanner.backend.config.TestConfig;
 import org.danteplanner.backend.user.api.UserRole;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -224,7 +224,7 @@ class LogoutRevocationIT {
     void logout_WhenTokensAbsent_SucceedsSilently() throws Exception {
         AUTH_COMMAND_COUNT.set(0L);
 
-        mockMvc.perform(post("/api/auth/logout").with(withCsrf()))
+        mockMvc.perform(post("/api/auth/logout").with(withAllowedOrigin()))
                 .andExpect(status().isNoContent());
 
         assertThat(AUTH_COMMAND_COUNT.get())

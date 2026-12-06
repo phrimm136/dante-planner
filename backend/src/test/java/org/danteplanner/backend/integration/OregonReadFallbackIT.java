@@ -44,7 +44,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -293,7 +293,7 @@ class OregonReadFallbackIT {
             throws Exception {
         UpsertPlannerRequest request = UpsertRequests.draft().id(plannerId.toString()).title(title).build();
         String path = "/api/planner/md/" + plannerId + (overwrite ? "?force=true" : "");
-        return mockMvc.perform(put(path).with(withCsrf())
+        return mockMvc.perform(put(path).with(withAllowedOrigin())
                 .cookie(session.auth(), session.device())
                 .contentType(APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));

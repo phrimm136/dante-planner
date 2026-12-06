@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createSign } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { ACCESS_HEADERS } from './staging'
+import { ACCESS_HEADERS, APP_URL } from './staging'
 import { request as playwrightRequest } from '@playwright/test'
 import type { BrowserContext, APIRequestContext } from '@playwright/test'
 
@@ -71,7 +71,6 @@ function privateKey(): string {
 }
 
 export const ACCESS_TOKEN_COOKIE = 'accessToken'
-const CSRF_COOKIE = 'csrf'
 
 type Role = 'NORMAL' | 'MODERATOR' | 'ADMIN'
 
@@ -129,11 +128,6 @@ export function authHeaders(
   return { Cookie: `${ACCESS_TOKEN_COOKIE}=${mintAccessToken(userId, role)}` }
 }
 
-/**
- * An API context that can mutate. Every state-changing request is rejected unless it echoes the
- * csrf cookie in a header, and that cookie is only issued on a prior response, so the context has
- * to make one read before it can write.
- */
 export async function createAuthenticatedApi(
   baseURL: string,
   userId: number | bigint,
@@ -141,22 +135,10 @@ export async function createAuthenticatedApi(
   extraCookies = '',
 ): Promise<APIRequestContext> {
   // Callers pass the page's base, but /api lives on its own hostname wherever the SPA and
-  // API are split (staging, prod); the SPA host would answer the CSRF bootstrap with HTML.
+  // API are split (staging, prod).
   // Only the SPA base is substituted: a caller naming a region-pinned API host means it.
   const apiBase =
     baseURL === process.env.E2E_BASE_URL ? (process.env.E2E_API_URL ?? baseURL) : baseURL
-  const { hostname } = new URL(apiBase)
-  const bootstrap = await playwrightRequest.newContext({
-    baseURL: apiBase,
-    extraHTTPHeaders: { ...ACCESS_HEADERS, ...authHeaders(userId, role) },
-  })
-  await bootstrap.get('/api/auth/me')
-
-  const { cookies } = await bootstrap.storageState()
-  const csrf = cookies.find((c) => c.name === CSRF_COOKIE)?.value
-  await bootstrap.dispose()
-
-  if (!csrf) throw new Error(`no ${CSRF_COOKIE} cookie was issued by ${apiBase}/api/auth/me`)
 
   // An explicit Cookie header replaces the context's jar on every request, so cookies the
   // server sets in responses (deviceId among them) are never sent back; a caller that needs a
@@ -167,8 +149,8 @@ export async function createAuthenticatedApi(
     extraHTTPHeaders: {
       ...ACCESS_HEADERS,
       ...authHeaders(userId, role),
-      Cookie: `${ACCESS_TOKEN_COOKIE}=${mintAccessToken(userId, role)}; ${CSRF_COOKIE}=${csrf}${cookieSuffix}`,
-      'X-CSRF-Token': csrf,
+      Cookie: `${ACCESS_TOKEN_COOKIE}=${mintAccessToken(userId, role)}${cookieSuffix}`,
+      Origin: APP_URL,
     },
   })
 }

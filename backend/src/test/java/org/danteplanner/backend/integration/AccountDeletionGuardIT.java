@@ -29,7 +29,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -102,7 +102,7 @@ class AccountDeletionGuardIT extends SharedMySqlContainerSupport {
 
     @Test
     void redisOutageAbortsAccountDeletion_WhenTokenRevocationThrows_RollsBackAndDegrades() throws Exception {
-        mockMvc.perform(delete("/api/user/me").with(withCsrf()).cookie(accessToken))
+        mockMvc.perform(delete("/api/user/me").with(withAllowedOrigin()).cookie(accessToken))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("AUTH_TEMPORARILY_UNAVAILABLE"));
 
