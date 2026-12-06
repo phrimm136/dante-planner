@@ -161,6 +161,9 @@ kind: DaemonSet
 metadata:
   name: cloudflared-edge
   namespace: danteplanner
+  annotations:
+    checkov.io/skip1: CKV_K8S_11=no workload in the fleet sets a CPU limit
+    checkov.io/skip2: CKV2_K8S_6=the NetworkPolicies render with networkPolicy.enabled, which needs edge.legacy false (ADR 598)
 spec:
   selector:
     matchLabels:
@@ -189,16 +192,14 @@ spec:
         - --metrics
         - 0.0.0.0:2000
         - run
+        - --token-file
+        - /etc/cloudflared-token/token
         env:
         - name: GOMEMLIMIT
           value: 96MiB
-        - name: TUNNEL_TOKEN
-          valueFrom:
-            secretKeyRef:
-              name: cloudflare-tunnel-token
-              key: oregon
         securityContext:
           allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
           capabilities:
             drop:
             - ALL
@@ -208,6 +209,9 @@ spec:
         volumeMounts:
         - name: origin-ca
           mountPath: /etc/cloudflared
+          readOnly: true
+        - name: tunnel-token
+          mountPath: /etc/cloudflared-token
           readOnly: true
         readinessProbe:
           httpGet:
@@ -235,6 +239,12 @@ spec:
           items:
           - key: tls.crt
             path: origin-ca.pem
+      - name: tunnel-token
+        secret:
+          secretName: cloudflare-tunnel-token
+          items:
+          - key: oregon
+            path: token
 ---
 apiVersion: apps/v1
 kind: DaemonSet

@@ -19,6 +19,9 @@ GATEWAY_API_FILES="gateway.networking.k8s.io_backendtlspolicies gateway.networki
   gateway.networking.k8s.io_gateways gateway.networking.k8s.io_grpcroutes gateway.networking.k8s.io_httproutes
   gateway.networking.k8s.io_listenersets gateway.networking.k8s.io_referencegrants gateway.networking.k8s.io_tcproutes
   gateway.networking.k8s.io_tlsroutes gateway.networking.k8s.io_udproutes gateway.networking.k8s.io_vap_safeupgrades"
+# The edge states a region may be in (ADR 598). Each region is rendered in all three, whichever its values select.
+LEGACY_EDGE_VALUES=(--set edge.origin=localhost --set edge.legacy=true)
+SIDE_BY_SIDE_EDGE_VALUES=(--set edge.origin=service --set edge.legacy=true)
 FINAL_EDGE_VALUES=(--set edge.origin=service --set edge.legacy=false --set networkPolicy.enabled=true --set pss.enforce=true)
 EDGE_HOST=traefik-edge.danteplanner.svc.cluster.local
 SETTLE_READS=10
@@ -166,6 +169,13 @@ rendered_contract() {
     || fail render "the backend image of $region is '${image:-(none)}', want registry.example/danteplanner-backend:${tag:-(no tag in values-$region.yaml)}; it must take image.repository and image.tag"
 }
 
+render_edge_state() {
+  if ! helm_chart "$1" "${@:3}" > "$work/$2-$1.yaml" 2> "$work/$1.render.err"; then
+    cat "$work/$1.render.err" >&2
+    fail render "helm could not render deploy/chart with values-$1.yaml and ${*:3}"
+  fi
+}
+
 render() {
   local region probes enforce_version counts=() renders=()
   [ "${#regions[@]}" -gt 0 ] || fail render "no values-<region>.yaml under $deploy_dir/chart"
@@ -174,10 +184,9 @@ render() {
       cat "$work/$region.render.err" >&2
       fail render "helm could not render deploy/chart with values-$region.yaml"
     fi
-    if ! helm_chart "$region" "${FINAL_EDGE_VALUES[@]}" > "$work/final-$region.yaml" 2> "$work/$region.render.err"; then
-      cat "$work/$region.render.err" >&2
-      fail render "helm could not render deploy/chart with values-$region.yaml and ${FINAL_EDGE_VALUES[*]}"
-    fi
+    render_edge_state "$region" legacy "${LEGACY_EDGE_VALUES[@]}"
+    render_edge_state "$region" side-by-side "${SIDE_BY_SIDE_EDGE_VALUES[@]}"
+    render_edge_state "$region" final "${FINAL_EDGE_VALUES[@]}"
     enforce_version=$(awk '$1 == "pod-security.kubernetes.io/enforce-version:" { print $2; exit }' "$work/final-$region.yaml")
     [ "$enforce_version" = "v${KUBERNETES_VERSION%.*}" ] \
       || fail render "$region with pss.enforce=true enforces Pod Security version ${enforce_version:-(none)}, but the cluster runs Kubernetes $KUBERNETES_VERSION; set pss.version in deploy/chart/values.yaml to v${KUBERNETES_VERSION%.*}"
@@ -199,7 +208,7 @@ render() {
   chart_refuses oregon --set networkPolicy.enabled=true --set edge.origin=service
   chart_refuses oregon --set pss.enforce=true
   chart_refuses seoul --set redisAuth.nodePortSourceCidrs[0]=10.20.0.0/16
-  pass render "$(printf '%s\n' "${counts[@]}" | paste -sd ',' - | sed 's/,/, /g'), each also with ${FINAL_EDGE_VALUES[*]}, the Redis containers keep their probes, 10 wrong values are refused"
+  pass render "$(printf '%s\n' "${counts[@]}" | paste -sd ',' - | sed 's/,/, /g'), each also in the legacy, side-by-side and final edge states, the Redis containers keep their probes, 10 wrong values are refused"
 }
 
 validate() {
@@ -217,7 +226,7 @@ validate() {
 }
 
 charts() {
-  local report drift region chart crds exporters edge netpol gateway_tags summary files=() renders=() finals=()
+  local report drift region chart crds exporters edge netpol gateway_tags summary files=() renders=() legacies=() sides=() finals=()
   for region in "${regions[@]}"; do renders+=("$work/$region.yaml"); done
   drift=$(python3 - "${renders[@]}" <<'PY'
 import pathlib
@@ -258,10 +267,14 @@ PY
     echo "$exporters" >&2
     fail charts "the exporters no longer render what their metrics depend on (listed above): the scrape annotations and the app label that name the series and logs, the args of node-exporter and mysqld-exporter, the mysqld-exporter endpoint, credentials, my.cnf and CA, the args, address and password of the Redis exporters, or the Secret and CA ConfigMap that mysqld-exporter reads from a region render. Helm ignores a value that a chart raise renamed: set the new name in the Application under deploy/chart/templates"
   fi
-  for region in "${regions[@]}"; do finals+=("$work/final-$region.yaml"); done
-  if ! edge=$(python3 "$repo/.github/scripts/rendered-edge.py" --default "${renders[@]}" --final "${finals[@]}" --charts "$work"/charts/chart-*.yaml 2>&1); then
+  for region in "${regions[@]}"; do
+    legacies+=("$work/legacy-$region.yaml")
+    sides+=("$work/side-by-side-$region.yaml")
+    finals+=("$work/final-$region.yaml")
+  done
+  if ! edge=$(python3 "$repo/.github/scripts/rendered-edge.py" --legacy "${legacies[@]}" --side-by-side "${sides[@]}" --final "${finals[@]}" --charts "$work"/charts/chart-*.yaml 2>&1); then
     echo "$edge" >&2
-    fail charts "the edge no longer renders its states (listed above): with the default values the legacy Traefik and cloudflared on role=ingress, GatewayClass traefik labeled edge=legacy, each route twice (on Gateway web and as <route>-edge on Gateway edge), no cloudflared-edge, NetworkPolicy or enforce label; with ${FINAL_EDGE_VALUES[*]} only Gateway edge and its routes, cloudflared-edge on role=data and no pod on the host network"
+    fail charts "the edge no longer renders its states (listed above): with ${LEGACY_EDGE_VALUES[*]} the legacy Traefik and cloudflared on role=ingress, GatewayClass traefik labeled edge=legacy, each route twice (on Gateway web and as <route>-edge on Gateway edge), no cloudflared-edge, NetworkPolicy or enforce label; with ${SIDE_BY_SIDE_EDGE_VALUES[*]} the same plus cloudflared-edge on role=data; with ${FINAL_EDGE_VALUES[*]} only Gateway edge and its routes, cloudflared-edge on role=data and no pod on the host network"
   fi
   if ! netpol=$(python3 "$repo/.github/scripts/rendered-netpol.py" --regions "${finals[@]}" --charts "$work"/charts/chart-*.yaml 2>&1); then
     echo "$netpol" >&2
@@ -272,7 +285,7 @@ PY
     || fail charts "the Gateway API versions disagree: $(printf '%s\n' "$gateway_tags" | paste -sd ',' - | sed 's/,/, /g'); the Application gateway-api-crds, GATEWAY_API_CRDS in .github/scripts/deploy-test.sh and the SOURCES of .github/deploy-test/vendor-schemas.py name one tag (rerun vendor-schemas.py after a raise)"
   # The schema set holds none for CustomResourceDefinition.
   summary=$(validate charts -skip CustomResourceDefinition "${files[@]}")
-  pass charts "$(printf '%s\n' "$report" | paste -sd ',' - | sed 's/,/, /g'); every custom kind in use has its CRD; the exporters keep their contract; the edge renders its legacy and final states; the NetworkPolicies cover every pod; Gateway API $(printf '%s\n' "$gateway_tags" | awk 'NR == 1 { print $2 }') everywhere; $summary"
+  pass charts "$(printf '%s\n' "$report" | paste -sd ',' - | sed 's/,/, /g'); every custom kind in use has its CRD; the exporters keep their contract; the edge renders its legacy, side-by-side and final states; the NetworkPolicies cover every pod; Gateway API $(printf '%s\n' "$gateway_tags" | awk 'NR == 1 { print $2 }') everywhere; $summary"
 }
 
 gateway_api_tags() {
@@ -329,7 +342,9 @@ schema() {
     "$repo/terraform/modules/fleet/variables.tf")
   [ "${fleet_k3s//+/-}" = "$K3S_TAG" ] \
     || fail schema "terraform/modules/fleet/variables.tf installs k3s ${fleet_k3s:-(no k3s_version default found)} but .github/scripts/deploy-test.sh tests $K3S_TAG (K3S_IMAGE); raise both to the same release"
-  for region in "${regions[@]}"; do files+=("/render/$region.yaml" "/render/final-$region.yaml"); done
+  for region in "${regions[@]}"; do
+    files+=("/render/$region.yaml" "/render/legacy-$region.yaml" "/render/side-by-side-$region.yaml" "/render/final-$region.yaml")
+  done
   summary=$(validate schema "${files[@]}")
   pass schema "$summary"
 }
