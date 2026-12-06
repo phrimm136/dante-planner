@@ -93,6 +93,7 @@ class RedisRoleRequestPathIT extends ReplicaRoutingHarnessSupport {
 
     private static final String BLACKLIST_SKIPPED = "blacklist_check_skipped_total";
     private static final String CHARGE_SKIPPED = "rate_limit.charge_skipped";
+    private static final String NOT_CONNECTED = "Rate-limit store not connected";
     private static final String GATE_SKIPPED = "redis.role.skipped";
     private static final String AUTH_LOCAL_GATE = "redis-auth-local";
     private static final String AUTH_GATE = "redis-auth";
@@ -245,7 +246,7 @@ class RedisRoleRequestPathIT extends ReplicaRoutingHarnessSupport {
             probe.probeAtStartup();
 
             assertThat(health.isAvailable(RedisRole.RATE_LIMIT)).isTrue();
-            assertThat(store.isConnected()).isTrue();
+            assertThat(store.builder()).isNotNull();
             long userId = authenticate();
             fixtureMvc(store, health, meters).perform(get(FIXTURE_PATH)).andExpect(status().isOk());
 
@@ -267,8 +268,8 @@ class RedisRoleRequestPathIT extends ReplicaRoutingHarnessSupport {
                 probe.probeAtStartup();
 
                 assertThat(health.isAvailable(RedisRole.RATE_LIMIT)).isFalse();
-                assertThat(store.isConnected()).isFalse();
-                assertThat(catchThrowable(store::builder)).isInstanceOf(RedisConnectionException.class);
+                assertThat(catchThrowable(store::builder)).isInstanceOf(RedisConnectionException.class)
+                        .hasMessage(NOT_CONNECTED);
                 fixtureMvc(store, health, meters).perform(get(FIXTURE_PATH)).andExpect(status().isOk());
                 assertThat(meters.counter(CHARGE_SKIPPED, "policy", RateLimitPolicy.CRUD.name()).count())
                         .isEqualTo(1.0);
@@ -281,7 +282,7 @@ class RedisRoleRequestPathIT extends ReplicaRoutingHarnessSupport {
                 return health.isAvailable(RedisRole.RATE_LIMIT);
             }, "the runtime probe connecting the rate-limit store and closing its breaker");
 
-            assertThat(store.isConnected()).isTrue();
+            assertThat(store.builder()).isNotNull();
             fixtureMvc(store, health, meters).perform(get(FIXTURE_PATH)).andExpect(status().isOk());
             assertThat(meters.counter(CHARGE_SKIPPED, "policy", RateLimitPolicy.CRUD.name()).count())
                     .isEqualTo(1.0);

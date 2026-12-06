@@ -46,15 +46,8 @@ final class HeldConnection {
         return attempt;
     }
 
-    // Lettuce fails a dropped connection's in-flight command before isOpen() turns false.
-    @SuppressWarnings("ReferenceEquality")
     private synchronized void pingFailedOn(CompletableFuture<StatefulRedisConnection<String, String>> pinged) {
-        switch (state) {
-            case State.Held held when held.attempt() == pinged -> state = new State.PingFailed(pinged);
-            case State.Held held -> { }
-            case State.Disconnected disconnected -> { }
-            case State.Closed closed -> { }
-        }
+        state = state.afterPingFailure(pinged);
     }
 
     synchronized CompletableFuture<Void> discardUnlessConnecting() {
@@ -71,11 +64,7 @@ final class HeldConnection {
 
     synchronized CompletableFuture<Void> close() {
         CompletableFuture<Void> closing = discardUnlessConnecting();
-        state = switch (state) {
-            case State.Held held -> new State.Closed(List.of(held.attempt()));
-            case State.Disconnected disconnected -> new State.Closed(List.of());
-            case State.Closed closed -> closed;
-        };
+        state = state.closed();
         return closing;
     }
 
@@ -98,14 +87,40 @@ final class HeldConnection {
         };
     }
 
-    private sealed interface State {
+    sealed interface State {
+
+        State afterPingFailure(CompletableFuture<StatefulRedisConnection<String, String>> pinged);
+
+        State closed();
 
         record Disconnected() implements State {
+
+            @Override
+            public State afterPingFailure(CompletableFuture<StatefulRedisConnection<String, String>> pinged) {
+                return this;
+            }
+
+            @Override
+            public State closed() {
+                return new Closed(List.of());
+            }
         }
 
         sealed interface Held extends State {
 
             CompletableFuture<StatefulRedisConnection<String, String>> attempt();
+
+            // Lettuce fails a dropped connection's in-flight command before isOpen() turns false.
+            @SuppressWarnings("ReferenceEquality")
+            @Override
+            default State afterPingFailure(CompletableFuture<StatefulRedisConnection<String, String>> pinged) {
+                return attempt() == pinged ? new PingFailed(pinged) : this;
+            }
+
+            @Override
+            default State closed() {
+                return new Closed(List.of(attempt()));
+            }
         }
 
         record Live(CompletableFuture<StatefulRedisConnection<String, String>> attempt) implements Held {
@@ -115,6 +130,16 @@ final class HeldConnection {
         }
 
         record Closed(List<CompletableFuture<StatefulRedisConnection<String, String>>> inFlight) implements State {
+
+            @Override
+            public State afterPingFailure(CompletableFuture<StatefulRedisConnection<String, String>> pinged) {
+                return this;
+            }
+
+            @Override
+            public State closed() {
+                return this;
+            }
 
             Closed withoutSettled() {
                 inFlight.stream().filter(CompletableFuture::isDone).forEach(attempt -> {

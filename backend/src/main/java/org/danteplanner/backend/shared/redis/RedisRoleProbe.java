@@ -174,12 +174,18 @@ public class RedisRoleProbe implements AutoCloseable {
         }
 
         private void apply(ProbeStreak.Transition transition) {
-            if (transition == ProbeStreak.Transition.OPEN) {
-                breaker.transitionToOpenState();
-                log.info("Redis role {} did not answer its probe; breaker {} opened", role.label(), breaker.getName());
-            } else if (transition == ProbeStreak.Transition.CLOSE) {
-                breaker.transitionToClosedState();
-                log.info("Redis role {} answered its probe; breaker {} closed", role.label(), breaker.getName());
+            switch (transition) {
+                case OPEN -> {
+                    breaker.transitionToOpenState();
+                    log.info("Redis role {} did not answer its probe; breaker {} opened", role.label(),
+                            breaker.getName());
+                }
+                case CLOSE -> {
+                    breaker.transitionToClosedState();
+                    log.info("Redis role {} answered its probe; breaker {} closed", role.label(), breaker.getName());
+                }
+                case NONE -> {
+                }
             }
         }
     }
