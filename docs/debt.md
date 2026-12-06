@@ -1641,15 +1641,18 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   Worth doing before the data node's generation number is raised or the node is replaced for any
   other reason: an EBS-backed volume that survives the node, or a tested restore path.
   re-check: `rg -q 'volumeClaimTemplates' deploy/chart/templates/redis-auth.yaml && .claude/skills/debt-ledger/bin/debt absent deploy/chart/templates/redis-auth.yaml 'storageClassName'`
-- **No NetworkPolicy is live.** `network-policy.yaml` holds an ingress default-deny and the
-  allowed paths, but it renders only with `networkPolicy.enabled`, which defaults to false and
-  needs `edge.legacy: false` (the hostNetwork edge cannot be selected). Until a region turns it
-  on, every pod in `danteplanner` reaches every other, and a compromised cloudflared or exporter
-  can open a connection to both Redis instances, with `requirepass` as the last control. Whether
-  kube-router passes kubelet probes and how the Oregon NodePort's source address looks after SNAT
-  are checked by the deploy-test behavior stage and by `redis_master_link_up` on the flip, not
-  yet on the fleet. Worth doing right after the region's `edge.legacy: false`.
-  re-check: `rg -qU '^networkPolicy:\n  enabled: false' deploy/chart/values.yaml && .claude/skills/debt-ledger/bin/debt absent deploy/chart -g 'values-*.yaml' -e '^networkPolicy:'`
+- **No NetworkPolicy is live in Oregon.** `network-policy.yaml` holds an ingress default-deny and
+  the allowed paths; Seoul runs it, Oregon cannot until its `edge.legacy: false` (the hostNetwork
+  edge cannot be selected). Until then every pod in Oregon's `danteplanner` reaches every other, and
+  a compromised exporter can open a connection to both Redis instances, with `requirepass` as the
+  last control. Oregon's turn also carries the cross-region paths into the namespace, both to
+  Oregon's redis-auth through its NodePort and admitted by `redisAuth.nodePortSourceCidrs`: Seoul's
+  redis-auth replica (from Seoul's data node) and Seoul's backend writes (from Seoul's app nodes,
+  `REDIS_AUTH_HOST`). The source address each arrives with after SNAT is checked only on that flip,
+  the replica by `redis_master_link_up{cluster="seoul"}` and the writes by an auth write served in
+  Seoul (a logout's blacklist add or a token refresh's rotation) succeeding. Worth doing right after Oregon's
+  `edge.legacy: false`.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent deploy/chart/values-oregon.yaml -e '^networkPolicy:'`
 - **Pod Security is warn and audit only.** `deploy/chart/templates/namespace.yaml` adds
   `enforce: restricted` only with `pss.enforce`, which defaults to false, so a pod that breaks the
   restricted profile is still admitted. The deploy-test pss stage shows every pod of the final
