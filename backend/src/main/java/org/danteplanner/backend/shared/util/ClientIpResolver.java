@@ -20,7 +20,6 @@ public final class ClientIpResolver {
 
     private static final String IP_IDENTIFIER_PREFIX = "ip:";
     private static final String DEVICE_IDENTIFIER_PREFIX = "device:";
-    private static final String UNKNOWN_DEVICE = "unknown";
 
     private static final Pattern IPV4_PATTERN = Pattern.compile(
             "^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
@@ -62,8 +61,7 @@ public final class ClientIpResolver {
         String ip = ipOf(peer, edge, forwardedOrDirect);
 
         if (isPrivateIp(ip)) {
-            UUID resolvedDeviceId = deviceId.get();
-            return DEVICE_IDENTIFIER_PREFIX + (resolvedDeviceId != null ? resolvedDeviceId.toString() : UNKNOWN_DEVICE);
+            return DEVICE_IDENTIFIER_PREFIX + deviceId.get();
         }
         return IP_IDENTIFIER_PREFIX + ip;
     }

@@ -11,8 +11,6 @@ import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
 
-import java.util.UUID;
-
 @Component
 @RequiredArgsConstructor
 public class DeviceIdArgumentResolver implements HandlerMethodArgumentResolver {
@@ -35,7 +33,7 @@ public class DeviceIdArgumentResolver implements HandlerMethodArgumentResolver {
         HttpServletResponse response = webRequest.getNativeResponse(HttpServletResponse.class);
 
         if (request == null || response == null) {
-            return UUID.randomUUID();
+            throw new IllegalStateException("device id requested outside a servlet request");
         }
 
         return deviceIdResolver.resolve(request, response);

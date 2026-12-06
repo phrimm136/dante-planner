@@ -80,55 +80,55 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
             throws IOException {
 
-        if (!(handler instanceof HandlerMethod handlerMethod)) {
-            return true;
-        }
-
-        // An SSE stream completing re-dispatches the same request through the same handler.
-        if (request.getDispatcherType() != DispatcherType.REQUEST) {
-            return true;
-        }
-
-        return switch (declarationOn(handlerMethod)) {
+        return switch (Declaration.of(handler, request.getDispatcherType())) {
             case Declaration.Declared declared -> charge(declared.annotation(), request, response);
-            case Declaration.Exempt exempt -> true;
-            case Declaration.Undeclared undeclared -> deny(handlerMethod, request, response);
+            case Declaration.NotMetered notMetered -> true;
+            case Declaration.Undeclared undeclared -> deny(undeclared.handlerMethod(), request, response);
         };
     }
 
-    private sealed interface Declaration {
+    sealed interface Declaration {
 
         record Declared(RateLimited annotation) implements Declaration {
         }
 
-        record Exempt() implements Declaration {
+        record NotMetered() implements Declaration {
         }
 
-        record Undeclared() implements Declaration {
+        record Undeclared(HandlerMethod handlerMethod) implements Declaration {
         }
-    }
 
-    private static Declaration declarationOn(HandlerMethod handlerMethod) {
-        RateLimited onMethod = handlerMethod.getMethodAnnotation(RateLimited.class);
-        if (onMethod != null) {
-            return new Declaration.Declared(onMethod);
+        static Declaration of(Object handler, DispatcherType dispatcherType) {
+            if (!(handler instanceof HandlerMethod handlerMethod)) {
+                return new NotMetered();
+            }
+            // An SSE stream completing re-dispatches the same request through the same handler.
+            if (dispatcherType != DispatcherType.REQUEST) {
+                return new NotMetered();
+            }
+            RateLimited onMethod = handlerMethod.getMethodAnnotation(RateLimited.class);
+            if (onMethod != null) {
+                return new Declared(onMethod);
+            }
+            if (handlerMethod.hasMethodAnnotation(RateLimitExempt.class)) {
+                return new NotMetered();
+            }
+            RateLimited onType = handlerMethod.getBeanType().getAnnotation(RateLimited.class);
+            return onType == null ? new Undeclared(handlerMethod) : new Declared(onType);
         }
-        if (handlerMethod.hasMethodAnnotation(RateLimitExempt.class)) {
-            return new Declaration.Exempt();
-        }
-        RateLimited onType = handlerMethod.getBeanType().getAnnotation(RateLimited.class);
-        return onType == null ? new Declaration.Undeclared() : new Declaration.Declared(onType);
     }
 
     private boolean charge(RateLimited declaration, HttpServletRequest request, HttpServletResponse response) {
+        RateLimitPolicy policy = declaration.value();
+        Admission outage = Admission.ofOutage(policy.onStoreFailure(), declaration.denial());
         return rateLimit.call(service -> {
             try {
                 return chargeBucket(service, declaration, request, response);
             } catch (RedisException | TimeoutException unavailable) {
-                warnStoreUnavailable(declaration, unavailable);
-                return withoutStore(declaration, response, () -> unavailable);
+                warnStoreUnavailable(outage, policy, unavailable);
+                return withoutStore(outage, policy, response, () -> unavailable);
             }
-        }, () -> withoutStore(declaration, response, () -> new RedisConnectionException(BREAKER_OPEN)));
+        }, () -> withoutStore(outage, policy, response, () -> new RedisConnectionException(BREAKER_OPEN)));
     }
 
     private boolean redirectToLogin(HttpServletResponse response, String loginRedirect) {
@@ -137,24 +137,24 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         return false;
     }
 
-    private boolean withoutStore(
-            RateLimited declaration, HttpServletResponse response, Supplier<RuntimeException> unavailable) {
-        return switch (Admission.ofOutage(declaration.value().onStoreFailure(), declaration.denial())) {
+    private boolean withoutStore(Admission outage, RateLimitPolicy policy, HttpServletResponse response,
+            Supplier<RuntimeException> unavailable) {
+        return switch (outage) {
             case REFUSE -> throw unavailable.get();
             case REDIRECT_LOGIN -> redirectToLogin(response, LoginRedirect.UNAVAILABLE);
             case ADMIT -> {
-                meterRegistry.counter(CHARGE_SKIPPED_COUNTER, POLICY_TAG, declaration.value().name()).increment();
+                meterRegistry.counter(CHARGE_SKIPPED_COUNTER, POLICY_TAG, policy.name()).increment();
                 yield true;
             }
         };
     }
 
-    private void warnStoreUnavailable(RateLimited declaration, RuntimeException unavailable) {
-        switch (Admission.ofOutage(declaration.value().onStoreFailure(), declaration.denial())) {
+    private void warnStoreUnavailable(Admission outage, RateLimitPolicy policy, RuntimeException unavailable) {
+        switch (outage) {
             case REFUSE -> { }
             case REDIRECT_LOGIN -> log.warn("Rate-limit store unavailable on a browser-navigation endpoint: {}",
                     unavailable.getMessage());
-            case ADMIT -> warnUnmetered(declaration.value(), unavailable);
+            case ADMIT -> warnUnmetered(policy, unavailable);
         }
     }
 
@@ -197,6 +197,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     }
 
     private void markStoreAvailable() {
+        // Every request the bucket admits runs this on a flag all request threads share: reading first writes its cache line only when recovering from an outage.
         if (storeUnavailable.get()) {
             storeUnavailable.set(false);
         }
