@@ -18,8 +18,8 @@ public record PlannerVersions(int schemaVersion, List<Integer> mdAvailableVersio
         if (schemaVersion <= 0) {
             throw new IllegalArgumentException("'" + SCHEMA_VERSION + "' must be positive, got " + schemaVersion);
         }
-        mdAvailableVersions = requireStrictlyAscending(MD_AVAILABLE_VERSIONS, mdAvailableVersions);
-        rrAvailableVersions = requireStrictlyAscending(RR_AVAILABLE_VERSIONS, rrAvailableVersions);
+        mdAvailableVersions = List.copyOf(requireStrictlyAscending(MD_AVAILABLE_VERSIONS, mdAvailableVersions));
+        rrAvailableVersions = List.copyOf(requireStrictlyAscending(RR_AVAILABLE_VERSIONS, rrAvailableVersions));
     }
 
     public int mdCurrentVersion() {
@@ -64,12 +64,11 @@ public record PlannerVersions(int schemaVersion, List<Integer> mdAvailableVersio
         if (versions == null || versions.isEmpty()) {
             throw new IllegalArgumentException("'" + key + "' must not be empty");
         }
-        List<Integer> copy = List.copyOf(versions);
-        for (int i = 1; i < copy.size(); i++) {
-            if (copy.get(i) <= copy.get(i - 1)) {
-                throw new IllegalArgumentException("'" + key + "' must be strictly ascending, got " + copy);
+        for (int i = 1; i < versions.size(); i++) {
+            if (versions.get(i) <= versions.get(i - 1)) {
+                throw new IllegalArgumentException("'" + key + "' must be strictly ascending, got " + versions);
             }
         }
-        return copy;
+        return versions;
     }
 }

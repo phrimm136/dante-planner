@@ -1,7 +1,7 @@
 package org.danteplanner.backend.user.dto;
 
 import org.danteplanner.backend.shared.dto.NotificationSetting;
-import org.danteplanner.backend.user.dto.SettingsChange.Assignment;
+import org.danteplanner.backend.shared.failure.Assignment;
 import org.danteplanner.backend.user.entity.UserSettings;
 
 public record UserSettingsResponse(

@@ -10,6 +10,7 @@ import org.danteplanner.backend.planner.entity.PlannerType;
 import org.danteplanner.backend.planner.gamedata.GameDataLoader;
 import org.danteplanner.backend.planner.gamedata.GameDataRegistry;
 import org.danteplanner.backend.planner.precondition.ContentVersionValidator;
+import org.danteplanner.backend.shared.failure.Assignment;
 import org.danteplanner.backend.user.api.UserRole;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -89,8 +90,8 @@ class UpsertRequestsTest {
     }
 
     @Test
-    void resending_WhenBuilt_LeavesSelectedKeywordsNull() {
-        assertThat(UpsertRequests.resending(stored()).build().selectedKeywords()).isNull();
+    void resending_WhenBuilt_KeepsTheSelectedKeywords() {
+        assertThat(UpsertRequests.resending(stored()).build().keywordAssignment()).isEqualTo(new Assignment.Keep<>());
     }
 
     private static StoredPlanner stored() {

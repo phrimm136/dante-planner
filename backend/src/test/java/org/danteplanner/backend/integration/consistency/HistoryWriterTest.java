@@ -199,7 +199,7 @@ class HistoryWriterTest {
         AtomicLong clock = new AtomicLong();
         String version1 = MAPPER.writeValueAsString(PlannerResponse.builder().syncVersion(1).build());
         String version2 = MAPPER.writeValueAsString(PlannerResponse.builder().syncVersion(2).build());
-        String publicView = MAPPER.writeValueAsString(PublishedPlannerDetailResponse.builder().syncVersion(1).build());
+        String publicView = MAPPER.writeValueAsString(PublishedPlannerDetailResponse.builder().selectedKeywords(Set.of()).syncVersion(1).build());
         String writeUnavailable = PROBLEM_MAPPER.writeValueAsString(Problems.fill(
                 ProblemDetail.forStatus(HttpStatus.SERVICE_UNAVAILABLE),
                 DegradationErrorConstants.DB_UNAVAILABLE.code(), DegradationErrorConstants.DB_UNAVAILABLE.message()));

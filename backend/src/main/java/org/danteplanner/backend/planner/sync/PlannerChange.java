@@ -5,12 +5,15 @@ import tools.jackson.databind.ObjectMapper;
 
 import org.danteplanner.backend.planner.repository.StoredPlanner.StoredContent;
 
-import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Set;
 
 public record PlannerChange(Set<Field> fields) {
+
+    public PlannerChange {
+        fields = Set.copyOf(fields);
+    }
 
     public enum Field {
         TITLE,
@@ -30,7 +33,7 @@ public record PlannerChange(Set<Field> fields) {
     public static PlannerChange between(StoredContent stored, CarriedWrite carried, ObjectMapper mapper) {
         Set<Field> fields = EnumSet.allOf(Field.class);
         fields.removeIf(field -> !moved(field, stored, carried, mapper));
-        return new PlannerChange(Collections.unmodifiableSet(fields));
+        return new PlannerChange(fields);
     }
 
     public boolean isNone() {

@@ -31,6 +31,10 @@ public class FloorRules {
 
     private record Walk(List<FloorSelection> floors, CategoryFloors layout) {
 
+        private Walk {
+            floors = List.copyOf(floors);
+        }
+
         ThemePack themePack(int index) {
             return floors.get(index).themePack();
         }

@@ -32,6 +32,11 @@ public class GameDataRegistry {
 
     private record Season(Set<String> startBuffIds, Map<String, Set<String>> startGiftPools, int identityMaxLevel) {
 
+        private Season {
+            startBuffIds = Set.copyOf(startBuffIds);
+            startGiftPools = Map.copyOf(startGiftPools);
+        }
+
         private boolean isPopulated() {
             return !startBuffIds.isEmpty() && !startGiftPools.isEmpty();
         }
@@ -57,6 +62,13 @@ public class GameDataRegistry {
             FloorRuleTable floorRules) implements Held {
 
         public Snapshot {
+            identityIds = Set.copyOf(identityIds);
+            egoIds = Set.copyOf(egoIds);
+            egoGiftIds = Set.copyOf(egoGiftIds);
+            themePackIds = Set.copyOf(themePackIds);
+            seasons = Map.copyOf(seasons);
+            egoGiftThemePackMap = Map.copyOf(egoGiftThemePackMap);
+            egoMaxThreadspin = Map.copyOf(egoMaxThreadspin);
             List<String> problems = idMigrations.inconsistenciesWith(
                     knownIds(identityIds, egoIds, egoGiftIds, themePackIds, seasons));
             if (!problems.isEmpty()) {
@@ -177,10 +189,10 @@ public class GameDataRegistry {
     public void refresh() {
         log.info("Loading game data from: {}", dataPath);
 
-        Set<String> identityIds = Set.copyOf(loader.loadKeysFromFile(Path.of(dataPath, "identitySpecList.json")));
-        Set<String> egoIds = Set.copyOf(loader.loadKeysFromFile(Path.of(dataPath, "egoSpecList.json")));
-        Set<String> egoGiftIds = Set.copyOf(loader.loadKeysFromFile(Path.of(dataPath, "egoGiftSpecList.json")));
-        Set<String> themePackIds = Set.copyOf(loader.loadKeysFromFile(Path.of(dataPath, "themePackList.json")));
+        Set<String> identityIds = loader.loadKeysFromFile(Path.of(dataPath, "identitySpecList.json"));
+        Set<String> egoIds = loader.loadKeysFromFile(Path.of(dataPath, "egoSpecList.json"));
+        Set<String> egoGiftIds = loader.loadKeysFromFile(Path.of(dataPath, "egoGiftSpecList.json"));
+        Set<String> themePackIds = loader.loadKeysFromFile(Path.of(dataPath, "themePackList.json"));
         PlannerVersions plannerVersions = loader.loadPlannerVersions(Path.of(dataPath, PLANNER_VERSIONS_FILE));
         FloorRuleTable floorRules = loader.loadFloorRules(Path.of(dataPath, FLOOR_RULES_FILE));
 
@@ -194,8 +206,8 @@ public class GameDataRegistry {
                         + " but sits in the directory of season " + version);
             }
             seasons.put(version, new Season(
-                    Set.copyOf(loader.loadKeysFromFile(seasonDir.resolve("startBuffs.json"))),
-                    Map.copyOf(loader.loadStartGiftPools(seasonDir.resolve("startEgoGiftPools.json"))),
+                    loader.loadKeysFromFile(seasonDir.resolve("startBuffs.json")),
+                    loader.loadStartGiftPools(seasonDir.resolve("startEgoGiftPools.json")),
                     mirrorDungeon.identityMaxLevel()));
         }
 
@@ -204,9 +216,9 @@ public class GameDataRegistry {
                 egoIds,
                 egoGiftIds,
                 themePackIds,
-                Map.copyOf(seasons),
-                Map.copyOf(loader.loadEgoGiftThemePackMap(Path.of(dataPath, "egoGiftSpecList.json"))),
-                Map.copyOf(loader.loadEgoMaxThreadspin(Path.of(dataPath, "egoSpecList.json"))),
+                seasons,
+                loader.loadEgoGiftThemePackMap(Path.of(dataPath, "egoGiftSpecList.json")),
+                loader.loadEgoMaxThreadspin(Path.of(dataPath, "egoSpecList.json")),
                 loader.loadIdMigrations(Path.of(dataPath, ID_MIGRATIONS_FILE)),
                 plannerVersions,
                 floorRules);

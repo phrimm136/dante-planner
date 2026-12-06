@@ -2,7 +2,6 @@ package org.danteplanner.backend.shared.gtid;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -37,6 +36,10 @@ public class GtidWriteCapture {
         }
 
         record Open(Set<String> gtids) implements Window {
+
+            public Open {
+                gtids = Set.copyOf(gtids);
+            }
         }
 
         default Option<String> captured() {
@@ -73,7 +76,7 @@ public class GtidWriteCapture {
             case Window.Open(Set<String> gtids) -> {
                 Set<String> grown = new LinkedHashSet<>(gtids);
                 grown.add(gtid.replaceAll("\\s+", ""));
-                window.set(new Window.Open(Collections.unmodifiableSet(grown)));
+                window.set(new Window.Open(grown));
                 captures.increment();
             }
         }

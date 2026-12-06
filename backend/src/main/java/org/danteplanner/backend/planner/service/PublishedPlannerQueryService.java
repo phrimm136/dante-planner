@@ -46,12 +46,14 @@ import org.springframework.data.support.PageableExecutionUtils;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 
 /**
@@ -106,7 +108,8 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
     @Transactional(readOnly = true)
     public ScopedRead<Page<PublicPlannerResponse>> searchPlanners(
             CatalogQuery catalogQuery, Pageable pageable, Viewer viewer) {
-        List<CatalogFilters.EntityRef> entities = parseEntityFilters(catalogQuery.entityFilters());
+        List<CatalogFilters.EntityRef> entities =
+                entityRefs(catalogQuery.entityFilters(), catalogReadValidator::requireNumericEntityId);
         return switch (catalogQuery.searchTerm()) {
             case CatalogQuery.TextFilter.Any any ->
                     listCatalog(CatalogFilters.of(catalogQuery, new Option.None<>(), entities), pageable, viewer);
@@ -118,10 +121,11 @@ public class PublishedPlannerQueryService implements PublishedPlanners {
         };
     }
 
-    private List<CatalogFilters.EntityRef> parseEntityFilters(Map<ContentEntityType, List<String>> entityFilters) {
-        return entityFilters.entrySet().stream()
-                .flatMap(filter -> filter.getValue().stream().map(id -> new CatalogFilters.EntityRef(
-                        filter.getKey(), catalogReadValidator.requireNumericEntityId(id))))
+    static List<CatalogFilters.EntityRef> entityRefs(Map<ContentEntityType, List<String>> entityFilters,
+            ToIntFunction<String> numericId) {
+        return Arrays.stream(ContentEntityType.values())
+                .flatMap(type -> entityFilters.getOrDefault(type, List.of()).stream().map(id ->
+                        new CatalogFilters.EntityRef(type, numericId.applyAsInt(id))))
                 .toList();
     }
 

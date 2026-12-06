@@ -28,6 +28,10 @@ public record CommentTreeNode(
     List<CommentTreeNode> replies
 ) {
 
+    public CommentTreeNode {
+        replies = List.copyOf(replies);
+    }
+
     public sealed interface Author {
 
         record Known(UserSummary summary) implements Author {

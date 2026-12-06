@@ -9,4 +9,8 @@ public record NotificationInboxResponse(
     long totalElements,
     int totalPages
 ) {
+
+    public NotificationInboxResponse {
+        notifications = List.copyOf(notifications);
+    }
 }

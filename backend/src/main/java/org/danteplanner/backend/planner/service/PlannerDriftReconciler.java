@@ -65,6 +65,12 @@ public class PlannerDriftReconciler {
 
     private record ExpectedIndexes(Map<UUID, Set<String>> entities, Map<UUID, Set<String>> keywords,
             Set<UUID> unreadable) {
+
+        private ExpectedIndexes {
+            entities = Map.copyOf(entities);
+            keywords = Map.copyOf(keywords);
+            unreadable = Set.copyOf(unreadable);
+        }
     }
 
     /**

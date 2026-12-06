@@ -7,6 +7,7 @@ import org.danteplanner.backend.planner.entity.PlannerStatus;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.EnumSet;
 import java.util.Set;
 import java.util.UUID;
 
@@ -196,5 +197,15 @@ class PlannerChangeTest {
     @Test
     void categoryOnly_WhenTheCategoryIsUnchanged_IsFalse() {
         assertThat(change(storedRow(), carryingStoredValues().build()).categoryOnly()).isFalse();
+    }
+
+    @Test
+    void fields_WhenTheCallerMutatesItsSetAfterConstruction_StayAsConstructed() {
+        Set<PlannerChange.Field> fields = EnumSet.of(PlannerChange.Field.TITLE);
+        PlannerChange change = new PlannerChange(fields);
+
+        fields.add(PlannerChange.Field.CONTENT);
+
+        assertThat(change.fields()).containsExactly(PlannerChange.Field.TITLE);
     }
 }

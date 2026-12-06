@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 import org.danteplanner.backend.planner.entity.PlannerStatus;
 import org.danteplanner.backend.planner.entity.PlannerType;
+import org.danteplanner.backend.shared.failure.Assignment;
 import org.danteplanner.backend.shared.sanitize.NotUserContent;
 import org.danteplanner.backend.shared.sanitize.Sanitized;
 import org.danteplanner.backend.shared.sanitize.SanitizerKind;
@@ -37,10 +38,10 @@ public record UpsertPlannerRequest(
     @NotNull(message = "Planner type is required")
     PlannerType plannerType,
     @Nullable Long syncVersion,
-    @Nullable Set<String> selectedKeywords
+    @Nullable Set<@NotNull(message = "Planner keywords must not be null") String> selectedKeywords
 ) {
-    public UpsertPlannerRequest {
-        selectedKeywords = selectedKeywords == null ? null : Set.copyOf(selectedKeywords);
+    public Assignment<Set<String>> keywordAssignment() {
+        return Assignment.of(selectedKeywords == null ? null : Set.copyOf(selectedKeywords));
     }
 
     public String titleOr(String fallback) {

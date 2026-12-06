@@ -144,6 +144,11 @@ public class TokenBlacklistService {
         }
 
         record Script(List<String> keys, List<Object> args) implements LogoutWrite {
+
+            public Script {
+                keys = List.copyOf(keys);
+                args = List.copyOf(args);
+            }
         }
 
         static LogoutWrite of(Collection<LogoutRevocation> revocations, long now, long familyTtl) {

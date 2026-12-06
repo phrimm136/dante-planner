@@ -45,7 +45,7 @@ public record PublishedPlannerDetailResponse(
     boolean ownerNotificationsEnabled
 ) {
     public PublishedPlannerDetailResponse {
-        selectedKeywords = selectedKeywords == null ? Set.of() : Set.copyOf(selectedKeywords);
+        selectedKeywords = Set.copyOf(selectedKeywords);
     }
 
     @JsonProperty("isBookmarked")
