@@ -464,134 +464,35 @@ describe('ApiClient', () => {
     })
   })
 
-  describe('CSRF double-submit header', () => {
-    const sentHeaders = () => firstRequest().headers
-
-    let cookieValue = ''
+  describe('cross-origin write protection', () => {
     beforeEach(() => {
-      cookieValue = ''
       Object.defineProperty(document, 'cookie', {
         configurable: true,
-        get: () => cookieValue,
+        get: () => `csrf=left-by-an-older-build-${seen.length}`,
       })
     })
 
-    it('attaches X-CSRF-Token from the csrf cookie on a POST request', async () => {
-      cookieValue = 'foo=bar; csrf=token-abc123; baz=qux'
+    it('sends no X-CSRF-Token on a write', async () => {
       answer(json(200, {}))
 
       await ApiClient.post('/api/planner', { name: 'Test' })
 
-      expect(sentHeaders().get('X-CSRF-Token')).toBe('token-abc123')
+      expect(firstRequest().headers.has('X-CSRF-Token')).toBe(false)
     })
 
-    it('does not attach X-CSRF-Token on a GET request', async () => {
-      cookieValue = 'csrf=token-abc123'
-      answer(json(200, {}))
-
-      await ApiClient.get('/api/auth/me')
-
-      expect(sentHeaders().has('X-CSRF-Token')).toBe(false)
-    })
-
-    it('attaches no header when the csrf cookie is absent', async () => {
-      cookieValue = 'foo=bar'
+    it('includes credentials on a write', async () => {
       answer(json(200, {}))
 
       await ApiClient.post('/api/planner', { name: 'Test' })
 
-      expect(sentHeaders().has('X-CSRF-Token')).toBe(false)
+      expect(firstRequest().credentials).toBe('include')
     })
 
-    it('selects csrf, not a cookie whose name merely ends with csrf', async () => {
-      cookieValue = 'mycsrf=fake; csrf=real-token'
-      answer(json(200, {}))
+    it('does not send a refused write again', async () => {
+      answer(json(403, { code: 'CSRF_TOKEN_INVALID', detail: 'Missing or invalid CSRF token' }))
 
-      await ApiClient.post('/api/planner', { name: 'Test' })
-
-      expect(sentHeaders().get('X-CSRF-Token')).toBe('real-token')
-    })
-
-    it('preserves "=" characters in the cookie value', async () => {
-      cookieValue = 'csrf=abc=def=='
-      answer(json(200, {}))
-
-      await ApiClient.post('/api/planner', { name: 'Test' })
-
-      expect(sentHeaders().get('X-CSRF-Token')).toBe('abc=def==')
-    })
-
-    describe('a rejected token', () => {
-      const rejection = { code: 'CSRF_TOKEN_INVALID', detail: 'Missing or invalid CSRF token' }
-      const tokensSent = () => seen.map((request) => request.headers.get('X-CSRF-Token'))
-
-      /** The server rejects `rejected` requests; `onReject` is what the browser stores meanwhile. */
-      function rejectThenAccept(rejected: number, onReject: () => void) {
-        answer(() => {
-          if (seen.length > rejected) return HttpResponse.json({ stored: true })
-          onReject()
-          return HttpResponse.json(rejection, { status: 403 })
-        })
-      }
-
-      it('is sent again once when another response replaced the cookie', async () => {
-        cookieValue = 'csrf=first'
-        rejectThenAccept(1, () => {
-          cookieValue = 'csrf=second'
-        })
-
-        const result = await ApiClient.post('/api/planner', { name: 'Test' })
-
-        expect(result).toEqual({ stored: true })
-        expect(tokensSent()).toEqual(['first', 'second'])
-        expect(seen.map((request) => request.body)).toEqual(['{"name":"Test"}', '{"name":"Test"}'])
-      })
-
-      it('is given up after the one retry', async () => {
-        cookieValue = 'csrf=first'
-        rejectThenAccept(2, () => {
-          cookieValue = `csrf=after-${seen.length}`
-        })
-
-        await expect(ApiClient.post('/api/planner', { name: 'Test' })).rejects.toThrow(
-          ForbiddenError,
-        )
-        expect(tokensSent()).toEqual(['first', 'after-1'])
-      })
-
-      it('is not sent again when the cookie did not change', async () => {
-        cookieValue = 'csrf=same'
-        rejectThenAccept(1, () => undefined)
-
-        await expect(ApiClient.post('/api/planner', { name: 'Test' })).rejects.toThrow(
-          ForbiddenError,
-        )
-        expect(seen).toHaveLength(1)
-      })
-
-      it('is not sent again when the client sent no token', async () => {
-        rejectThenAccept(1, () => {
-          cookieValue = 'csrf=issued-with-the-rejection'
-        })
-
-        await expect(ApiClient.post('/api/planner', { name: 'Test' })).rejects.toThrow(
-          ForbiddenError,
-        )
-        expect(seen).toHaveLength(1)
-      })
-
-      it('is not sent again on another 403', async () => {
-        cookieValue = 'csrf=first'
-        answer(() => {
-          cookieValue = 'csrf=second'
-          return HttpResponse.json({ code: 'OWN_PLANNER', detail: 'no' }, { status: 403 })
-        })
-
-        await expect(ApiClient.post('/api/planner', { name: 'Test' })).rejects.toThrow(
-          ForbiddenError,
-        )
-        expect(seen).toHaveLength(1)
-      })
+      await expect(ApiClient.post('/api/planner', { name: 'Test' })).rejects.toThrow(ForbiddenError)
+      expect(seen).toHaveLength(1)
     })
   })
 
