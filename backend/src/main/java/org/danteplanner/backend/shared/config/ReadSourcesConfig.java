@@ -124,15 +124,22 @@ public class ReadSourcesConfig {
             CircuitBreakerRegistry readSourceBreakerRegistry,
             MeterRegistry meterRegistry,
             BeanFactory beanFactory) {
-        return new ReadSourceSelector(readSourceProperties.readSources().stream()
-                .map(source -> new ReadSourceSelector.Source(
-                        source.name(),
-                        authorityOf(source.endpoint()),
-                        source.isPrimary() && isReadFirst(source)
-                                ? primaryPool
-                                : beanFactory.getBean(poolBeanName(source.name()), DataSource.class),
-                        breaker(readSourceBreakerRegistry, meterRegistry, source.name())))
-                .toList());
+        List<ReadSourceSelector.Source> sources = readSourceProperties.readSources().stream()
+                .map(source -> buildSelectorSource(source, primaryPool, readSourceBreakerRegistry, meterRegistry, beanFactory))
+                .toList();
+        return new ReadSourceSelector(sources);
+    }
+
+    private ReadSourceSelector.Source buildSelectorSource(ReadSourceProperties.Source source,
+            HikariDataSource primaryPool, CircuitBreakerRegistry registry, MeterRegistry meterRegistry,
+            BeanFactory beanFactory) {
+        DataSource pool = switch (PoolOwner.of(source, readSourceProperties.readSources())) {
+            case PRIMARY_POOL -> primaryPool;
+            case OWN_POOL -> beanFactory.getBean(poolBeanName(source.name()), DataSource.class);
+            case UNNAMED -> throw new IllegalStateException("an unnamed read source passed validation");
+        };
+        return new ReadSourceSelector.Source(source.name(), authorityOf(source.endpoint()), pool,
+                breaker(registry, meterRegistry, source.name()));
     }
 
     @Bean(PROBE_SCHEDULER)
@@ -237,14 +244,17 @@ public class ReadSourcesConfig {
         public void registerBeanDefinitions(AnnotationMetadata metadata, BeanDefinitionRegistry registry) {
             List<ReadSourceProperties.Source> sources = boundSources(environment);
             for (ReadSourceProperties.Source source : sources) {
-                if (source.name().isEmpty() || (source.isPrimary() && sources.get(0).equals(source))) {
-                    continue;
+                switch (PoolOwner.of(source, sources)) {
+                    case UNNAMED, PRIMARY_POOL -> {
+                    }
+                    case OWN_POOL -> {
+                        String name = source.name();
+                        RootBeanDefinition pool = new RootBeanDefinition(HikariDataSource.class,
+                                () -> beanFactory.getBean(ReadSourcesConfig.class).sourcePool(name));
+                        pool.setDestroyMethodName(AbstractBeanDefinition.INFER_METHOD);
+                        registry.registerBeanDefinition(poolBeanName(name), pool);
+                    }
                 }
-                String name = source.name();
-                RootBeanDefinition pool = new RootBeanDefinition(HikariDataSource.class,
-                        () -> beanFactory.getBean(ReadSourcesConfig.class).sourcePool(name));
-                pool.setDestroyMethodName(AbstractBeanDefinition.INFER_METHOD);
-                registry.registerBeanDefinition(poolBeanName(name), pool);
             }
         }
     }

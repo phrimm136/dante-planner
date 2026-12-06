@@ -1,9 +1,13 @@
-package org.danteplanner.backend.shared.redis;
+package org.danteplanner.backend.shared.health;
 
 import java.util.ArrayList;
 import java.util.List;
 
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -25,7 +29,7 @@ class ProbeStreakTest {
     }
 
     private ProbeStreak.Transition after(ReplyOutcome answered) {
-        ProbeStreak.Step step = streak.after(answered);
+        ProbeStreak.Step step = streak.after(answered, streak.impliedState());
         streak = step.next();
         return step.transition();
     }
@@ -96,5 +100,51 @@ class ProbeStreakTest {
 
         assertThat(after(SILENT, MANY)).containsOnly(ProbeStreak.Transition.NONE);
         assertThat(after(ANSWERED)).isEqualTo(ProbeStreak.Transition.CLOSE);
+    }
+
+    @ParameterizedTest
+    @EnumSource(CircuitBreaker.State.class)
+    void after_WhenAnsweredWithAnyBreakerState_ResetsTheStreak(CircuitBreaker.State breaker) {
+        ProbeStreak failing = new ProbeStreak(THRESHOLD, THRESHOLD - 1);
+
+        assertThat(failing.after(ANSWERED, breaker).next()).isEqualTo(new ProbeStreak(THRESHOLD));
+    }
+
+    @Test
+    void after_WhenAnsweredWithTheBreakerClosed_ReturnsNoTransition() {
+        assertThat(streak.after(ANSWERED, CircuitBreaker.State.CLOSED).transition()).isEqualTo(ProbeStreak.Transition.NONE);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = CircuitBreaker.State.class, names = {"CLOSED"}, mode = EnumSource.Mode.EXCLUDE)
+    void after_WhenAnsweredWithTheBreakerNotClosed_Closes(CircuitBreaker.State breaker) {
+        assertThat(streak.after(ANSWERED, breaker).transition()).isEqualTo(ProbeStreak.Transition.CLOSE);
+    }
+
+    @ParameterizedTest
+    @EnumSource(CircuitBreaker.State.class)
+    void after_WhenSilentBelowTheThreshold_GrowsTheStreakWithoutATransition(CircuitBreaker.State breaker) {
+        ProbeStreak.Step step = streak.after(SILENT, breaker);
+
+        assertThat(step.next()).isEqualTo(new ProbeStreak(THRESHOLD, 1));
+        assertThat(step.transition()).isEqualTo(ProbeStreak.Transition.NONE);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = CircuitBreaker.State.class, names = {"OPEN"}, mode = EnumSource.Mode.EXCLUDE)
+    void after_WhenSilentReachesTheThresholdWithTheBreakerNotOpen_Opens(CircuitBreaker.State breaker) {
+        ProbeStreak failing = new ProbeStreak(THRESHOLD, THRESHOLD - 1);
+
+        ProbeStreak.Step step = failing.after(SILENT, breaker);
+
+        assertThat(step.next()).isEqualTo(new ProbeStreak(THRESHOLD, THRESHOLD));
+        assertThat(step.transition()).isEqualTo(ProbeStreak.Transition.OPEN);
+    }
+
+    @Test
+    void after_WhenSilentReachesTheThresholdWithTheBreakerOpen_ReturnsNoTransition() {
+        ProbeStreak failing = new ProbeStreak(THRESHOLD, THRESHOLD - 1);
+
+        assertThat(failing.after(SILENT, CircuitBreaker.State.OPEN).transition()).isEqualTo(ProbeStreak.Transition.NONE);
     }
 }

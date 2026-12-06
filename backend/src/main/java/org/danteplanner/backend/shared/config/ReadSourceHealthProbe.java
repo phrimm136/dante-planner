@@ -12,6 +12,8 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import lombok.extern.slf4j.Slf4j;
 
 import org.danteplanner.backend.shared.MutableState;
+import org.danteplanner.backend.shared.health.ProbeStreak;
+import org.danteplanner.backend.shared.health.ReplyOutcome;
 
 @Slf4j
 public class ReadSourceHealthProbe {
@@ -22,12 +24,10 @@ public class ReadSourceHealthProbe {
     }
 
     private final List<SourceProbe> probes;
-    private final int failureThreshold;
     private final int validTimeoutSeconds;
 
     public ReadSourceHealthProbe(List<Target> targets, ReadSourceProperties.Probe settings) {
-        this.probes = targets.stream().map(SourceProbe::new).toList();
-        this.failureThreshold = settings.failureThreshold();
+        this.probes = targets.stream().map(target -> new SourceProbe(target, settings.failureThreshold())).toList();
         this.validTimeoutSeconds = (int) Math.max(MIN_VALID_TIMEOUT_SECONDS, settings.timeout().toSeconds());
     }
 
@@ -43,27 +43,30 @@ public class ReadSourceHealthProbe {
 
         private final Target target;
         @MutableState
-        private int consecutiveFailures;
+        private ProbeStreak streak;
 
-        private SourceProbe(Target target) {
+        private SourceProbe(Target target, int failureThreshold) {
             this.target = target;
+            this.streak = new ProbeStreak(failureThreshold);
         }
 
         private void probe() {
             CircuitBreaker breaker = target.breaker();
-            if (answers()) {
-                consecutiveFailures = 0;
-                if (breaker.getState() != CircuitBreaker.State.CLOSED) {
+            ReplyOutcome reply = answers() ? ReplyOutcome.ANSWERED : ReplyOutcome.SILENT;
+            ProbeStreak.Step step = streak.after(reply, breaker.getState());
+            streak = step.next();
+            switch (step.transition()) {
+                case CLOSE -> {
                     breaker.transitionToClosedState();
                     log.info("Read source {} answered its probe; breaker {} closed", target.name(), breaker.getName());
                 }
-                return;
-            }
-            consecutiveFailures++;
-            if (consecutiveFailures >= failureThreshold && breaker.getState() != CircuitBreaker.State.OPEN) {
-                breaker.transitionToOpenState();
-                log.info("Read source {} failed {} consecutive probes; breaker {} opened",
-                        target.name(), consecutiveFailures, breaker.getName());
+                case OPEN -> {
+                    breaker.transitionToOpenState();
+                    log.info("Read source {} failed {} consecutive probes; breaker {} opened",
+                            target.name(), streak.consecutiveFailures(), breaker.getName());
+                }
+                case NONE -> {
+                }
             }
         }
 

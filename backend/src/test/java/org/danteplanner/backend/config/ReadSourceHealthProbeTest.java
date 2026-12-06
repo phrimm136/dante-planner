@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import javax.sql.DataSource;
 
@@ -155,6 +156,19 @@ class ReadSourceHealthProbeTest {
         secondAnswers();
         firstBreaker.transitionToOpenState();
         firstBreaker.transitionToHalfOpenState();
+
+        probeWithFirstAnswering();
+
+        assertThat(firstBreaker.getState()).isEqualTo(CircuitBreaker.State.CLOSED);
+    }
+
+    @Test
+    void probe_WhenTheSelectorOpenedTheBreakerAndACheckSucceeds_ClosesTheBreaker() throws SQLException {
+        secondAnswers();
+        for (int call = 0; call < ReadSourceProperties.MINIMUM_CALLS; call++) {
+            firstBreaker.onError(0, TimeUnit.NANOSECONDS, new SQLException("Communications link failure", "08S01"));
+        }
+        assertThat(firstBreaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
 
         probeWithFirstAnswering();
 

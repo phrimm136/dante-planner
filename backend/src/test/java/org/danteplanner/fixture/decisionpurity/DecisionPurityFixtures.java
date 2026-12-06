@@ -20,6 +20,8 @@ import org.springframework.stereotype.Component;
 
 import jakarta.persistence.Entity;
 
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+
 import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.failure.CommandOutcome;
 import org.danteplanner.backend.shared.failure.Result;
@@ -245,6 +247,22 @@ final class DecisionPurityFixtures {
 
         static Choice decide(long millis) {
             return List.of(Duration.ofMillis(millis)).isEmpty() ? new Choice.Left() : new Choice.Right();
+        }
+    }
+
+    static final class LibraryEnumSwitch {
+
+        static Choice decide(CircuitBreaker.State state) {
+            return switch (state) {
+                case CLOSED -> new Choice.Left();
+                default -> new Choice.Right();
+            };
+        }
+
+        static Choice lookUp(String name) {
+            return CircuitBreaker.State.valueOf(name).compareTo(CircuitBreaker.State.values()[0]) == 0
+                    ? new Choice.Left()
+                    : new Choice.Right();
         }
     }
 

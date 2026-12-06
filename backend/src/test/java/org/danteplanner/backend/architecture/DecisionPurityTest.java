@@ -180,6 +180,12 @@ class DecisionPurityTest {
     }
 
     @Test
+    void libraryEnumSwitch_WhenTheRuleRunsOverTheFixture_IsPure() {
+        assertThat(offendersIn(FIXTURE_CLASSES, FIXTURE_PACKAGE))
+                .doesNotContainKeys("LibraryEnumSwitch.decide", "LibraryEnumSwitch.lookUp");
+    }
+
+    @Test
     void authentication_WhenTheRuleRunsOverTheFixture_IsPureToReadAndAnEffectToChange() {
         Map<String, Set<String>> offenders = offendersIn(FIXTURE_CLASSES, FIXTURE_PACKAGE);
 

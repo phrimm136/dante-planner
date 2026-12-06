@@ -5,6 +5,8 @@ import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 import org.danteplanner.backend.shared.config.BoundedRedisConnections;
+import org.danteplanner.backend.shared.health.ProbeStreak;
+import org.danteplanner.backend.shared.health.ReplyOutcome;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

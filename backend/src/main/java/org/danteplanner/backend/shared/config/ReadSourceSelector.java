@@ -45,7 +45,7 @@ public class ReadSourceSelector extends AbstractDataSource {
     }
 
     @MutableState
-    private static final ThreadLocal<Set<String>> SKIPPED = new ThreadLocal<>();
+    private static final ThreadLocal<Set<String>> SKIPPED = ThreadLocal.withInitial(HashSet::new);
 
     private final List<Source> sources;
 
@@ -69,12 +69,7 @@ public class ReadSourceSelector extends AbstractDataSource {
     }
 
     public static void skip(Source source) {
-        Set<String> skipped = SKIPPED.get();
-        if (skipped == null) {
-            skipped = new HashSet<>();
-            SKIPPED.set(skipped);
-        }
-        skipped.add(source.name());
+        SKIPPED.get().add(source.name());
     }
 
     public static void clearSkips() {
@@ -106,8 +101,7 @@ public class ReadSourceSelector extends AbstractDataSource {
     }
 
     private static boolean isUsable(Source source) {
-        Set<String> skipped = SKIPPED.get();
-        return isHealthy(source) && (skipped == null || !skipped.contains(source.name()));
+        return isHealthy(source) && !SKIPPED.get().contains(source.name());
     }
 
     private static boolean hasConnectionSqlState(Throwable failure) {

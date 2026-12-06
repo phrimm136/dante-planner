@@ -28,6 +28,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.danteplanner.backend.shared.MutableState;
 import org.danteplanner.backend.shared.config.BoundedRedisConnections;
 import org.danteplanner.backend.shared.config.RedisConnectionConfig;
+import org.danteplanner.backend.shared.health.ProbeStreak;
+import org.danteplanner.backend.shared.health.ReplyOutcome;
 
 @Slf4j
 public class RedisRoleProbe implements AutoCloseable {

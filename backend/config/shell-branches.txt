@@ -133,19 +133,17 @@ org.danteplanner.backend.planner.service.PublishedPlannerQueryService.searchPlan
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.upvotedIds(org.danteplanner.backend.shared.security.Viewer, java.util.List) # 1
 org.danteplanner.backend.planner.service.PublishedPlannerQueryService.visibilityOf(java.util.UUID) # 1
 org.danteplanner.backend.planner.service.ViewCountFlushService.applyBatch(java.util.UUID, java.util.Map) # 1
-org.danteplanner.backend.shared.config.ChosenReadSource.record(org.danteplanner.backend.shared.config.ReadSourceSelector$Source) # 1
 org.danteplanner.backend.shared.config.DeviceIdArgumentResolver.resolveArgument(org.springframework.core.MethodParameter, org.springframework.web.method.support.ModelAndViewContainer, org.springframework.web.context.request.NativeWebRequest, org.springframework.web.bind.support.WebDataBinderFactory) # 2
 org.danteplanner.backend.shared.config.DeviceIdResolver.resolve(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse) # 1
 org.danteplanner.backend.shared.config.JwtProperties.loadPrivateKey(java.lang.String) # 1
 org.danteplanner.backend.shared.config.JwtProperties.loadPublicKey(java.lang.String) # 1
 org.danteplanner.backend.shared.config.ReadOnlyRoutingDataSource.determineCurrentLookupKey() # 2
-org.danteplanner.backend.shared.config.ReadSourceHealthProbe$SourceProbe.probe() # 4
+org.danteplanner.backend.shared.config.ReadSourceHealthProbe$SourceProbe.probe() # 3
 org.danteplanner.backend.shared.config.ReadSourceSelector.acquire(org.danteplanner.backend.shared.config.ReadSourceSelector$ConnectionSource) # 1
-org.danteplanner.backend.shared.config.ReadSourceSelector.isUsable(org.danteplanner.backend.shared.config.ReadSourceSelector$Source) # 2
-org.danteplanner.backend.shared.config.ReadSourceSelector.skip(org.danteplanner.backend.shared.config.ReadSourceSelector$Source) # 1
-org.danteplanner.backend.shared.config.ReadSourcesConfig$SourcePoolRegistrar.registerBeanDefinitions(org.springframework.core.type.AnnotationMetadata, org.springframework.beans.factory.support.BeanDefinitionRegistry) # 3
+org.danteplanner.backend.shared.config.ReadSourceSelector.isUsable(org.danteplanner.backend.shared.config.ReadSourceSelector$Source) # 1
+org.danteplanner.backend.shared.config.ReadSourcesConfig$SourcePoolRegistrar.registerBeanDefinitions(org.springframework.core.type.AnnotationMetadata, org.springframework.beans.factory.support.BeanDefinitionRegistry) # 1
+org.danteplanner.backend.shared.config.ReadSourcesConfig.buildSelectorSource(org.danteplanner.backend.shared.config.ReadSourceProperties$Source, com.zaxxer.hikari.HikariDataSource, io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry, io.micrometer.core.instrument.MeterRegistry, org.springframework.beans.factory.BeanFactory) # 2
 org.danteplanner.backend.shared.config.ReadSourcesConfig.buildSourceHikariConfig(java.lang.String) # 1
-org.danteplanner.backend.shared.config.ReadSourcesConfig.readSourceSelector(com.zaxxer.hikari.HikariDataSource, io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry, io.micrometer.core.instrument.MeterRegistry, org.springframework.beans.factory.BeanFactory) # 2
 org.danteplanner.backend.shared.config.RoutingDataSourceConfig.buildPrimaryHikariConfig() # 1
 org.danteplanner.backend.shared.config.SchemaChangeRetryAspect.read(org.aspectj.lang.ProceedingJoinPoint, org.springframework.transaction.annotation.Transactional) # 1
 org.danteplanner.backend.shared.config.SecurityProperties.parseTrustedProxyIps() # 1
@@ -210,7 +208,7 @@ org.danteplanner.backend.shared.redis.HeldConnection.isUsable(java.util.concurre
 org.danteplanner.backend.shared.redis.HeldConnection.ping() # 3
 org.danteplanner.backend.shared.redis.HeldConnection.pingFailedOn(java.util.concurrent.CompletableFuture) # 3
 org.danteplanner.backend.shared.redis.HeldConnection.pingOn(java.util.concurrent.CompletableFuture) # 1
-org.danteplanner.backend.shared.redis.RedisRoleProbe$RoleProbe.apply(org.danteplanner.backend.shared.redis.ProbeStreak$Transition) # 2
+org.danteplanner.backend.shared.redis.RedisRoleProbe$RoleProbe.apply(org.danteplanner.backend.shared.health.ProbeStreak$Transition) # 2
 org.danteplanner.backend.shared.redis.RedisRoleProbe.connectionOf(java.util.Map, org.danteplanner.backend.shared.redis.RedisRole) # 1
 org.danteplanner.backend.shared.redis.RedisRoleProbe.probeEveryRole(org.danteplanner.backend.shared.redis.ProbePhase) # 4
 org.danteplanner.backend.shared.redis.RoleGated.call(java.util.function.Function, java.util.function.Supplier) # 1

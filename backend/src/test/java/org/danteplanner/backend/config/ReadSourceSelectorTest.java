@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 import java.util.stream.Stream;
 
 import javax.sql.DataSource;
@@ -23,6 +24,8 @@ import org.danteplanner.backend.shared.config.ReadSourceProperties;
 import org.danteplanner.backend.shared.config.ReadSourceSelector;
 import org.danteplanner.backend.shared.exception.ReadTemporarilyUnavailableException;
 import org.danteplanner.backend.shared.failure.Option;
+import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.OwnThread;
 
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
@@ -286,6 +289,17 @@ class ReadSourceSelectorTest {
         ReadSourceSelector.clearSkips();
 
         assertThat(selector.current().map(ReadSourceSelector.Source::name)).isEqualTo(new Option.Some<>(FIRST));
+    }
+
+    @Test
+    void skips_WhenAnotherThreadSkipped_LeaveEveryHealthySourceUsableOnThisThread() throws ExecutionException {
+        ReadSourceSelector.skip(selector.sources().get(0));
+
+        Option<String> elsewhere = Hang.get(
+                OwnThread.supply(() -> selector.current().map(ReadSourceSelector.Source::name)),
+                "the never-skipping thread's current source");
+
+        assertThat(elsewhere).isEqualTo(new Option.Some<>(FIRST));
     }
 
     private static final class SteppedClock extends Clock {
