@@ -31,7 +31,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @ActiveProfiles("it")
@@ -309,7 +309,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
             Notification notification = createNotification(testUser, NotificationType.COMMENT_RECEIVED);
             assertThat(notification.getReadAt()).isNull();
 
-            mockMvc.perform(post("/api/notifications/{id}/mark-read", notification.getPublicId()).with(withCsrf())
+            mockMvc.perform(post("/api/notifications/{id}/mark-read", notification.getPublicId()).with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.id").value(notification.getPublicId().toString()))
@@ -321,7 +321,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
             Notification notification = createNotification(testUser, NotificationType.COMMENT_RECEIVED);
             assertThat(notification.getReadAt()).isNull();
 
-            mockMvc.perform(post("/api/notifications/{id}/mark-read", notification.getPublicId()).with(withCsrf())
+            mockMvc.perform(post("/api/notifications/{id}/mark-read", notification.getPublicId()).with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isOk());
 
@@ -332,14 +332,14 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
         @Test
         void markRead_WhenRepeated_AnswersTheFirstReadAt() throws Exception {
             Notification notification = createNotification(testUser, NotificationType.COMMENT_RECEIVED);
-            mockMvc.perform(post("/api/notifications/{id}/mark-read", notification.getPublicId()).with(withCsrf())
+            mockMvc.perform(post("/api/notifications/{id}/mark-read", notification.getPublicId()).with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isOk());
             jdbcTemplate.update("UPDATE notifications SET read_at = DATE_SUB(read_at, INTERVAL 1 DAY) WHERE id = ?",
                     notification.getId());
             Instant firstReadAt = stored(notification).getReadAt();
 
-            mockMvc.perform(post("/api/notifications/{id}/mark-read", notification.getPublicId()).with(withCsrf())
+            mockMvc.perform(post("/api/notifications/{id}/mark-read", notification.getPublicId()).with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.read").value(true))
@@ -352,14 +352,14 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
         void markRead_WhenNotOwner_Returns404() throws Exception {
             Notification otherUserNotification = createNotification(otherUser, NotificationType.COMMENT_RECEIVED);
 
-            mockMvc.perform(post("/api/notifications/{id}/mark-read", otherUserNotification.getPublicId()).with(withCsrf())
+            mockMvc.perform(post("/api/notifications/{id}/mark-read", otherUserNotification.getPublicId()).with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isNotFound());
         }
 
         @Test
         void markRead_WhenNonexistentId_Returns404() throws Exception {
-            mockMvc.perform(post("/api/notifications/{id}/mark-read", UUID.randomUUID()).with(withCsrf())
+            mockMvc.perform(post("/api/notifications/{id}/mark-read", UUID.randomUUID()).with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isNotFound());
         }
@@ -368,7 +368,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
         void markRead_WhenUnauthenticated_Returns401() throws Exception {
             Notification notification = createNotification(testUser, NotificationType.COMMENT_RECEIVED);
 
-            mockMvc.perform(post("/api/notifications/{id}/mark-read", notification.getPublicId()).with(withCsrf()))
+            mockMvc.perform(post("/api/notifications/{id}/mark-read", notification.getPublicId()).with(withAllowedOrigin()))
                     .andExpect(status().isUnauthorized());
         }
     }
@@ -382,7 +382,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
             createNotification(testUser, NotificationType.REPLY_RECEIVED);
             createNotification(testUser, NotificationType.PLANNER_RECOMMENDED);
 
-            mockMvc.perform(post("/api/notifications/mark-all-read").with(withCsrf())
+            mockMvc.perform(post("/api/notifications/mark-all-read").with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.affected").value(3));
@@ -396,7 +396,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
             createNotification(testUser, NotificationType.COMMENT_RECEIVED);
             createNotification(testUser, NotificationType.REPLY_RECEIVED);
 
-            mockMvc.perform(post("/api/notifications/mark-all-read").with(withCsrf())
+            mockMvc.perform(post("/api/notifications/mark-all-read").with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.affected").value(2));
@@ -407,7 +407,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
             Notification read = createRead(testUser, NotificationType.COMMENT_RECEIVED);
             createNotification(testUser, NotificationType.REPLY_RECEIVED);
 
-            mockMvc.perform(post("/api/notifications/mark-all-read").with(withCsrf())
+            mockMvc.perform(post("/api/notifications/mark-all-read").with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.affected").value(1));
@@ -420,7 +420,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
             createNotification(testUser, NotificationType.COMMENT_RECEIVED);
             createNotification(otherUser, NotificationType.REPLY_RECEIVED);
 
-            mockMvc.perform(post("/api/notifications/mark-all-read").with(withCsrf())
+            mockMvc.perform(post("/api/notifications/mark-all-read").with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.affected").value(1));
@@ -431,7 +431,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void markAllRead_WhenNoUnread_ReturnsZero() throws Exception {
-            mockMvc.perform(post("/api/notifications/mark-all-read").with(withCsrf())
+            mockMvc.perform(post("/api/notifications/mark-all-read").with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.affected").value(0));
@@ -439,7 +439,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void markAllRead_WhenUnauthenticated_Returns401() throws Exception {
-            mockMvc.perform(post("/api/notifications/mark-all-read").with(withCsrf()))
+            mockMvc.perform(post("/api/notifications/mark-all-read").with(withAllowedOrigin()))
                     .andExpect(status().isUnauthorized());
         }
     }
@@ -451,7 +451,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
         void deleteNotification_WhenValidRequest_Returns204() throws Exception {
             Notification notification = createNotification(testUser, NotificationType.COMMENT_RECEIVED);
 
-            mockMvc.perform(delete("/api/notifications/{id}", notification.getPublicId()).with(withCsrf())
+            mockMvc.perform(delete("/api/notifications/{id}", notification.getPublicId()).with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isNoContent());
 
@@ -463,7 +463,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
             Notification read = createRead(testUser, NotificationType.COMMENT_RECEIVED);
 
             for (int repeat = 0; repeat < 2; repeat++) {
-                mockMvc.perform(delete("/api/notifications/{id}", read.getPublicId()).with(withCsrf())
+                mockMvc.perform(delete("/api/notifications/{id}", read.getPublicId()).with(withAllowedOrigin())
                                 .cookie(accessTokenCookie()))
                         .andExpect(status().isNoContent());
             }
@@ -475,7 +475,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
         void deleteNotification_WhenNotOwner_Returns404AndLeavesItUnread() throws Exception {
             Notification otherUserNotification = createNotification(otherUser, NotificationType.COMMENT_RECEIVED);
 
-            mockMvc.perform(delete("/api/notifications/{id}", otherUserNotification.getPublicId()).with(withCsrf())
+            mockMvc.perform(delete("/api/notifications/{id}", otherUserNotification.getPublicId()).with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isNotFound());
 
@@ -489,7 +489,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
             Notification read = createRead(testUser, NotificationType.COMMENT_RECEIVED);
             Notification foreign = createNotification(otherUser, NotificationType.COMMENT_RECEIVED);
 
-            mockMvc.perform(delete("/api/notifications/all").with(withCsrf())
+            mockMvc.perform(delete("/api/notifications/all").with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.affected").value(2));
@@ -497,7 +497,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
             assertLeftTheInbox(first, second);
             assertThat(stored(read).getReadAt()).isEqualTo(read.getReadAt());
             assertThat(stored(foreign).getReadAt()).isNull();
-            mockMvc.perform(delete("/api/notifications/all").with(withCsrf())
+            mockMvc.perform(delete("/api/notifications/all").with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.affected").value(0));
@@ -505,7 +505,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void deleteNotification_WhenNonexistentId_Returns404() throws Exception {
-            mockMvc.perform(delete("/api/notifications/{id}", UUID.randomUUID()).with(withCsrf())
+            mockMvc.perform(delete("/api/notifications/{id}", UUID.randomUUID()).with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isNotFound());
         }
@@ -514,7 +514,7 @@ class NotificationControllerIT extends SharedMySqlContainerSupport {
         void deleteNotification_WhenUnauthenticated_Returns401() throws Exception {
             Notification notification = createNotification(testUser, NotificationType.COMMENT_RECEIVED);
 
-            mockMvc.perform(delete("/api/notifications/{id}", notification.getPublicId()).with(withCsrf()))
+            mockMvc.perform(delete("/api/notifications/{id}", notification.getPublicId()).with(withAllowedOrigin()))
                     .andExpect(status().isUnauthorized());
         }
     }

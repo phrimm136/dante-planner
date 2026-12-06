@@ -19,9 +19,9 @@ Quick reference of key architectural decisions with their trade-offs.
 - **File:** `JwtAuthenticationFilter.java:266`
 
 ### SameSite=Lax Cookies
-- **Choice:** CSRF disabled, rely on SameSite=Lax
-- **vs:** CSRF tokens, SameSite=Strict
-- **Why:** Simpler, sufficient for read-only GETs
+- **Choice:** SameSite=Lax auth cookie, plus an exact `Origin` check on every unsafe method (no CSRF token)
+- **vs:** a double-submit CSRF token; `Sec-Fetch-Site` alone; SameSite=Strict
+- **Why:** the browser attests the origin; a token cookie leaked `Set-Cookie` into the cached public read, and the SPA and API are sibling hosts, so same-site cannot tell them from another subdomain
 - **Trade-off:** Browser dependency, GET must be safe
 - **File:** `SecurityConfig.java:48-52`
 

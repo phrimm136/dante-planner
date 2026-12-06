@@ -59,7 +59,7 @@ import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -130,7 +130,7 @@ class ReadSourceOutageIT extends ReplicaRoutingHarnessSupport {
                     .getStatus()).isEqualTo(201);
             replicationControl.awaitCaughtUp();
             replicationControl.stopReplica();
-            assertThat(perform(oregon().mockMvc(), delete(plannerPath(plannerId)).with(withCsrf())
+            assertThat(perform(oregon().mockMvc(), delete(plannerPath(plannerId)).with(withAllowedOrigin())
                     .cookie(session.auth(), session.device())).getResponse().getStatus()).isEqualTo(204);
             assertThat(replicaLiveContentRows(plannerId))
                     .as("the stopped replica must still hold the planner undeleted").isEqualTo(1);
@@ -177,14 +177,14 @@ class ReadSourceOutageIT extends ReplicaRoutingHarnessSupport {
         UUID plannerId = UUID.randomUUID();
 
         try {
-            assertThat(perform(oregon().mockMvc(), post(plannerPath(plannerId) + "/publish").with(withCsrf())
+            assertThat(perform(oregon().mockMvc(), post(plannerPath(plannerId) + "/publish").with(withAllowedOrigin())
                     .cookie(session.auth(), session.device())
                     .contentType(APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(publishRequest(session, plannerId))))
                     .getResponse().getStatus()).isEqualTo(200);
             replicationControl.awaitCaughtUp();
             replicationControl.stopReplica();
-            assertThat(perform(oregon().mockMvc(), post(plannerPath(plannerId) + "/unpublish").with(withCsrf())
+            assertThat(perform(oregon().mockMvc(), post(plannerPath(plannerId) + "/unpublish").with(withAllowedOrigin())
                     .cookie(session.auth(), session.device())).getResponse().getStatus()).isEqualTo(200);
             assertThat(replicaPublishedRows(plannerId))
                     .as("the stopped replica must still show the planner published").isEqualTo(1);
@@ -494,7 +494,7 @@ class ReadSourceOutageIT extends ReplicaRoutingHarnessSupport {
             throws Exception {
         UpsertPlannerRequest request = UpsertRequests.draft().id(plannerId.toString()).title(title).build();
         String path = plannerPath(plannerId) + (overwrite ? "?force=true" : "");
-        return perform(target, put(path).with(withCsrf())
+        return perform(target, put(path).with(withAllowedOrigin())
                 .cookie(session.auth(), session.device())
                 .contentType(APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));

@@ -26,7 +26,7 @@ All configuration is done via environment variables in the `.env` file.
 | `MYSQL_PASSWORD` | Application user password | `$(openssl rand -base64 32)` | Different from root password |
 | `JWT_PRIVATE_KEY_PATH` | RS256 private key (PEM) that signs tokens, as a path inside the container | `/app/keys/private_key.pem` | `docker-compose.yml` mounts `JWT_KEYS_PATH` (default `./jwt-keys`) at `/app/keys` |
 | `JWT_PUBLIC_KEY_PATH` | RS256 public key (PEM) that verifies them | `/app/keys/public_key.pem` | Same mount |
-| `JWT_ENCRYPTION_KEY` | Base64 AES-256 key: encrypts the OAuth state and derives the CSRF token key | `$(openssl rand -base64 32)` | Exactly 32 bytes once decoded, or startup fails; no whitespace |
+| `JWT_ENCRYPTION_KEY` | Base64 AES-256 key: encrypts the OAuth state | `$(openssl rand -base64 32)` | Exactly 32 bytes once decoded, or startup fails; no whitespace |
 | `GOOGLE_OAUTH_CLIENT_ID` | Google OAuth Client ID | `123456-abc.apps.googleusercontent.com` | From Google Cloud Console |
 | `GOOGLE_OAUTH_CLIENT_SECRET` | Google OAuth Secret | `GOCSPX-...` | Keep confidential |
 | `TRUSTED_PROXY_IPS` | Trusted proxies: CIDR ranges, each with a `/prefix`, comma-separated | `172.18.0.0/16` | docker-compose.yml defaults it to the `danteplanner-network` subnet; empty trusts none |
@@ -253,7 +253,7 @@ CORS_ALLOWED_ORIGINS=https://yourdomain.com,https://www.yourdomain.com
 |---------|-------|-----|
 | "CORS policy: No 'Access-Control-Allow-Origin'" | Wrong origin | Check `CORS_ALLOWED_ORIGINS` |
 | "Credentials flag is 'true', but 'Access-Control-Allow-Credentials' is ''" | Missing credentials | Ensure backend sets credentials:true |
-| Preflight passes, then the request fails with 403 | The origin is missing from `CORS_ALLOWED_ORIGINS`; nginx passed the preflight without asking the backend | Add the origin to `CORS_ALLOWED_ORIGINS` and recreate the backend |
+| Preflight passes, then the request fails with 403 | A plain-text `Invalid CORS request` body: the origin is missing from `CORS_ALLOWED_ORIGINS`, and nginx passed the preflight without asking the backend. A `CROSS_ORIGIN_WRITE_REFUSED` body: the write carried no `Origin` (a non-browser client) | Add the origin to `CORS_ALLOWED_ORIGINS` and recreate the backend; a non-browser client sends the allowed `Origin` itself |
 
 ## Database Configuration
 

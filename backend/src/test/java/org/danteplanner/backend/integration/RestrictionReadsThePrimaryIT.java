@@ -24,7 +24,7 @@ import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -72,7 +72,7 @@ class RestrictionReadsThePrimaryIT extends ReplicaRoutingHarnessSupport {
                     .as("the replica must still hold the reader unbanned, or the write proves nothing")
                     .isTrue();
 
-            mockMvc.perform(post("/api/planner/{id}/comments", planner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/planner/{id}/comments", planner.id()).with(withAllowedOrigin())
                             .cookie(AuthCookies.accessToken(TestDataFactory.generateAccessToken(jwtTokenService, reader)))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"content\":\"written after the ban answered\"}"))

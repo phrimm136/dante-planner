@@ -31,10 +31,9 @@ import org.danteplanner.backend.shared.sse.SseChannel;
 import org.danteplanner.backend.shared.sse.SseChannelSender;
 import org.danteplanner.backend.shared.sse.SsePublisher;
 import org.danteplanner.backend.shared.sse.SseService;
-import org.danteplanner.backend.shared.security.CsrfDoubleSubmitFilter;
 import org.danteplanner.backend.shared.sse.SuspensionType;
 import org.danteplanner.backend.support.AuthCookies;
-import org.danteplanner.backend.support.CsrfMockMvcSupport;
+import org.danteplanner.backend.support.OriginMockMvcSupport;
 import org.danteplanner.backend.support.Hang;
 import org.danteplanner.backend.support.PlannerSeeds;
 import org.danteplanner.backend.support.SseStream;
@@ -54,7 +53,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
-import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -323,11 +321,10 @@ class SseFanoutIT extends CausalHarnessSupport {
 
     private int send(Cookie[] session, String method, String path, HttpRequest.BodyPublisher body)
             throws Exception {
-        MockHttpServletRequest csrf = CsrfMockMvcSupport.withCsrf().postProcessRequest(new MockHttpServletRequest());
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
-                .header("Cookie", cookieHeader(Stream.concat(Arrays.stream(session), Arrays.stream(csrf.getCookies()))))
+                .header("Cookie", cookieHeader(Arrays.stream(session)))
                 .header("Content-Type", "application/json")
-                .header(CsrfDoubleSubmitFilter.CSRF_HEADER, csrf.getHeader(CsrfDoubleSubmitFilter.CSRF_HEADER))
+                .header("Origin", OriginMockMvcSupport.ALLOWED_ORIGIN)
                 .method(method, body)
                 .build();
         try (HttpClient client = HttpClient.newHttpClient()) {

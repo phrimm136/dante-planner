@@ -22,10 +22,9 @@ import org.danteplanner.backend.planner.dto.PlannerBatchRequest;
 import org.danteplanner.backend.planner.repository.StoredPlanner;
 import org.danteplanner.backend.shared.config.PoolLedger;
 import org.danteplanner.backend.shared.freshness.FreshnessScope;
-import org.danteplanner.backend.shared.security.CsrfDoubleSubmitFilter;
-import org.danteplanner.backend.shared.security.CsrfTokenService;
 import org.danteplanner.backend.shared.util.CookieConstants;
 import org.danteplanner.backend.shared.util.ViewerHashUtil;
+import org.danteplanner.backend.support.OriginMockMvcSupport;
 import org.danteplanner.backend.support.PlannerSeeds;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
@@ -72,9 +71,6 @@ class ReplicaLagIT extends ReplicaRoutingHarnessSupport {
 
     @Autowired
     private JwtTokenService jwtTokenService;
-
-    @Autowired
-    private CsrfTokenService csrfTokenService;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -209,12 +205,11 @@ class ReplicaLagIT extends ReplicaRoutingHarnessSupport {
     }
 
     private void send(User user, String method, String path, String jsonBody) throws Exception {
-        String csrf = csrfTokenService.mint();
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("Content-Type", "application/json")
-                .header(CsrfDoubleSubmitFilter.CSRF_HEADER, csrf)
+                .header("Origin", OriginMockMvcSupport.ALLOWED_ORIGIN)
                 .header("Cookie", CookieConstants.ACCESS_TOKEN + "=" + TestDataFactory.generateAccessToken(jwtTokenService, user)
-                        + "; " + CookieConstants.CSRF + "=" + csrf + "; " + CookieConstants.DEVICE_ID + "=" + UUID.randomUUID())
+                        + "; " + CookieConstants.DEVICE_ID + "=" + UUID.randomUUID())
                 .method(method, jsonBody == null
                         ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(jsonBody));
@@ -296,18 +291,16 @@ class ReplicaLagIT extends ReplicaRoutingHarnessSupport {
 
     private List<String> batchPull(String method, User owner, List<UUID> ids) throws Exception {
         String accessToken = TestDataFactory.generateAccessToken(jwtTokenService, owner);
-        String csrf = csrfTokenService.mint();
         String base = "http://localhost:" + port + "/api/planner/md/batch";
         HttpRequest.Builder request = "GET".equals(method)
                 ? HttpRequest.newBuilder(URI.create(base + "?ids="
                         + ids.stream().map(UUID::toString).collect(Collectors.joining(",")))).GET()
                 : HttpRequest.newBuilder(URI.create(base))
                         .header("Content-Type", "application/json")
-                        .header(CsrfDoubleSubmitFilter.CSRF_HEADER, csrf)
+                        .header("Origin", OriginMockMvcSupport.ALLOWED_ORIGIN)
                         .POST(HttpRequest.BodyPublishers.ofString(
                                 objectMapper.writeValueAsString(new PlannerBatchRequest(ids))));
-        request.header("Cookie", CookieConstants.ACCESS_TOKEN + "=" + accessToken
-                + "; " + CookieConstants.CSRF + "=" + csrf);
+        request.header("Cookie", CookieConstants.ACCESS_TOKEN + "=" + accessToken);
 
         try (HttpClient client = HttpClient.newHttpClient()) {
             HttpResponse<String> response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
@@ -370,13 +363,12 @@ class ReplicaLagIT extends ReplicaRoutingHarnessSupport {
                     plannerId);
             assertNotFoundLikeACaughtUpReplica(send(HttpRequest.newBuilder(URI.create(base + "/flags"))
                     .header("Cookie", viewerCookie).GET()), plannerId);
-            String csrf = csrfTokenService.mint();
             UUID deviceId = UUID.randomUUID();
             String userAgent = "replica-lag-split-viewer";
             LocalDate before = LocalDate.now(ZoneOffset.UTC);
             assertNotFoundLikeACaughtUpReplica(send(HttpRequest.newBuilder(URI.create(base + "/viewcount"))
-                    .header(CsrfDoubleSubmitFilter.CSRF_HEADER, csrf)
-                    .header("Cookie", CookieConstants.CSRF + "=" + csrf + "; " + CookieConstants.DEVICE_ID + "=" + deviceId)
+                    .header("Origin", OriginMockMvcSupport.ALLOWED_ORIGIN)
+                    .header("Cookie", CookieConstants.DEVICE_ID + "=" + deviceId)
                     .header("User-Agent", userAgent)
                     .POST(HttpRequest.BodyPublishers.noBody())), plannerId);
             LocalDate after = LocalDate.now(ZoneOffset.UTC);

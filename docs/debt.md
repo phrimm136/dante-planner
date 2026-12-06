@@ -64,9 +64,9 @@ asset pipeline.
   verified against a real Pages deploy, or when the sibling pages' load time regresses.
   re-check: `rg -q 'rel=modulepreload' frontend/vite-plugin-route-headers.ts && .claude/skills/debt-ledger/bin/debt absent frontend/vite-plugin-route-headers.ts '! Link'`
 - `POST /api/auth/apple/callback` is a stub that always answers 400, and a real Apple
-  `form_post` would be rejected by `CsrfDoubleSubmitFilter` (no `X-CSRF-Token`) before the
-  rate limiter runs. Worth doing when Apple sign-in is built: exempt the callback from CSRF
-  and replace the stub.
+  `form_post` would be refused by `CrossOriginWriteFilter` (Apple's `Origin` is not an allowed
+  origin) before the rate limiter runs. Worth doing when Apple sign-in is built: admit the
+  callback past the origin check and replace the stub.
   re-check: `rg -qU 'appleCallback\(\) \{\n\s+return ResponseEntity.badRequest\(\).build\(\);' backend/src/main/java/org/danteplanner/backend/auth/controller/AuthController.java`
 - `RateLimitInterceptor.withoutStore`'s fail-closed rethrow (the typed 503) has no production
   caller since both OAuth callbacks redirect, and no interceptor-level test. Worth doing the
@@ -904,10 +904,9 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
 
 ## 2026-09-18 rate-limit read-through (shared/ratelimit)
 
-- Unit ADR 116: a public read still sets the `csrf` cookie (`CsrfDoubleSubmitFilter` mints it on
-  every cookieless request) and carries Spring Security's `no-store`; the content endpoint must
-  opt out of both before its Cache Rule is enabled.
-  re-check: `rg -qF 'return request.getDispatcherType() == DispatcherType.ASYNC;' backend/src/main/java/org/danteplanner/backend/shared/security/CsrfDoubleSubmitFilter.java`
+- Unit ADR 116: the published content read still carries Spring Security's `no-store`
+  `Cache-Control`; the content endpoint must opt out of it before its Cache Rule is enabled.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/shared/config/SecurityConfig.java -i 'cacheControl'`
 - **The forwarded-for fallback trusts the leftmost hop.** `ClientIpResolver.firstHop` takes
   the client-written entry once the direct peer is a trusted proxy (`IpClaim.forwarded`);
   `ClientIpResolverTest.resolve_WhenHeaderCarriesAChainOfHops_ReturnsTheLeftmost` pins that
@@ -1294,7 +1293,7 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
 - `cookie.secure` is an operator switch in prod: `application.properties:107` binds it to
   `${COOKIE_SECURE:true}`, and an environment variable outranks `application-prod.properties`, so a
   `COOKIE_SECURE=false` key in the runtime-config secret drops Secure from every cookie
-  `CookieUtils` writes (auth, device id, CSRF). Deleting the flag and always writing Secure removes the state; `http://localhost` is a secure
+  `CookieUtils` writes (auth, device id). Deleting the flag and always writing Secure removes the state; `http://localhost` is a secure
   context, but whether Playwright's request context sends Secure cookies over it is unchecked.
   Worth doing before the next cookie change, or when anyone besides the owner can write the
   runtime-config secret.
@@ -1818,3 +1817,15 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   the static stages locally needs a copy of the script with the behavior line removed. Worth doing
   at the next change to the harness: a stage argument.
   re-check: `.claude/skills/debt-ledger/bin/debt absent .github/scripts/deploy-test.sh -e '--stage' -e 'DEPLOY_TEST_STAGES'`
+
+## 2026-12-06 cross-origin write check (shared/security)
+
+- **The SPA still sends `X-CSRF-Token` and retries on `CSRF_TOKEN_INVALID`.** The backend no
+  longer reads the header nor mints the `csrf` cookie, so the SPA's token read, header and retry
+  are dead code. Worth doing once every region runs the backend that checks `Origin`: before
+  then, a region on the token filter refuses every write that lacks the header.
+  re-check: `rg -qF 'X-CSRF-Token' frontend/src/lib/api.ts`
+- **The CORS allowed headers still list `X-CSRF-Token`** (`CorsConfig`, `nginx/locations.conf`,
+  `nginx/nginx.dev.conf`). Worth doing once the SPA without the header is live and open tabs of
+  the old SPA have reloaded: their preflight still asks for the header.
+  re-check: `rg -qF 'X-CSRF-Token' backend/src/main/java/org/danteplanner/backend/shared/config/CorsConfig.java nginx/locations.conf nginx/nginx.dev.conf`

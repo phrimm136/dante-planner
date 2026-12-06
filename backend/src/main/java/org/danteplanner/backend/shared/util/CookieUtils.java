@@ -34,12 +34,6 @@ public class CookieUtils {
         response.addCookie(buildCookie(name, value, maxAgeSeconds));
     }
 
-    public void setReadableCookie(HttpServletResponse response, String name, String value, int maxAgeSeconds) {
-        Cookie cookie = buildCookie(name, value, maxAgeSeconds);
-        cookie.setHttpOnly(false);
-        response.addCookie(cookie);
-    }
-
     private Cookie buildCookie(String name, String value, int maxAgeSeconds) {
         Cookie cookie = new Cookie(name, value);
         cookie.setHttpOnly(true);

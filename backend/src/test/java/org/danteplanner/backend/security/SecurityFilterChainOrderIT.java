@@ -4,7 +4,7 @@ import jakarta.servlet.Filter;
 import org.danteplanner.backend.auth.security.JwtAuthenticationFilter;
 import org.danteplanner.backend.config.TestConfig;
 import org.danteplanner.backend.integration.SharedMySqlContainerSupport;
-import org.danteplanner.backend.shared.security.CsrfDoubleSubmitFilter;
+import org.danteplanner.backend.shared.security.CrossOriginWriteFilter;
 import org.danteplanner.backend.shared.security.MdcLoggingFilter;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -28,14 +28,14 @@ class SecurityFilterChainOrderIT extends SharedMySqlContainerSupport {
     @Autowired private FilterChainProxy filterChainProxy;
 
     @Test
-    void securityChain_WhenAssembled_RunsCsrfThenAuthenticationThenMdcBeforeExceptionTranslation() {
+    void securityChain_WhenAssembled_RunsCrossOriginWriteThenAuthenticationThenMdcBeforeExceptionTranslation() {
         List<Class<? extends Filter>> chain = filterChainProxy.getFilterChains().get(0).getFilters().stream()
                 .<Class<? extends Filter>>map(Filter::getClass)
                 .toList();
 
-        int csrf = chain.indexOf(CsrfDoubleSubmitFilter.class);
-        assertThat(chain.subList(csrf, csrf + 3))
-                .containsExactly(CsrfDoubleSubmitFilter.class, JwtAuthenticationFilter.class, MdcLoggingFilter.class);
-        assertThat(chain.indexOf(ExceptionTranslationFilter.class)).isGreaterThan(csrf + 2);
+        int crossOriginWrite = chain.indexOf(CrossOriginWriteFilter.class);
+        assertThat(chain.subList(crossOriginWrite, crossOriginWrite + 3))
+                .containsExactly(CrossOriginWriteFilter.class, JwtAuthenticationFilter.class, MdcLoggingFilter.class);
+        assertThat(chain.indexOf(ExceptionTranslationFilter.class)).isGreaterThan(crossOriginWrite + 2);
     }
 }

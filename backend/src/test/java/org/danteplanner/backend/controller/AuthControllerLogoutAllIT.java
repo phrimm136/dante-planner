@@ -27,7 +27,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import org.danteplanner.backend.user.repository.UserRepository;
 
 /**
@@ -86,13 +86,13 @@ class AuthControllerLogoutAllIT extends SharedMySqlContainerSupport {
 
         @Test
         void logoutAll_WhenUnauthenticated_Returns401() throws Exception {
-            mockMvc.perform(post("/api/auth/logout-all").with(withCsrf()))
+            mockMvc.perform(post("/api/auth/logout-all").with(withAllowedOrigin()))
                     .andExpect(status().isUnauthorized());
         }
 
         @Test
         void logoutAll_WhenTheAuthenticationCarriesNoPrincipal_FailsWithoutClearingCookies() throws Exception {
-            mockMvc.perform(post("/api/auth/logout-all").with(withCsrf())
+            mockMvc.perform(post("/api/auth/logout-all").with(withAllowedOrigin())
                             .with(authentication(new UsernamePasswordAuthenticationToken(null, null, List.of()))))
                     .andExpect(status().isInternalServerError())
                     .andExpect(cookie().doesNotExist("accessToken"))
@@ -101,7 +101,7 @@ class AuthControllerLogoutAllIT extends SharedMySqlContainerSupport {
 
         @Test
         void logoutAll_WhenThePrincipalIsNotAUserId_FailsWithoutClearingCookies() throws Exception {
-            mockMvc.perform(post("/api/auth/logout-all").with(withCsrf())
+            mockMvc.perform(post("/api/auth/logout-all").with(withAllowedOrigin())
                             .with(authentication(new UsernamePasswordAuthenticationToken("someone", null, List.of()))))
                     .andExpect(status().isInternalServerError())
                     .andExpect(cookie().doesNotExist("accessToken"))
@@ -112,7 +112,7 @@ class AuthControllerLogoutAllIT extends SharedMySqlContainerSupport {
         void logoutAll_WhenMalformedToken_Returns401() throws Exception {
             Cookie malformed = AuthCookies.accessToken("malformed.token.here");
 
-            mockMvc.perform(post("/api/auth/logout-all").with(withCsrf())
+            mockMvc.perform(post("/api/auth/logout-all").with(withAllowedOrigin())
                             .cookie(malformed))
                     .andExpect(status().isUnauthorized());
         }
@@ -123,7 +123,7 @@ class AuthControllerLogoutAllIT extends SharedMySqlContainerSupport {
 
         @Test
         void logout_WhenOnlyTheAccessCookieIsPresent_RevokesItAndLeavesTheRefreshToken() throws Exception {
-            mockMvc.perform(post("/api/auth/logout").with(withCsrf()).cookie(accessTokenCookie()))
+            mockMvc.perform(post("/api/auth/logout").with(withAllowedOrigin()).cookie(accessTokenCookie()))
                     .andExpect(status().isNoContent());
 
             assertThat(tokenBlacklistService.blacklistCheck(accessToken)).isEqualTo(RevocationOutcome.REVOKED);
@@ -132,7 +132,7 @@ class AuthControllerLogoutAllIT extends SharedMySqlContainerSupport {
 
         @Test
         void logoutAll_WhenAuthenticated_Returns204AndClearsCookies() throws Exception {
-            mockMvc.perform(post("/api/auth/logout-all").with(withCsrf())
+            mockMvc.perform(post("/api/auth/logout-all").with(withAllowedOrigin())
                             .cookie(accessTokenCookie())
                             .cookie(refreshTokenCookie()))
                     .andExpect(status().isNoContent())
@@ -146,7 +146,7 @@ class AuthControllerLogoutAllIT extends SharedMySqlContainerSupport {
         void logoutAll_WhenAuthenticated_InvalidatesUserTokens() throws Exception {
             assertThat(tokenBlacklistService.invalidationCheck(testUser.getId(), 0L)).isEqualTo(RevocationOutcome.CLEAR);
 
-            mockMvc.perform(post("/api/auth/logout-all").with(withCsrf())
+            mockMvc.perform(post("/api/auth/logout-all").with(withAllowedOrigin())
                             .cookie(accessTokenCookie())
                             .cookie(refreshTokenCookie()))
                     .andExpect(status().isNoContent());
@@ -163,14 +163,14 @@ class AuthControllerLogoutAllIT extends SharedMySqlContainerSupport {
 
         @Test
         void preActionAccessToken_WhenLoggedOutEverywhere_IsRejected() throws Exception {
-            mockMvc.perform(post("/api/auth/logout-all").with(withCsrf())
+            mockMvc.perform(post("/api/auth/logout-all").with(withAllowedOrigin())
                             .cookie(accessTokenCookie())
                             .cookie(refreshTokenCookie()))
                     .andExpect(status().isNoContent());
 
             assertThat(tokenBlacklistService.blacklistCheck(accessToken)).isEqualTo(RevocationOutcome.REVOKED);
 
-            mockMvc.perform(post("/api/auth/logout-all").with(withCsrf())
+            mockMvc.perform(post("/api/auth/logout-all").with(withAllowedOrigin())
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isUnauthorized());
         }
@@ -179,7 +179,7 @@ class AuthControllerLogoutAllIT extends SharedMySqlContainerSupport {
         void preActionRefreshToken_WhenLoggedOutEverywhere_IsInvalidated() throws Exception {
             RefreshClaims refreshClaims = jwtTokenService.validateRefreshToken(refreshToken);
 
-            mockMvc.perform(post("/api/auth/logout-all").with(withCsrf())
+            mockMvc.perform(post("/api/auth/logout-all").with(withAllowedOrigin())
                             .cookie(accessTokenCookie())
                             .cookie(refreshTokenCookie()))
                     .andExpect(status().isNoContent());

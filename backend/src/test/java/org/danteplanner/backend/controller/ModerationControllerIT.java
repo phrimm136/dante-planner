@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 
 /**
  * Tier-2 wire-contract tests for {@link ModerationController}.
@@ -114,7 +114,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
     }
 
     private void timeoutRegularUser() throws Exception {
-        mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                         .cookie(moderatorCookie())
                         .contentType(APPLICATION_JSON)
                         .content("{\"durationMinutes\":60,\"reason\":\"Spam behaviour in comments\"}"))
@@ -126,7 +126,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void timeoutUser_WhenModerator_Returns200WithTimeoutShape() throws Exception {
-            mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .cookie(moderatorCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"durationMinutes\":120,\"reason\":\"Repeated harassment reports\"}"))
@@ -139,7 +139,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void timeoutUser_WhenDurationZero_Returns400ValidationError() throws Exception {
-            mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .cookie(moderatorCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"durationMinutes\":0,\"reason\":\"Repeated harassment reports\"}"))
@@ -149,7 +149,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void timeoutUser_WhenNormalUser_Returns403() throws Exception {
-            mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .cookie(regularUserCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"durationMinutes\":120,\"reason\":\"Repeated harassment reports\"}"))
@@ -158,7 +158,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void timeoutUser_WhenUnauthenticated_Returns401() throws Exception {
-            mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .contentType(APPLICATION_JSON)
                             .content("{\"durationMinutes\":120,\"reason\":\"Repeated harassment reports\"}"))
                     .andExpect(status().isUnauthorized());
@@ -177,7 +177,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
         void timeoutUser_WhenActorBanned_Returns403() throws Exception {
             AccountRestrictions.ban(new JdbcTemplate(dataSource), moderatorUser, Instant.now(), adminUser.getId());
 
-            mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .cookie(moderatorCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"durationMinutes\":120,\"reason\":\"Repeated harassment reports\"}"))
@@ -188,7 +188,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
         void timeoutUser_WhenActorTimedOut_Returns403() throws Exception {
             AccountRestrictions.timeOut(new JdbcTemplate(dataSource), moderatorUser, Instant.now().plus(1, ChronoUnit.HOURS));
 
-            mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .cookie(moderatorCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"durationMinutes\":120,\"reason\":\"Repeated harassment reports\"}"))
@@ -200,7 +200,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
             timeoutRegularUser();
             AccountRestrictions.ban(new JdbcTemplate(dataSource), moderatorUser, Instant.now(), adminUser.getId());
 
-            mockMvc.perform(post("/api/moderation/user/{suffix}/clear-timeout", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/clear-timeout", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .cookie(moderatorCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Timeout served, appeal accepted\"}"))
@@ -215,7 +215,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
         void removeTimeout_WhenModerator_Returns200WithTimeoutShape() throws Exception {
             timeoutRegularUser();
 
-            mockMvc.perform(post("/api/moderation/user/{suffix}/clear-timeout", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/clear-timeout", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .cookie(moderatorCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Timeout served, appeal accepted\"}"))
@@ -227,7 +227,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void removeTimeout_WhenNormalUser_Returns403() throws Exception {
-            mockMvc.perform(post("/api/moderation/user/{suffix}/clear-timeout", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/clear-timeout", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .cookie(regularUserCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Timeout served, appeal accepted\"}"))
@@ -236,7 +236,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void removeTimeout_WhenUnauthenticated_Returns401() throws Exception {
-            mockMvc.perform(post("/api/moderation/user/{suffix}/clear-timeout", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/clear-timeout", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Timeout served, appeal accepted\"}"))
                     .andExpect(status().isUnauthorized());
@@ -248,7 +248,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void unpublishPlanner_WhenModerator_Returns200WithPlannerShape() throws Exception {
-            mockMvc.perform(put("/api/moderation/planner/{id}/unpublish", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(put("/api/moderation/planner/{id}/unpublish", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(moderatorCookie()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.plannerId").value(testPlanner.id().toString()))
@@ -257,14 +257,14 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void unpublishPlanner_WhenNormalUser_Returns403() throws Exception {
-            mockMvc.perform(put("/api/moderation/planner/{id}/unpublish", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(put("/api/moderation/planner/{id}/unpublish", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(regularUserCookie()))
                     .andExpect(status().isForbidden());
         }
 
         @Test
         void unpublishPlanner_WhenUnauthenticated_Returns401() throws Exception {
-            mockMvc.perform(put("/api/moderation/planner/{id}/unpublish", testPlanner.id()).with(withCsrf()))
+            mockMvc.perform(put("/api/moderation/planner/{id}/unpublish", testPlanner.id()).with(withAllowedOrigin()))
                     .andExpect(status().isUnauthorized());
         }
     }
@@ -274,7 +274,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void banUser_WhenAdmin_Returns200WithBanShape() throws Exception {
-            mockMvc.perform(post("/api/moderation/user/{suffix}/ban", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/ban", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Ban evasion and repeated violations\"}"))
@@ -290,7 +290,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
          */
         @Test
         void banUser_WhenModerator_Returns403WithForbiddenBody() throws Exception {
-            mockMvc.perform(post("/api/moderation/user/{suffix}/ban", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/ban", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .cookie(moderatorCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Ban evasion and repeated violations\"}"))
@@ -301,7 +301,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void banUser_WhenNormalUser_Returns403() throws Exception {
-            mockMvc.perform(post("/api/moderation/user/{suffix}/ban", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/ban", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .cookie(regularUserCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Ban evasion and repeated violations\"}"))
@@ -310,7 +310,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void banUser_WhenUnauthenticated_Returns401() throws Exception {
-            mockMvc.perform(post("/api/moderation/user/{suffix}/ban", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/ban", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Ban evasion and repeated violations\"}"))
                     .andExpect(status().isUnauthorized());
@@ -318,7 +318,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void banUser_WhenTheReasonIsBlank_IsRefused() throws Exception {
-            mockMvc.perform(post("/api/moderation/user/{suffix}/ban", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/ban", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"   \"}"))
@@ -336,7 +336,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void unbanUser_WhenAdmin_Returns200WithBanShape() throws Exception {
-            mockMvc.perform(post("/api/moderation/user/{suffix}/unban", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/unban", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Appeal upheld, ban lifted\"}"))
@@ -347,7 +347,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void unbanUser_WhenNormalUser_Returns403() throws Exception {
-            mockMvc.perform(post("/api/moderation/user/{suffix}/unban", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/unban", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .cookie(regularUserCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Appeal upheld, ban lifted\"}"))
@@ -356,7 +356,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void unbanUser_WhenUnauthenticated_Returns401() throws Exception {
-            mockMvc.perform(post("/api/moderation/user/{suffix}/unban", regularUser.getUsernameSuffix()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/user/{suffix}/unban", regularUser.getUsernameSuffix()).with(withAllowedOrigin())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Appeal upheld, ban lifted\"}"))
                     .andExpect(status().isUnauthorized());
@@ -480,7 +480,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void takedownPlanner_WhenModerator_Returns200WithPlannerShape() throws Exception {
-            mockMvc.perform(post("/api/moderation/planner/{id}/takedown", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/takedown", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(moderatorCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Content violates community guidelines\"}"))
@@ -491,7 +491,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void takedownPlanner_WhenNormalUser_Returns403() throws Exception {
-            mockMvc.perform(post("/api/moderation/planner/{id}/takedown", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/takedown", testPlanner.id()).with(withAllowedOrigin())
                             .cookie(regularUserCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Content violates community guidelines\"}"))
@@ -500,7 +500,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void takedownPlanner_WhenUnauthenticated_Returns401() throws Exception {
-            mockMvc.perform(post("/api/moderation/planner/{id}/takedown", testPlanner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/planner/{id}/takedown", testPlanner.id()).with(withAllowedOrigin())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Content violates community guidelines\"}"))
                     .andExpect(status().isUnauthorized());
@@ -515,7 +515,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
         private static final String HIDE_REASON = "{\"reason\":\"Low effort planner\"}";
 
         private String answered(MockHttpServletRequestBuilder request) throws Exception {
-            return mockMvc.perform(request.with(withCsrf()).cookie(moderatorCookie()))
+            return mockMvc.perform(request.with(withAllowedOrigin()).cookie(moderatorCookie()))
                     .andExpect(status().isOk())
                     .andReturn()
                     .getResponse()
@@ -596,7 +596,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
         private String answered(String action, Cookie actor) throws Exception {
             return mockMvc.perform(post("/api/moderation/user/{suffix}/" + action, regularUser.getUsernameSuffix())
-                            .with(withCsrf())
+                            .with(withAllowedOrigin())
                             .cookie(actor)
                             .contentType(APPLICATION_JSON)
                             .content(LIFT_REASON))
@@ -657,7 +657,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
         void deleteComment_WhenModerator_Returns204() throws Exception {
             PlannerComment comment = createComment();
 
-            mockMvc.perform(post("/api/moderation/comments/{publicId}/delete", comment.getPublicId()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/comments/{publicId}/delete", comment.getPublicId()).with(withAllowedOrigin())
                             .cookie(moderatorCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Off-topic and abusive comment\"}"))
@@ -668,7 +668,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
         void deleteComment_WhenNormalUser_Returns403() throws Exception {
             PlannerComment comment = createComment();
 
-            mockMvc.perform(post("/api/moderation/comments/{publicId}/delete", comment.getPublicId()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/comments/{publicId}/delete", comment.getPublicId()).with(withAllowedOrigin())
                             .cookie(regularUserCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Off-topic and abusive comment\"}"))
@@ -679,7 +679,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
         void deleteComment_WhenUnauthenticated_Returns401() throws Exception {
             PlannerComment comment = createComment();
 
-            mockMvc.perform(post("/api/moderation/comments/{publicId}/delete", comment.getPublicId()).with(withCsrf())
+            mockMvc.perform(post("/api/moderation/comments/{publicId}/delete", comment.getPublicId()).with(withAllowedOrigin())
                             .contentType(APPLICATION_JSON)
                             .content("{\"reason\":\"Off-topic and abusive comment\"}"))
                     .andExpect(status().isUnauthorized());

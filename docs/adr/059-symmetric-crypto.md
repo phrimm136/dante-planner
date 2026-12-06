@@ -9,7 +9,9 @@
   and a keyset-format migration for the existing env-var key, serving one call site.
   REJECTED: Nimbus JWE, though already on the classpath — replaces the whole
   encrypt-then-sign OAuth transaction format, a rewrite disproportionate to the risk.
-- @crypto — The CSRF key derivation becomes full RFC 5869 HKDF (extract, then expand),
+
+## Superseded
+- @crypto → 603 — The CSRF key derivation becomes full RFC 5869 HKDF (extract, then expand),
   validated against the RFC's published test vectors. Expand-only over a uniform
   secret is defensible in theory, but it leaves the derivation nonstandard and
   unverifiable against any external vector. Consequence accepted: derived keys change

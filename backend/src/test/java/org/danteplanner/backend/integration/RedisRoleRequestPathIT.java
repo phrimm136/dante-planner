@@ -62,10 +62,9 @@ import org.danteplanner.backend.shared.ratelimit.RateLimitStore;
 import org.danteplanner.backend.shared.redis.RedisRole;
 import org.danteplanner.backend.shared.redis.RedisRoleHealth;
 import org.danteplanner.backend.shared.redis.RedisRoleProbe;
-import org.danteplanner.backend.shared.security.CsrfDoubleSubmitFilter;
-import org.danteplanner.backend.shared.security.CsrfTokenService;
 import org.danteplanner.backend.shared.util.CookieConstants;
 import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.OriginMockMvcSupport;
 import org.danteplanner.backend.support.PlannerSeeds;
 import org.danteplanner.backend.support.RedisEndpoints;
 import org.danteplanner.backend.support.TestDataFactory;
@@ -150,9 +149,6 @@ class RedisRoleRequestPathIT extends ReplicaRoutingHarnessSupport {
 
     @Autowired
     private ProblemWriter problemWriter;
-
-    @Autowired
-    private CsrfTokenService csrfTokenService;
 
     @AfterEach
     void clearPrincipal() {
@@ -458,12 +454,10 @@ class RedisRoleRequestPathIT extends ReplicaRoutingHarnessSupport {
     }
 
     private HttpResponse<String> logout(String token) {
-        String csrf = csrfTokenService.mint();
-        String cookies = CookieConstants.DEVICE_ID + "=" + deviceId + "; " + CookieConstants.ACCESS_TOKEN + "=" + token
-                + "; " + CookieConstants.CSRF + "=" + csrf;
+        String cookies = CookieConstants.DEVICE_ID + "=" + deviceId + "; " + CookieConstants.ACCESS_TOKEN + "=" + token;
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + LOGOUT_PATH))
                 .header(HttpHeaders.COOKIE, cookies)
-                .header(CsrfDoubleSubmitFilter.CSRF_HEADER, csrf)
+                .header(HttpHeaders.ORIGIN, OriginMockMvcSupport.ALLOWED_ORIGIN)
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build();
         try {

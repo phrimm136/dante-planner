@@ -36,7 +36,7 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.danteplanner.backend.support.AuthCookies.performAuthed;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -118,7 +118,7 @@ class PlannerStaleWriteArbitrationIT extends SharedMySqlContainerSupport {
     }
 
     private ResultActions send(UUID id, UpsertPlannerRequest request, boolean force) throws Exception {
-        MockHttpServletRequestBuilder builder = put("/api/planner/md/{id}", id).with(withCsrf())
+        MockHttpServletRequestBuilder builder = put("/api/planner/md/{id}", id).with(withAllowedOrigin())
                 .cookie(AuthCookies.deviceId(device))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request));

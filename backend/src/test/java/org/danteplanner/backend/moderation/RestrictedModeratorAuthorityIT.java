@@ -52,7 +52,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -143,7 +143,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
     void takedownPlanner_WhenActorBanned_Returns403AndPlannerStaysPublished() throws Exception {
         ban(moderator);
 
-        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withAllowedOrigin())
                         .cookie(moderatorCookie)
                         .contentType(APPLICATION_JSON)
                         .content(REASON))
@@ -158,7 +158,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
     void takedownPlanner_WhenActorTimedOut_Returns403AndPlannerStaysPublished() throws Exception {
         timeOut(moderator);
 
-        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withAllowedOrigin())
                         .cookie(moderatorCookie)
                         .contentType(APPLICATION_JSON)
                         .content(REASON))
@@ -173,7 +173,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
     void takedownPlanner_WhenAdminActorBanned_Returns403AndPlannerStaysPublished() throws Exception {
         ban(admin);
 
-        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withAllowedOrigin())
                         .cookie(adminCookie)
                         .contentType(APPLICATION_JSON)
                         .content(REASON))
@@ -185,7 +185,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
 
     @Test
     void takedownPlanner_WhenActorUnrestricted_Returns200AndTakesDown() throws Exception {
-        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withAllowedOrigin())
                         .cookie(moderatorCookie)
                         .contentType(APPLICATION_JSON)
                         .content(REASON))
@@ -198,7 +198,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
     void unpublishPlanner_WhenActorBanned_Returns403AndPlannerStaysPublished() throws Exception {
         ban(moderator);
 
-        mockMvc.perform(put("/api/moderation/planner/{id}/unpublish", planner.id()).with(withCsrf())
+        mockMvc.perform(put("/api/moderation/planner/{id}/unpublish", planner.id()).with(withAllowedOrigin())
                         .cookie(moderatorCookie))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("USER_BANNED"));
@@ -210,7 +210,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
     void hideFromRecommended_WhenActorBanned_Returns403AndPlannerStaysListed() throws Exception {
         ban(moderator);
 
-        mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", planner.id()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/planner/{id}/hide-from-recommended", planner.id()).with(withAllowedOrigin())
                         .cookie(moderatorCookie)
                         .contentType(APPLICATION_JSON)
                         .content(REASON))
@@ -227,7 +227,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
                 admin.getId(), "Hidden before the ban", planner.id().toString());
         ban(moderator);
 
-        mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", planner.id()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/planner/{id}/unhide-from-recommended", planner.id()).with(withAllowedOrigin())
                         .cookie(moderatorCookie))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("USER_BANNED"));
@@ -241,7 +241,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
                 planner.id(), owner.getId(), null, 0), "A comment to be moderated");
         ban(moderator);
 
-        mockMvc.perform(post("/api/moderation/comments/{publicId}/delete", comment.getPublicId()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/comments/{publicId}/delete", comment.getPublicId()).with(withAllowedOrigin())
                         .cookie(moderatorCookie)
                         .contentType(APPLICATION_JSON)
                         .content(REASON))
@@ -255,7 +255,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
     void timeoutUser_WhenActorBanned_Returns403AndTargetStaysActive() throws Exception {
         ban(moderator);
 
-        mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", owner.getUsernameSuffix()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", owner.getUsernameSuffix()).with(withAllowedOrigin())
                         .cookie(moderatorCookie)
                         .contentType(APPLICATION_JSON)
                         .content("{\"durationMinutes\":60,\"reason\":\"Repeated harassment reports\"}"))
@@ -269,7 +269,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
     void banUser_WhenAdminActorTimedOut_Returns403AndTargetStaysUnbanned() throws Exception {
         timeOut(admin);
 
-        mockMvc.perform(post("/api/moderation/user/{suffix}/ban", owner.getUsernameSuffix()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/user/{suffix}/ban", owner.getUsernameSuffix()).with(withAllowedOrigin())
                         .cookie(adminCookie)
                         .contentType(APPLICATION_JSON)
                         .content(REASON))
@@ -283,7 +283,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
     void takedownPlanner_WhenActorDemoted_Returns403ForbiddenAndPlannerStaysPublished() throws Exception {
         AccountRows.changeRole(transactionTemplate, userRepository, moderator.getId(), UserRole.NORMAL, Instant.now());
 
-        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withAllowedOrigin())
                         .cookie(moderatorCookie)
                         .contentType(APPLICATION_JSON)
                         .content(REASON))
@@ -307,7 +307,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
     void changeRole_WhenAdminActorDemotedToModerator_Returns403ForbiddenAndRoleStays() throws Exception {
         AccountRows.changeRole(transactionTemplate, userRepository, admin.getId(), UserRole.MODERATOR, Instant.now());
 
-        mockMvc.perform(put("/api/admin/user/{id}/role", owner.getId()).with(withCsrf())
+        mockMvc.perform(put("/api/admin/user/{id}/role", owner.getId()).with(withAllowedOrigin())
                         .cookie(adminCookie)
                         .contentType(APPLICATION_JSON)
                         .content("{\"role\":\"MODERATOR\"}"))
@@ -321,7 +321,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
     void timeoutUser_WhenActorBannedAndBodyInvalid_Returns403NotValidationError() throws Exception {
         ban(moderator);
 
-        mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", owner.getUsernameSuffix()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/user/{suffix}/timeout", owner.getUsernameSuffix()).with(withAllowedOrigin())
                         .cookie(moderatorCookie)
                         .contentType(APPLICATION_JSON)
                         .content("{}"))
@@ -334,7 +334,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
         AccountRows.softDelete(transactionTemplate, userRepository,
                 moderator.getId(), Instant.now(), Instant.now().plus(30, ChronoUnit.DAYS));
 
-        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withAllowedOrigin())
                         .cookie(moderatorCookie)
                         .contentType(APPLICATION_JSON)
                         .content(REASON))
@@ -349,7 +349,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
         Cookie orphanCookie = AuthCookies.accessToken(
                 jwtTokenService.generateAccessToken(Long.MAX_VALUE, UserRole.MODERATOR));
 
-        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withAllowedOrigin())
                         .cookie(orphanCookie)
                         .contentType(APPLICATION_JSON)
                         .content(REASON))
@@ -364,12 +364,12 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
         ban(moderator);
 
         JsonNode privileged = problemBody(post("/api/moderation/planner/{id}/takedown", planner.id())
-                .with(withCsrf())
+                .with(withAllowedOrigin())
                 .cookie(moderatorCookie)
                 .contentType(APPLICATION_JSON)
                 .content(REASON));
         JsonNode ordinary = problemBody(post("/api/planner/md/{id}/publish", UUID.randomUUID())
-                .with(withCsrf())
+                .with(withAllowedOrigin())
                 .cookie(moderatorCookie));
 
         assertThat(ordinary.path("code").asString()).isEqualTo("USER_BANNED");
@@ -384,7 +384,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
         timeOut(owner);
         ban(moderator);
 
-        mockMvc.perform(post("/api/moderation/user/{suffix}/clear-timeout", owner.getUsernameSuffix()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/user/{suffix}/clear-timeout", owner.getUsernameSuffix()).with(withAllowedOrigin())
                         .cookie(moderatorCookie)
                         .contentType(APPLICATION_JSON)
                         .content(REASON))
@@ -399,7 +399,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
         ban(owner);
         ban(moderator);
 
-        mockMvc.perform(post("/api/moderation/user/{suffix}/unban", owner.getUsernameSuffix()).with(withCsrf())
+        mockMvc.perform(post("/api/moderation/user/{suffix}/unban", owner.getUsernameSuffix()).with(withAllowedOrigin())
                         .cookie(moderatorCookie)
                         .contentType(APPLICATION_JSON)
                         .content(REASON))
@@ -567,7 +567,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
 
     private MvcResult changeRole(User target) {
         try {
-            return mockMvc.perform(put("/api/admin/user/{id}/role", target.getId()).with(withCsrf())
+            return mockMvc.perform(put("/api/admin/user/{id}/role", target.getId()).with(withAllowedOrigin())
                             .cookie(adminCookie)
                             .contentType(APPLICATION_JSON)
                             .content("{\"role\":\"MODERATOR\"}"))
@@ -579,7 +579,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
 
     private MvcResult takedown() {
         try {
-            return mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withCsrf())
+            return mockMvc.perform(post("/api/moderation/planner/{id}/takedown", planner.id()).with(withAllowedOrigin())
                             .cookie(moderatorCookie)
                             .contentType(APPLICATION_JSON)
                             .content(REASON))

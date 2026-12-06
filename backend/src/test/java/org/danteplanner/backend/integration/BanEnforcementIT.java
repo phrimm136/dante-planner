@@ -31,7 +31,7 @@ import static org.hamcrest.Matchers.is;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 
@@ -102,7 +102,7 @@ class BanEnforcementIT extends SharedMySqlContainerSupport {
                 """.formatted(plannerId);
 
         // Act & Assert
-        mockMvc.perform(put("/api/planner/md/" + plannerId).with(withCsrf())
+        mockMvc.perform(put("/api/planner/md/" + plannerId).with(withAllowedOrigin())
                         .cookie(userCookie())
                         .contentType(APPLICATION_JSON)
                         .content(json))
@@ -121,7 +121,7 @@ class BanEnforcementIT extends SharedMySqlContainerSupport {
         userModerationService.banUser(adminUser.getId(), regularUser.getId(), "Test ban");
 
         // Act & Assert
-        mockMvc.perform(post("/api/planner/md/" + plannerId + "/publish").with(withCsrf())
+        mockMvc.perform(post("/api/planner/md/" + plannerId + "/publish").with(withAllowedOrigin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .cookie(userCookie()))
                 .andExpect(status().isForbidden())
@@ -147,7 +147,7 @@ class BanEnforcementIT extends SharedMySqlContainerSupport {
                 """;
 
         // Act & Assert
-        mockMvc.perform(post("/api/planner/" + planner.id() + "/comments").with(withCsrf())
+        mockMvc.perform(post("/api/planner/" + planner.id() + "/comments").with(withAllowedOrigin())
                         .cookie(userCookie())
                         .contentType(APPLICATION_JSON)
                         .content(json))
@@ -242,7 +242,7 @@ class BanEnforcementIT extends SharedMySqlContainerSupport {
                 """.formatted(plannerId);
 
         // Act & Assert - neither restriction withdraws private planner work
-        mockMvc.perform(put("/api/planner/md/" + plannerId).with(withCsrf())
+        mockMvc.perform(put("/api/planner/md/" + plannerId).with(withAllowedOrigin())
                         .cookie(userCookie())
                         .contentType(APPLICATION_JSON)
                         .content(json))
@@ -284,13 +284,13 @@ class BanEnforcementIT extends SharedMySqlContainerSupport {
         userModerationService.timeoutUser(adminUser.getId(), regularUser.getId(), 60, "Test timeout");
         userModerationService.banUser(adminUser.getId(), regularUser.getId(), "Also banned");
 
-        mockMvc.perform(post("/api/planner/md/" + planner.id() + "/publish").with(withCsrf()).cookie(userCookie()))
+        mockMvc.perform(post("/api/planner/md/" + planner.id() + "/publish").with(withAllowedOrigin()).cookie(userCookie()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code", is("USER_BANNED")));
 
         userModerationService.unbanUser(adminUser.getId(), regularUser.getId(), "Test unban");
 
-        mockMvc.perform(post("/api/planner/md/" + planner.id() + "/publish").with(withCsrf()).cookie(userCookie()))
+        mockMvc.perform(post("/api/planner/md/" + planner.id() + "/publish").with(withAllowedOrigin()).cookie(userCookie()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code", is("USER_TIMED_OUT")));
     }

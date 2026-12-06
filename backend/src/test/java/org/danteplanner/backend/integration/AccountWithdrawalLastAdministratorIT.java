@@ -15,7 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -45,7 +45,7 @@ class AccountWithdrawalLastAdministratorIT extends ExclusiveDatabaseSupport {
         User admin = TestDataFactory.createAdmin(userRepository, "last-admin-" + UUID.randomUUID() + "@example.com");
         Cookie accessToken = accessTokenOf(admin);
 
-        mockMvc.perform(delete("/api/user/me").with(withCsrf()).cookie(accessToken))
+        mockMvc.perform(delete("/api/user/me").with(withAllowedOrigin()).cookie(accessToken))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("LAST_ADMINISTRATOR"));
 
@@ -61,7 +61,7 @@ class AccountWithdrawalLastAdministratorIT extends ExclusiveDatabaseSupport {
         User admin = TestDataFactory.createAdmin(userRepository, "leaving-admin-" + UUID.randomUUID() + "@example.com");
         TestDataFactory.createAdmin(userRepository, "staying-admin-" + UUID.randomUUID() + "@example.com");
 
-        mockMvc.perform(delete("/api/user/me").with(withCsrf()).cookie(accessTokenOf(admin)))
+        mockMvc.perform(delete("/api/user/me").with(withAllowedOrigin()).cookie(accessTokenOf(admin)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.message").value("Account scheduled for deletion"));
 
@@ -72,7 +72,7 @@ class AccountWithdrawalLastAdministratorIT extends ExclusiveDatabaseSupport {
     void deleteMyAccount_WhenANormalUserWithdrawsWithNoAdminLeft_SchedulesTheDeletion() throws Exception {
         User user = TestDataFactory.createTestUser(userRepository, "normal-" + UUID.randomUUID() + "@example.com");
 
-        mockMvc.perform(delete("/api/user/me").with(withCsrf()).cookie(accessTokenOf(user)))
+        mockMvc.perform(delete("/api/user/me").with(withAllowedOrigin()).cookie(accessTokenOf(user)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.message").value("Account scheduled for deletion"));
 

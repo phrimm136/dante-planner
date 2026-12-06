@@ -22,6 +22,18 @@ class FrontendPropertiesTest {
     }
 
     @Test
+    void getAllowedOrigins_WhenEntriesCarrySpacesAndTrailingSlashes_AreTheBareOrigins() {
+        assertThat(new FrontendProperties(" https://dante-planner.com/ , http://localhost ,").getAllowedOrigins())
+                .containsExactlyInAnyOrder("https://dante-planner.com", "http://localhost");
+    }
+
+    @Test
+    void getAllowedOrigins_WhenAnEntryCarriesUppercase_IsTheLowercaseBrowserForm() {
+        assertThat(new FrontendProperties("HTTPS://Dante-Planner.COM").getAllowedOrigins())
+                .containsExactly("https://dante-planner.com");
+    }
+
+    @Test
     void resolveReturnTo_WhenOriginAllowed_KeepsIt() {
         assertThat(properties.resolveReturnTo("http://localhost:5173/planner/1"))
                 .isEqualTo("http://localhost:5173/planner/1");

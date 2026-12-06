@@ -38,7 +38,7 @@ class ServedByFilterIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void servedBy_WhenCsrfTokenMissing_RidesOnThe403() throws Exception {
+    void servedBy_WhenTheOriginIsMissing_RidesOnThe403() throws Exception {
         mockMvc.perform(post("/api/planner/md")
                         .contentType(APPLICATION_JSON)
                         .content("{}"))

@@ -38,8 +38,8 @@ replace it; run a side-by-side instance.
 - `GET /api/auth/me`: authenticated → 200 user JSON; guest → 204 (not 401).
 - Auto-refresh: send an expired `accessToken` + valid `refreshToken` → response Set-Cookie carries
   a fresh pair. A self-minted refresh needs a `family_id`; an unknown family is accepted as a first rotation.
-- `POST /api/auth/logout` returns 204; needs the `csrf` cookie + `X-CSRF-Token` header (value =
-  csrf cookie, issued on any prior response).
+- `POST /api/auth/logout` returns 204; needs an `Origin` header equal to one of `CORS_ALLOWED_ORIGINS`
+  (every unsafe method does; without it the answer is 403 `CROSS_ORIGIN_WRITE_REFUSED`).
 - Rejections surface as `WARN ... Security event: <CODE> (<REASON>)` in container logs.
 
 ## Gotchas

@@ -64,7 +64,7 @@ import org.danteplanner.backend.user.service.UserAccountLifecycleService;
 import org.danteplanner.backend.user.service.UserService;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -281,7 +281,7 @@ class FreshnessReadIT extends ReplicaRoutingHarnessSupport {
             assertThat(ids(json(get(BATCH).param("ids", plannerId + "," + absent).cookie(owner))))
                     .containsExactly(plannerId.toString());
             assertThat(ids(json(post(BATCH)
-                    .with(withCsrf())
+                    .with(withAllowedOrigin())
                     .contentType(APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(new PlannerBatchRequest(List.of(plannerId, absent))))
                     .cookie(owner))))
@@ -460,7 +460,7 @@ class FreshnessReadIT extends ReplicaRoutingHarnessSupport {
             assertThat(status(get(PUBLISHED + plannerId + "/stats"))).isIn(OK, UNAVAILABLE);
             assertThat(status(get(PUBLISHED + plannerId + "/flags"))).isIn(OK, UNAVAILABLE);
             assertThat(status(get(PUBLISHED + plannerId + "/flags").cookie(reader))).isIn(OK, UNAVAILABLE);
-            assertThat(status(post(PUBLISHED + plannerId + "/viewcount").with(withCsrf())))
+            assertThat(status(post(PUBLISHED + plannerId + "/viewcount").with(withAllowedOrigin())))
                     .isIn(NO_CONTENT, UNAVAILABLE);
         } finally {
             replicationControl.startReplica();
@@ -826,7 +826,7 @@ class FreshnessReadIT extends ReplicaRoutingHarnessSupport {
                         + UUID.randomUUID() + "@example.com");
                 writeCapture.forget();
                 MvcResult comment = mockMvc.perform(post(PLANNERS_ROOT + plannerId + "/comments")
-                                .with(withCsrf())
+                                .with(withAllowedOrigin())
                                 .contentType(APPLICATION_JSON)
                                 .content(COMMENT_BODY)
                                 .cookie(sessionOf(commenter)))
@@ -979,7 +979,7 @@ class FreshnessReadIT extends ReplicaRoutingHarnessSupport {
     }
 
     private void perform(MockHttpServletRequestBuilder request) throws Exception {
-        MvcResult result = mockMvc.perform(request.with(withCsrf())).andReturn();
+        MvcResult result = mockMvc.perform(request.with(withAllowedOrigin())).andReturn();
         assertThat(result.getResponse().getStatus())
                 .as("%s %s answered %s", result.getRequest().getMethod(), result.getRequest().getRequestURI(),
                         result.getResponse().getContentAsString())

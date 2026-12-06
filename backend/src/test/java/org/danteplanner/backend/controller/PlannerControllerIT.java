@@ -53,7 +53,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import org.danteplanner.backend.support.UpsertRequests;
 
 /**
@@ -180,7 +180,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
                     .contentVersion(8)
                     .build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -199,7 +199,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void createPlanner_WhenNoAuth_Returns401() throws Exception {
             UpsertPlannerRequest request = UpsertRequests.valid();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(deviceIdCookie())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -210,7 +210,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void createPlanner_WhenMissingCategory_Returns400() throws Exception {
             UpsertPlannerRequest request = UpsertRequests.draft().category(null).build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -224,7 +224,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             String body = objectMapper.writeValueAsString(request)
                     .replace("\"status\":\"draft\"", "\"status\":\"garbage\"");
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(body))
@@ -237,7 +237,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void createPlanner_WhenMissingContent_Returns400() throws Exception {
             UpsertPlannerRequest request = UpsertRequests.draft().content(null).build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -255,7 +255,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             );
             UpsertPlannerRequest request = UpsertRequests.draft().content(largeContent).build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -273,7 +273,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             );
             UpsertPlannerRequest request = UpsertRequests.draft().content(contentWithLargeNote).build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -285,7 +285,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void createPlanner_WhenMissingContentVersion_Returns400() throws Exception {
             UpsertPlannerRequest request = UpsertRequests.draft().contentVersion(null).build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -297,7 +297,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void createPlanner_WhenMissingPlannerType_Returns400() throws Exception {
             UpsertPlannerRequest request = UpsertRequests.draft().plannerType(null).build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -309,7 +309,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void createPlanner_WhenNonPositiveContentVersion_Returns400() throws Exception {
             UpsertPlannerRequest request = UpsertRequests.draft().contentVersion(0).build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -321,7 +321,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void createPlanner_WhenContentVersionIsThePreviousSeason_Returns400() throws Exception {
             UpsertPlannerRequest request = UpsertRequests.draft().contentVersion(6).build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -338,7 +338,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
 
             UpsertPlannerRequest request = UpsertRequests.valid();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -352,7 +352,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
 
             // Note: INVALID_CATEGORY is mapped to generic VALIDATION_ERROR in ApiExceptionHandler
             // to prevent schema probing attacks
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -369,7 +369,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
 
             // Note: INVALID_CATEGORY is mapped to generic VALIDATION_ERROR in ApiExceptionHandler
             // to prevent schema probing attacks
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -504,7 +504,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
 
             UpsertPlannerRequest request = UpsertRequests.resending(planner).title("Updated Title").build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -521,7 +521,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
                     .save(plannerSeeds);
             UpsertPlannerRequest request = UpsertRequests.resending(planner).title(null).category("10F").build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -538,7 +538,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
                     .content(UNKNOWN_GIFT_CONTENT)
                     .build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -555,7 +555,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
                     .syncVersion(999L) // Wrong version
                     .build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -570,7 +570,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
 
             UpsertPlannerRequest request = UpsertRequests.resending(otherUserPlanner).title("Updated Title").build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", otherUserPlanner.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", otherUserPlanner.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -588,7 +588,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
                 largeTitle
             )).build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -602,7 +602,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
 
             UpsertPlannerRequest request = UpsertRequests.resending(planner).title("Updated Title").build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withAllowedOrigin())
                             .cookie(deviceIdCookie())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -615,7 +615,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
 
             UpsertPlannerRequest request = UpsertRequests.resending(planner).title(null).contentVersion(7).build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -628,7 +628,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             StoredPlanner planner = createPublishedPlanner(testUser, "Five Floors", "5F", 0);
             UpsertPlannerRequest request = UpsertRequests.resending(planner).title(null).category("15F").build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -652,7 +652,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             TestDataFactory.addToCatalog(plannerSeeds, catalogService, planner);
             UpsertPlannerRequest request = UpsertRequests.resending(planner).title(null).category("15F").build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", planner.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -670,7 +670,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void deletePlanner_WhenSuccess_SoftDeletes() throws Exception {
             StoredPlanner planner = createTestPlanner(testUser);
 
-            mockMvc.perform(delete("/api/planner/md/{id}", planner.id()).with(withCsrf())
+            mockMvc.perform(delete("/api/planner/md/{id}", planner.id()).with(withAllowedOrigin())
                             .cookie(session()))
                     .andExpect(status().isNoContent());
 
@@ -682,7 +682,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void deletePlanner_WhenOwnedByOtherUser_Returns404() throws Exception {
             StoredPlanner otherUserPlanner = createTestPlanner(otherUser);
 
-            mockMvc.perform(delete("/api/planner/md/{id}", otherUserPlanner.id()).with(withCsrf())
+            mockMvc.perform(delete("/api/planner/md/{id}", otherUserPlanner.id()).with(withAllowedOrigin())
                             .cookie(session()))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.code").value("PLANNER_NOT_FOUND"));
@@ -692,7 +692,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void deletePlanner_WhenNotFound_Returns404() throws Exception {
             UUID nonExistentId = UUID.randomUUID();
 
-            mockMvc.perform(delete("/api/planner/md/{id}", nonExistentId).with(withCsrf())
+            mockMvc.perform(delete("/api/planner/md/{id}", nonExistentId).with(withAllowedOrigin())
                             .cookie(session()))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.code").value("PLANNER_NOT_FOUND"));
@@ -702,7 +702,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void deletePlanner_WhenNoAuth_Returns401() throws Exception {
             StoredPlanner planner = createTestPlanner(testUser);
 
-            mockMvc.perform(delete("/api/planner/md/{id}", planner.id()).with(withCsrf())
+            mockMvc.perform(delete("/api/planner/md/{id}", planner.id()).with(withAllowedOrigin())
                             .cookie(deviceIdCookie()))
                     .andExpect(status().isUnauthorized());
         }
@@ -733,7 +733,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             UUID randomId = UUID.randomUUID();
 
             // PUT /api/planner/md/{id} (upsert)
-            mockMvc.perform(put("/api/planner/md/{id}", randomId).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", randomId).with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{}"))
                     .andExpect(status().isUnauthorized());
@@ -747,13 +747,13 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
                     .andExpect(status().isUnauthorized());
 
             // PUT /api/planner/md/{id}
-            mockMvc.perform(put("/api/planner/md/{id}", randomId).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", randomId).with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{}"))
                     .andExpect(status().isUnauthorized());
 
             // DELETE /api/planner/md/{id}
-            mockMvc.perform(delete("/api/planner/md/{id}", randomId).with(withCsrf()))
+            mockMvc.perform(delete("/api/planner/md/{id}", randomId).with(withAllowedOrigin()))
                     .andExpect(status().isUnauthorized());
         }
     }
@@ -771,7 +771,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             // 100th planner should succeed
             UpsertPlannerRequest request = UpsertRequests.valid();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -792,7 +792,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             // 101st planner should fail
             UpsertPlannerRequest request = UpsertRequests.valid();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -814,7 +814,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             // Now should be able to create one more
             UpsertPlannerRequest request = UpsertRequests.valid();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -826,7 +826,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             // Use TestDataFactory.VALID_CONTENT which is already well under 50KB
             UpsertPlannerRequest request = UpsertRequests.draft().content(TestDataFactory.VALID_CONTENT).build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -946,7 +946,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
                     .content(TestDataFactory.VALID_CONTENT)
                     .save(plannerSeeds);
 
-            mockMvc.perform(post("/api/planner/md/{id}/publish", planner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/{id}/publish", planner.id()).with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isBadRequest())
@@ -961,14 +961,14 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void publicationIntents_WhenOwnerCallsEach_MovePlannerBothWays() throws Exception {
             StoredPlanner planner = createTestPlanner(testUser);
 
-            mockMvc.perform(post("/api/planner/md/{id}/publish", planner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/{id}/publish", planner.id()).with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.published").value(true));
             assertThat(plannerRepository.findAggregate(planner.id()).orElseThrow().publication().isPublished()).isTrue();
 
-            mockMvc.perform(post("/api/planner/md/{id}/unpublish", planner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/{id}/unpublish", planner.id()).with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isOk())
@@ -980,7 +980,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void ownerNotifications_WhenSetOffThenOn_StoresEachStatedValue() throws Exception {
             StoredPlanner planner = createTestPlanner(testUser);
 
-            mockMvc.perform(patch("/api/planner/md/{id}/notifications", planner.id()).with(withCsrf())
+            mockMvc.perform(patch("/api/planner/md/{id}/notifications", planner.id()).with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"enabled\":false}")
                             .cookie(accessTokenCookie()))
@@ -989,7 +989,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             assertThat(publicationRepository.findById(planner.id()).orElseThrow().getOwnerNotifications())
                     .isEqualTo(NotificationSetting.OFF);
 
-            mockMvc.perform(patch("/api/planner/md/{id}/notifications", planner.id()).with(withCsrf())
+            mockMvc.perform(patch("/api/planner/md/{id}/notifications", planner.id()).with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"enabled\":true}")
                             .cookie(accessTokenCookie()))
@@ -1010,7 +1010,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             UpsertPlannerRequest request = UpsertRequests.draft().content(content).build();
             UUID plannerId = UUID.fromString(request.id());
 
-            mockMvc.perform(put("/api/planner/md/{id}", plannerId).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", plannerId).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -1020,7 +1020,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             assertThat(content.getBytes(StandardCharsets.UTF_8).length).isLessThan(maxContentSizeBytes);
             assertThat(stored.getBytes(StandardCharsets.UTF_8).length).isGreaterThan(maxContentSizeBytes);
 
-            mockMvc.perform(post("/api/planner/md/{id}/publish", plannerId).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/{id}/publish", plannerId).with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isOk())
@@ -1037,13 +1037,13 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
                     .build();
             UUID plannerId = UUID.fromString(request.id());
 
-            mockMvc.perform(put("/api/planner/md/{id}", plannerId).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", plannerId).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isCreated());
 
-            mockMvc.perform(post("/api/planner/md/{id}/publish", plannerId).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/{id}/publish", plannerId).with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isBadRequest())
@@ -1063,13 +1063,13 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
                     .build();
             UUID plannerId = UUID.fromString(request.id());
 
-            mockMvc.perform(put("/api/planner/md/{id}", plannerId).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", plannerId).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isCreated());
 
-            mockMvc.perform(post("/api/planner/md/{id}/publish", plannerId).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/{id}/publish", plannerId).with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isBadRequest())
@@ -1090,7 +1090,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
                     .content(objectMapper.writeValueAsString(document))
                     .build();
 
-            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}", request.id()).with(withAllowedOrigin())
                             .cookie(session())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -1102,7 +1102,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void unpublishIntent_WhenNonOwner_Returns403() throws Exception {
             StoredPlanner planner = createPublishedPlanner(testUser, "Someone Else's", "5F", 0);
 
-            mockMvc.perform(post("/api/planner/md/{id}/unpublish", planner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/{id}/unpublish", planner.id()).with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .cookie(AuthCookies.accessToken(otherUserAccessToken)))
                     .andExpect(status().isForbidden())
@@ -1113,7 +1113,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void publishIntent_WhenNonOwner_Returns403() throws Exception {
             StoredPlanner planner = createTestPlanner(testUser);
 
-            mockMvc.perform(post("/api/planner/md/{id}/publish", planner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/{id}/publish", planner.id()).with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .cookie(AuthCookies.accessToken(otherUserAccessToken)))
                     .andExpect(status().isForbidden())
@@ -1125,13 +1125,13 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void publishIntent_WhenNoAuth_Returns401() throws Exception {
             StoredPlanner planner = createTestPlanner(testUser);
 
-            mockMvc.perform(post("/api/planner/md/{id}/publish", planner.id()).with(withCsrf()))
+            mockMvc.perform(post("/api/planner/md/{id}/publish", planner.id()).with(withAllowedOrigin()))
                     .andExpect(status().isUnauthorized());
         }
 
         @Test
         void publishIntent_WhenNotFound_Returns404() throws Exception {
-            mockMvc.perform(post("/api/planner/md/{id}/publish", UUID.randomUUID()).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/{id}/publish", UUID.randomUUID()).with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .cookie(accessTokenCookie()))
                     .andExpect(status().isNotFound())
@@ -1142,7 +1142,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         void publishPath_WhenCalledWithPut_Returns405() throws Exception {
             StoredPlanner planner = createTestPlanner(testUser);
 
-            mockMvc.perform(put("/api/planner/md/{id}/publish", planner.id()).with(withCsrf())
+            mockMvc.perform(put("/api/planner/md/{id}/publish", planner.id()).with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"published\":true}")
                             .cookie(accessTokenCookie()))
@@ -1166,7 +1166,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             VoteRequest request = new VoteRequest(VoteType.UP);
 
             // Act & Assert
-            mockMvc.perform(post("/api/planner/md/{id}/upvote", planner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/{id}/upvote", planner.id()).with(withAllowedOrigin())
                             .cookie(accessTokenCookie())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -1185,7 +1185,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             VoteRequest removeRequest = new VoteRequest(null);
 
             // Act & Assert - votes are permanent, null voteType is rejected
-            mockMvc.perform(post("/api/planner/md/{id}/upvote", planner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/{id}/upvote", planner.id()).with(withAllowedOrigin())
                             .cookie(accessTokenCookie())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(removeRequest)))
@@ -1198,7 +1198,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             StoredPlanner planner = createPublishedPlanner();
             VoteRequest request = new VoteRequest(VoteType.UP);
 
-            mockMvc.perform(post("/api/planner/md/{id}/upvote", planner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/{id}/upvote", planner.id()).with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isUnauthorized());
@@ -1209,7 +1209,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             UUID nonExistentId = UUID.randomUUID();
             VoteRequest request = new VoteRequest(VoteType.UP);
 
-            mockMvc.perform(post("/api/planner/md/{id}/upvote", nonExistentId).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/{id}/upvote", nonExistentId).with(withAllowedOrigin())
                             .cookie(accessTokenCookie())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -1226,7 +1226,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
             VoteRequest request = new VoteRequest(VoteType.UP);
 
             // Act & Assert
-            mockMvc.perform(post("/api/planner/md/{id}/upvote", planner.id()).with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/{id}/upvote", planner.id()).with(withAllowedOrigin())
                             .cookie(accessTokenCookie())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
@@ -1266,7 +1266,7 @@ class PlannerControllerIT extends SharedMySqlContainerSupport {
         @Test
         void otherUuidEndpoints_WhenMalformedUuid_Returns404() throws Exception {
             // Test /api/planner/md/{id}/upvote (requires auth but should fail on UUID first)
-            mockMvc.perform(post("/api/planner/md/{id}/upvote", "invalid-uuid").with(withCsrf())
+            mockMvc.perform(post("/api/planner/md/{id}/upvote", "invalid-uuid").with(withAllowedOrigin())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"voteType\":\"UP\"}")
                             .cookie(accessTokenCookie()))

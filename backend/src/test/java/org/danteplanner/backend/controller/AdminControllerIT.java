@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 
 /**
  * Tier-2 wire-contract tests for {@link AdminController}.
@@ -85,7 +85,7 @@ class AdminControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void changeRole_WhenAdmin_Returns200WithRoleShape() throws Exception {
-            mockMvc.perform(put("/api/admin/user/{targetId}/role", regularUser.getId()).with(withCsrf())
+            mockMvc.perform(put("/api/admin/user/{targetId}/role", regularUser.getId()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"role\":\"MODERATOR\"}"))
@@ -97,7 +97,7 @@ class AdminControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void changeRole_WhenTheRoleIsUnchanged_Returns409AndWritesNoAudit() throws Exception {
-            mockMvc.perform(put("/api/admin/user/{targetId}/role", regularUser.getId()).with(withCsrf())
+            mockMvc.perform(put("/api/admin/user/{targetId}/role", regularUser.getId()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"role\":\"NORMAL\"}"))
@@ -113,7 +113,7 @@ class AdminControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void changeRole_WhenAnAdminKeepsTheirOwnRole_Returns409() throws Exception {
-            mockMvc.perform(put("/api/admin/user/{targetId}/role", adminUser.getId()).with(withCsrf())
+            mockMvc.perform(put("/api/admin/user/{targetId}/role", adminUser.getId()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"role\":\"ADMIN\"}"))
@@ -125,7 +125,7 @@ class AdminControllerIT extends SharedMySqlContainerSupport {
         void changeRole_WhenAnotherAdminWouldKeepTheirRole_Returns403() throws Exception {
             User otherAdmin = TestDataFactory.createAdmin(userRepository, "other-admin@example.com");
 
-            mockMvc.perform(put("/api/admin/user/{targetId}/role", otherAdmin.getId()).with(withCsrf())
+            mockMvc.perform(put("/api/admin/user/{targetId}/role", otherAdmin.getId()).with(withAllowedOrigin())
                             .cookie(adminCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"role\":\"ADMIN\"}"))
@@ -135,7 +135,7 @@ class AdminControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void changeRole_WhenNormalUser_Returns403() throws Exception {
-            mockMvc.perform(put("/api/admin/user/{targetId}/role", regularUser.getId()).with(withCsrf())
+            mockMvc.perform(put("/api/admin/user/{targetId}/role", regularUser.getId()).with(withAllowedOrigin())
                             .cookie(regularUserCookie())
                             .contentType(APPLICATION_JSON)
                             .content("{\"role\":\"MODERATOR\"}"))
@@ -144,7 +144,7 @@ class AdminControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void changeRole_WhenUnauthenticated_Returns401() throws Exception {
-            mockMvc.perform(put("/api/admin/user/{targetId}/role", regularUser.getId()).with(withCsrf())
+            mockMvc.perform(put("/api/admin/user/{targetId}/role", regularUser.getId()).with(withAllowedOrigin())
                             .contentType(APPLICATION_JSON)
                             .content("{\"role\":\"MODERATOR\"}"))
                     .andExpect(status().isUnauthorized());

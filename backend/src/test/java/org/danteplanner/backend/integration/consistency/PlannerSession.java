@@ -17,14 +17,13 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
-import org.danteplanner.backend.shared.util.CookieConstants;
 import org.danteplanner.backend.support.UpsertRequests;
 import org.danteplanner.consistency.ListRead;
 import org.danteplanner.consistency.ThreadRead;
 
 import static org.danteplanner.backend.integration.consistency.ConsistencyBudget.ANONYMOUS;
 import static org.danteplanner.backend.integration.consistency.ConsistencyBudget.SESSIONS;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -212,7 +211,7 @@ public final class PlannerSession implements OperationPerformer {
     }
 
     private Response unsafe(MockHttpServletRequestBuilder request) throws Exception {
-        return exchange(writes, request.cookie(jar.cookiesExcept(CookieConstants.CSRF)).with(withCsrf()));
+        return exchange(writes, request.cookie(jar.cookies()).with(withAllowedOrigin()));
     }
 
     private Response exchange(MockMvc context, MockHttpServletRequestBuilder request) throws Exception {

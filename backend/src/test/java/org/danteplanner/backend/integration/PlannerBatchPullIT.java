@@ -32,7 +32,7 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.danteplanner.backend.support.AuthCookies.performAuthed;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -89,7 +89,7 @@ class PlannerBatchPullIT extends SharedMySqlContainerSupport {
     }
 
     private ResultActions pull(List<UUID> ids) throws Exception {
-        return performAuthed(mockMvc, post("/api/planner/md/batch").with(withCsrf())
+        return performAuthed(mockMvc, post("/api/planner/md/batch").with(withAllowedOrigin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new PlannerBatchRequest(ids))),
                 token);
@@ -139,7 +139,7 @@ class PlannerBatchPullIT extends SharedMySqlContainerSupport {
 
     @Test
     void batchPull_WhenAnIdIsNull_Returns400() throws Exception {
-        performAuthed(mockMvc, post("/api/planner/md/batch").with(withCsrf())
+        performAuthed(mockMvc, post("/api/planner/md/batch").with(withAllowedOrigin())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"ids\":[null]}"),
                 token)

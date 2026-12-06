@@ -40,7 +40,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
@@ -105,7 +105,7 @@ class PlannerUpsertConflictIT extends SharedMySqlContainerSupport {
     private MockHttpServletResponse doPut(Long syncVersion, String title) throws Exception {
         return mockMvc.perform(put("/api/planner/md/{id}", planner.id())
                         .cookie(AuthCookies.accessToken(token))
-                        .with(withCsrf())
+                        .with(withAllowedOrigin())
                         .contentType(APPLICATION_JSON)
                         .content(body(syncVersion, title)))
                 .andReturn().getResponse();
@@ -290,7 +290,7 @@ class PlannerUpsertConflictIT extends SharedMySqlContainerSupport {
     private MockHttpServletResponse save(UUID id, String title) throws Exception {
         return mockMvc.perform(put("/api/planner/md/{id}", id)
                         .cookie(AuthCookies.accessToken(token))
-                        .with(withCsrf())
+                        .with(withAllowedOrigin())
                         .contentType(APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 UpsertRequests.draft().id(id.toString()).title(title).build())))

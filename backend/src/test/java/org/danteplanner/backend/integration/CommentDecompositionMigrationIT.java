@@ -30,7 +30,7 @@ import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -121,7 +121,7 @@ class CommentDecompositionMigrationIT extends ExclusiveDatabaseSupport {
                 put("/api/comments/{id}", unsplit).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"content\":\"edited\"}"),
                 delete("/api/comments/{id}", unsplit))) {
-            AuthCookies.performAuthed(mockMvc, command.with(withCsrf()),
+            AuthCookies.performAuthed(mockMvc, command.with(withAllowedOrigin()),
                             TestDataFactory.generateAccessToken(jwtTokenService, author))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.code").value("COMMENT_NOT_FOUND"));

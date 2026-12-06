@@ -36,10 +36,4 @@ public final class CookieJar {
     public Cookie[] cookies() {
         return cookies.values().toArray(Cookie[]::new);
     }
-
-    public Cookie[] cookiesExcept(String name) {
-        return cookies.values().stream()
-                .filter(cookie -> !cookie.getName().equals(name))
-                .toArray(Cookie[]::new);
-    }
 }

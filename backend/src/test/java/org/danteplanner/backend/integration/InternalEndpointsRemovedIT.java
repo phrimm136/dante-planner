@@ -17,7 +17,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
-import static org.danteplanner.backend.support.CsrfMockMvcSupport.withCsrf;
+import static org.danteplanner.backend.support.OriginMockMvcSupport.withAllowedOrigin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -27,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * through the full security filter chain reaches no handler and yields 404. Complements the
  * source-scan in {@code InternalSurfaceRemovedTest}, which cannot observe routing.
  *
- * <p>Requests are authenticated (and CSRF-cleared for unsafe methods) so they clear the
+ * <p>Requests are authenticated (and carry the allowed origin on unsafe methods) so they clear the
  * pre-dispatch filters — the surface's old {@code permitAll} and CSRF exemptions are gone, so an
  * anonymous probe would stop at 401 before routing could prove the handlers no longer exist.</p>
  */
@@ -72,11 +72,11 @@ class InternalEndpointsRemovedIT extends SharedMySqlContainerSupport {
     }
 
     @Test
-    void internalEndpointsRemoved_WhenPostRequestedWithCsrf_Returns404() throws Exception {
-        mockMvc.perform(post(REFRESH_GAME_DATA_PATH).with(withCsrf()).cookie(auth, device))
+    void internalEndpointsRemoved_WhenPostRequestedFromTheAllowedOrigin_Returns404() throws Exception {
+        mockMvc.perform(post(REFRESH_GAME_DATA_PATH).with(withAllowedOrigin()).cookie(auth, device))
                 .andExpect(status().isNotFound());
 
-        mockMvc.perform(post(LINEAGE_ROTATION_PATH).with(withCsrf()).cookie(auth, device))
+        mockMvc.perform(post(LINEAGE_ROTATION_PATH).with(withAllowedOrigin()).cookie(auth, device))
                 .andExpect(status().isNotFound());
     }
 }
