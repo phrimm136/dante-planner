@@ -1,6 +1,5 @@
 package org.danteplanner.backend.shared.sse;
 
-import org.danteplanner.backend.shared.dto.NotificationSetting;
 import org.danteplanner.backend.shared.security.Viewer;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -69,13 +68,13 @@ public class SseService extends AbstractSseService<Long> {
     }
 
     public void sendToUser(Long userId, SseEventType eventType, Object data) {
-        if (!isTypeAllowed(userId, eventType)) {
+        if (!cacheSettingsIfAbsent(userId).allows(eventType)) {
             log.debug("Event {} blocked by settings for user {}", eventType, userId);
             return;
         }
 
         var userEmitters = emitters.get(userId);
-        if (userEmitters == null || userEmitters.isEmpty()) {
+        if (userEmitters == null) {
             return;
         }
 
@@ -113,7 +112,7 @@ public class SseService extends AbstractSseService<Long> {
                 continue;
             }
 
-            if (!isTypeAllowed(userId, eventType)) {
+            if (!cacheSettingsIfAbsent(userId).allows(eventType)) {
                 continue;
             }
 
@@ -142,10 +141,6 @@ public class SseService extends AbstractSseService<Long> {
 
     public void endSessionStreams(Long userId, SseEnvelope.Scope scope) {
         endMatching(userId, entry -> scope.covers(entry.deviceId()), StreamEnd.SESSION_ENDED);
-    }
-
-    public int getActiveConnectionCount(Long userId) {
-        return connectionCount(userId);
     }
 
     @Scheduled(fixedRate = HEARTBEAT_INTERVAL_MS)
@@ -182,17 +177,6 @@ public class SseService extends AbstractSseService<Long> {
     @Override
     protected void afterKeyRemoved(Long userId) {
         settingsCache.invalidate(userId);
-    }
-
-    private boolean isTypeAllowed(Long userId, SseEventType type) {
-        NotificationPreferenceProvider.Preferences settings = cacheSettingsIfAbsent(userId);
-
-        return switch (type) {
-            case NOTIFY_COMMENT -> settings.notifyComments() == NotificationSetting.ON;
-            case NOTIFY_RECOMMENDED -> settings.notifyRecommendations() == NotificationSetting.ON;
-            case NOTIFY_PUBLISHED -> settings.notifyNewPublications() == NotificationSetting.ON;
-            case COMMENT_ADDED, ACCOUNT_SUSPENDED -> true;
-        };
     }
 
     private NotificationPreferenceProvider.Preferences cacheSettingsIfAbsent(Long userId) {
