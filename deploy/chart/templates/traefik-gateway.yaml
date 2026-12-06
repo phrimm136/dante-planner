@@ -5,6 +5,12 @@ kind: HTTPRoute
 metadata:
   name: backend{{ .suffix }}
   namespace: danteplanner
+  {{- if .suffix }}
+  annotations:
+    # Pruned only after its twin has moved to Gateway edge (edge.legacy false), so traefik-edge
+    # never lacks a route for a path during that sync.
+    argocd.argoproj.io/sync-options: PruneLast=true
+  {{- end }}
 spec:
   parentRefs:
     - name: {{ .gateway }}
@@ -32,6 +38,12 @@ kind: HTTPRoute
 metadata:
   name: healthz-local{{ .suffix }}
   namespace: danteplanner
+  {{- if .suffix }}
+  annotations:
+    # Pruned only after its twin has moved to Gateway edge (edge.legacy false), so traefik-edge
+    # never lacks a route for a path during that sync.
+    argocd.argoproj.io/sync-options: PruneLast=true
+  {{- end }}
 spec:
   parentRefs:
     - name: {{ .gateway }}

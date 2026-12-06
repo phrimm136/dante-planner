@@ -63,6 +63,13 @@ class RenderedEdgeTest(unittest.TestCase):
         self.assertEqual(RENDERED_EDGE.legacy_problems(manifests, side_by_side=True),
                          ["renders no DaemonSet cloudflared-edge on role=data although edge.origin is service"])
 
+    def test_an_edge_route_that_does_not_prune_last_fails(self):
+        manifests = recorded_objects("oregon-default.yaml")
+        named_object(manifests, "HTTPRoute", "healthz-local-edge")["metadata"].pop("annotations")
+        self.assertEqual(legacy_problems(manifests), [
+            f"HTTPRoute healthz-local-edge lacks {RENDERED_EDGE.SYNC_OPTIONS_KEY}: PruneLast=true, "
+            "so the edge.legacy flip may prune it before healthz-local reaches Gateway edge"])
+
     def test_an_unlabeled_legacy_class_fails(self):
         manifests = recorded_objects("oregon-default.yaml")
         named_object(manifests, "GatewayClass", "traefik")["metadata"].pop("labels")

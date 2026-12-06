@@ -17,6 +17,7 @@ LEGACY_OBJECTS = [
     ("ClusterRoleBinding", "traefik"),
 ]
 LEGACY_SELECTOR_ARG = "--providers.kubernetesgateway.labelselector=edge=legacy"
+SYNC_OPTIONS_KEY = "argocd.argoproj.io/sync-options"
 ENFORCE_LABEL = "pod-security.kubernetes.io/enforce"
 
 
@@ -88,6 +89,9 @@ def legacy_problems(manifests, side_by_side):
             edge_spec.pop("parentRefs")
             if legacy_spec != edge_spec:
                 problem_lines.append(f"HTTPRoute {route_name}-edge differs from {route_name} beyond its parentRefs")
+        sync_options = ((edge_route or {}).get("metadata", {}).get("annotations") or {}).get(SYNC_OPTIONS_KEY, "")
+        if edge_route and "PruneLast=true" not in sync_options.split(","):
+            problem_lines.append(f"HTTPRoute {route_name}-edge lacks {SYNC_OPTIONS_KEY}: PruneLast=true, so the edge.legacy flip may prune it before {route_name} reaches Gateway edge")
     connector = keyed_objects.get(("DaemonSet", "cloudflared-edge"))
     if side_by_side and (not connector or node_role(connector) != "data"):
         problem_lines.append("renders no DaemonSet cloudflared-edge on role=data although edge.origin is service")
