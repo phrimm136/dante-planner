@@ -21,7 +21,7 @@ epic: none · pr: none
   INVARIANT: Renovate opens changes only through the managers its config enables — the config lists them, and an invalid config is reported by the app as an issue in the repository.
 - @config-scan @baseline @helm — A baseline entry for a chart-rendered Pod leaves out the chart and app version labels. The scanner builds a Pod's identity from all its labels, so every chart raise renamed each accepted finding, and a baseline that only shrinks cannot take a renamed entry without a hand edit.
   REJECTED: accepting chart findings with an annotation, as for the project's own manifests — a chart's objects carry only the annotations its values expose.
-  INVARIANT: a raise that changes only the version labels leaves the baseline unchanged, and a Pod that differs in any other label is a new finding — both are scenarios in the scan's own test.
+  INVARIANT: a raise that changes only the version labels leaves the baseline unchanged, and a Pod that differs in any other label is a new finding — both are checked on the real kube-state-metrics chart by `.github/config-scan/test.sh` (a targetRevision change and a relabeled baseline key in its probed tree), and the key rule by `scripts/ops/tests/test_config_scan_compare.py`.
 
 ## Takeaway
 - takeaway: a copy of someone else's manifest is a fork with no upstream remote; what it silently lacks shows up as a thing that never happens, which no test of what does happen can find.

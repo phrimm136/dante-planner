@@ -8,5 +8,5 @@ fi
 
 printf '%s\n' terraform .terraform-version scripts/ops/terraform-run.sh scripts/ops/lib/terraform-guard.sh \
   .github/scripts/terraform-validate.sh .github/scripts/terraform-inputs.sh .github/workflows/pr-gate.yml \
-  .github/scripts/config-scan.sh .github/scripts/render-charts.sh .github/scripts/images.sh .github/config-scan \
+  .github/scripts/config-scan.sh .github/scripts/config-scan-compare.py .github/scripts/render-charts.sh .github/scripts/images.sh .github/scripts/edge-states.sh .github/config-scan \
   deploy/chart/templates/external-secrets.yaml deploy/chart/values-oregon.yaml deploy/chart/values-seoul.yaml
