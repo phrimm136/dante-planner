@@ -139,6 +139,8 @@ kind: DaemonSet
 metadata:
   name: cloudflared
   namespace: danteplanner
+  annotations:
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   selector:
     matchLabels:
