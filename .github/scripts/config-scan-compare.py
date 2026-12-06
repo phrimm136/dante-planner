@@ -1,0 +1,199 @@
+"""Compares Checkov scans with the committed baselines for config-scan.sh (ADR 547).
+
+usage: config-scan-compare.py <update: true|false> (<input name> <baseline> <scan count>
+       (<checkov json> <checkov stderr> <scanned dir> <path prefix>)...)...
+Exit 0 when every input matches its baseline (or --update rewrote it), 1 on NEW or FIXED
+entries, 2 when a scan or a baseline cannot be read.
+"""
+import json
+import pathlib
+import sys
+
+import yaml
+
+VERSION_LABELS = ("helm.sh/chart", "app.kubernetes.io/version")
+
+
+class ToolFailure(Exception):
+    pass
+
+
+def pod_template(workload):
+    spec = workload.get("spec") or {}
+    if "jobTemplate" in spec:
+        spec = spec["jobTemplate"].get("spec") or {}
+    return spec.get("template")
+
+
+def version_free_pod_ids(input_dir, path_prefix):
+    pod_ids = {}
+    for manifest in sorted(pathlib.Path(input_dir).glob("*.yaml")):
+        for workload in yaml.safe_load_all(manifest.read_text(encoding="utf-8")):
+            template = pod_template(workload) if isinstance(workload, dict) else None
+            if not template:
+                continue
+            labels = (template.get("metadata") or {}).get("labels") or {}
+            if not any(key in labels for key in VERSION_LABELS):
+                continue
+            metadata = workload["metadata"]
+            prefix = f"Pod.{metadata.get('namespace', 'default')}.{metadata['name']}"
+            checkov_id = prefix + "".join(f".{key}-{value}" for key, value in labels.items())
+            version_free = prefix + "".join(f".{key}-{value}" for key, value in labels.items() if key not in VERSION_LABELS)
+            pod_ids[(f"{path_prefix}/{manifest.name}", checkov_id)] = version_free
+    return pod_ids
+
+
+def baseline_key(pod_ids, file_path, resource):
+    if (file_path, resource) in pod_ids:
+        return pod_ids[(file_path, resource)]
+    if resource.startswith("Pod.") and any(f".{key}-" in resource for key in VERSION_LABELS):
+        raise ToolFailure(
+            f"{file_path} {resource} carries a version label but matches no pod template rebuilt from {file_path}; "
+            "Checkov's Pod id format changed, so fix version_free_pod_ids in .github/scripts/config-scan-compare.py"
+        )
+    return resource
+
+
+def read_scan(scan_path, input_dir, path_prefix):
+    try:
+        with open(scan_path, encoding="utf-8") as scan_file:
+            report = json.load(scan_file)
+    except (OSError, ValueError) as parse_error:
+        raise ToolFailure(f"checkov output {scan_path} is not JSON ({parse_error})") from parse_error
+    if not isinstance(report, dict) or not isinstance(report.get("results"), dict):
+        raise ToolFailure(f"checkov scanned no resources: {json.dumps(report)}")
+    summary = report.get("summary", {})
+    if summary.get("parsing_errors", 0) != 0 or summary.get("resource_count", 0) == 0:
+        raise ToolFailure(f"checkov summary is not a clean scan: {json.dumps(summary)}")
+    pod_ids = version_free_pod_ids(input_dir, path_prefix)
+    return {
+        (path_prefix + finding["file_path"], baseline_key(pod_ids, path_prefix + finding["file_path"], finding["resource"]), finding["check_id"])
+        for finding in report["results"].get("failed_checks", [])
+    }
+
+
+def read_baseline(baseline_path):
+    try:
+        with open(baseline_path, encoding="utf-8") as baseline_file:
+            baseline = json.load(baseline_file)
+    except (OSError, ValueError) as read_error:
+        raise ToolFailure(f"baseline {baseline_path} is unreadable ({read_error})") from read_error
+    try:
+        return {
+            (file_entry["file"], finding["resource"], check_id)
+            for file_entry in baseline["failed_checks"]
+            for finding in file_entry["findings"]
+            for check_id in finding["check_ids"]
+        }
+    except (KeyError, TypeError, AttributeError) as shape_error:
+        raise ToolFailure(f"baseline {baseline_path} is not in Checkov's baseline shape (missing or wrong {shape_error})") from shape_error
+
+
+def render_baseline(entries):
+    by_file = {}
+    for file_path, resource, check_id in entries:
+        by_file.setdefault(file_path, {}).setdefault(resource, []).append(check_id)
+    baseline = {
+        "failed_checks": [
+            {
+                "file": file_path,
+                "findings": [
+                    {"check_ids": sorted(check_ids), "resource": resource}
+                    for resource, check_ids in sorted(by_file[file_path].items())
+                ],
+            }
+            for file_path in sorted(by_file)
+        ]
+    }
+    return json.dumps(baseline, indent=2, sort_keys=True) + "\n"
+
+
+def entry_line(state, entry):
+    file_path, resource, check_id = entry
+    return f"{state} {check_id} {file_path} {resource}"
+
+
+def main(arguments):
+    update_mode = arguments[0] == "true"
+    inputs, index = [], 1
+    while index < len(arguments):
+        input_name, baseline_path, scan_count = arguments[index:index + 3]
+        index += 3
+        scans = [arguments[index + offset:index + offset + 4] for offset in range(0, 4 * int(scan_count), 4)]
+        index += 4 * int(scan_count)
+        inputs.append((input_name, baseline_path, scans))
+    compared = []
+    try:
+        for input_name, baseline_path, scans in inputs:
+            scanned = set()
+            for scan_path, error_path, input_dir, path_prefix in scans:
+                try:
+                    scanned |= read_scan(scan_path, input_dir, path_prefix)
+                except ToolFailure:
+                    with open(error_path, encoding="utf-8", errors="replace") as error_file:
+                        sys.stderr.write(error_file.read())
+                    raise
+            compared.append((input_name, baseline_path, scanned, read_baseline(baseline_path)))
+    except ToolFailure as failure:
+        print(f"config-scan: {failure}", file=sys.stderr)
+        return 2
+
+    new_lines = [
+        entry_line("NEW", entry)
+        for _, _, scanned, baselined in compared
+        for entry in sorted(scanned - baselined, key=lambda item: (item[2], item[0], item[1]))
+    ]
+    fixed_lines = [
+        entry_line("FIXED", entry)
+        for _, _, scanned, baselined in compared
+        for entry in sorted(baselined - scanned, key=lambda item: (item[2], item[0], item[1]))
+    ]
+    new_advice = (
+        "NEW: fix the finding, or record it where it lives: a '# checkov:skip=<id>:<reason>' comment "
+        "inside the terraform resource, or the annotation 'checkov.io/skip1: <id>=<reason>' on the "
+        "Kubernetes object"
+    )
+
+    if update_mode:
+        if new_lines:
+            print("\n".join(new_lines))
+            print(new_advice)
+            print("--update changed nothing: it only removes entries")
+            return 1
+        for input_name, baseline_path, scanned, _ in compared:
+            rendered = render_baseline(scanned)
+            with open(baseline_path, encoding="utf-8") as baseline_file:
+                current_text = baseline_file.read()
+            if rendered != current_text:
+                with open(baseline_path, "w", encoding="utf-8") as baseline_file:
+                    baseline_file.write(rendered)
+            print(f"{input_name}: ok - {len(scanned)} baselined findings")
+        return 0
+
+    if not new_lines and not fixed_lines:
+        for input_name, _, scanned, _ in compared:
+            print(f"{input_name}: ok - {len(scanned)} baselined findings")
+        return 0
+    print("\n".join(new_lines + fixed_lines))
+    if new_lines:
+        print(new_advice)
+    if fixed_lines:
+        print("FIXED: run .github/scripts/config-scan.sh --update to drop the fixed entries from the baselines")
+    if new_lines and fixed_lines:
+        print(
+            "MOVED: a renamed or moved resource shows as NEW plus FIXED; "
+            "rename its entries in the baseline file by hand in the same change"
+        )
+    return 1
+
+
+def run_guarded(arguments):
+    try:
+        return main(arguments)
+    except Exception as failure:
+        print(f"config-scan: {type(failure).__name__}: {failure}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(run_guarded(sys.argv[1:]))
