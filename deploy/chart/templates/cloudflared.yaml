@@ -38,6 +38,11 @@ kind: DaemonSet
 metadata:
   name: cloudflared
   namespace: danteplanner
+  annotations:
+    # A region's edge.legacy flip may come in the same sync as its edge.origin service, which creates
+    # cloudflared-edge; pruned last, this connector goes only after that one is healthy, so the tunnel
+    # never runs without a connector.
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   selector:
     matchLabels:
