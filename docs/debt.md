@@ -82,7 +82,7 @@ asset pipeline.
   (`PublishedPlannerDeviceCookieIT` device bucket, `PlannerCommentSseControllerIT` 429). Both pass
   alone. Worth doing when either fails a CI run: give rate-limit tests a timeout budget or a
   dedicated Redis.
-  re-check: `rg -qF 'return withoutStore(declaration, response, () -> unavailable);' backend/src/main/java/org/danteplanner/backend/shared/ratelimit/RateLimitInterceptor.java && test -f backend/src/test/java/org/danteplanner/backend/integration/PublishedPlannerDeviceCookieIT.java && test -f backend/src/test/java/org/danteplanner/backend/controller/PlannerCommentSseControllerIT.java`
+  re-check: `rg -qF 'return withoutStore(outage, policy, response, () -> unavailable);' backend/src/main/java/org/danteplanner/backend/shared/ratelimit/RateLimitInterceptor.java && test -f backend/src/test/java/org/danteplanner/backend/integration/PublishedPlannerDeviceCookieIT.java && test -f backend/src/test/java/org/danteplanner/backend/controller/PlannerCommentSseControllerIT.java`
 - The PR gate's migration job only replays new `*.sql` files through the Flyway CLI, so a Java
   migration (`db/migration/V0NN__*.java`; none exists now, the keyword backfill moved to the
   startup scheduler `PlannerKeywordBackfill`) would never run against the populated seed in CI;
@@ -691,7 +691,7 @@ guards the parse but likewise skips the schema gate.
   the server never received, a routine outcome the client already treats as success (about 5 a
   day). Worth demoting that one method-and-code pair to INFO when the WARN stream is next used
   for alerting, or when an ADR settles a client marker for never-synced rows.
-  re-check: `rg -qU 'instanceof DomainException domain\) \{\n\s+log\.warn' backend/src/main/java/org/danteplanner/backend/shared/exception/ApiExceptionHandler.java && .claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/shared/exception/ApiExceptionHandler.java 'PLANNER_NOT_FOUND'`
+  re-check: `rg -qF 'case DomainException domain -> new Warned(domain.getMessage());' backend/src/main/java/org/danteplanner/backend/shared/exception/ApiExceptionHandler.java && .claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/shared/exception/ApiExceptionHandler.java 'PLANNER_NOT_FOUND'`
 - The keyword browser builds its own grid rather than `FilteredEntityGrid`, so it still
   renders `useProgressiveCount` batches and loses a deep scroll offset on return from a
   keyword detail page. The `CardGeometry.units` field this entry once named no longer exists (`CardGeometry` is `size`,
@@ -1586,9 +1586,10 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   what it watches. Worth doing when the chart offers a namespaced Gateway provider role, or with
   a policy engine that can deny the read.
   re-check: `rg -qU 'kind: ClusterRole\nmetadata:\n  name: traefik\nrules:\n  - apiGroups: \[""\]\n    resources: \["services", "endpoints", "secrets", "namespaces"\]' deploy/chart/templates/traefik-controller.yaml`
-- **Each region's entry runs on one ingress node.** cloudflared and Traefik are DaemonSets
-  pinned to `role=ingress`, and each region has one such node, so losing it removes the
-  region's entry until the Cloudflare load balancer's tunnel monitor steers traffic away
+- **Each region's entry runs on one node.** cloudflared and Traefik are DaemonSets pinned to
+  one node per region: the legacy pair to `role=ingress` until the region's `edge.legacy: false`
+  (Oregon), cloudflared-edge and traefik-edge to `role=data` after it (Seoul), so losing that node
+  removes the region's entry until the Cloudflare load balancer's tunnel monitor steers traffic away
   (only while `enable_load_balancer` is true). adr/006 accepts this as region-level failover.
   The tunnel removes the reason for a dedicated node: it needs no public IP and no open port.
   cloudflared accepts several connectors for one tunnel and spreads requests over live ones,

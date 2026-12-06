@@ -138,7 +138,8 @@ scrapes can come before the custom-resource series appear.
 |----------|-----------|--------|
 | Spring DaemonSet | `nodeSelector: role=app` | app ASG user-data `--node-label role=app` |
 | Redis + Prometheus + kube-state-metrics + Alloy + EBS CSI driver | `nodeSelector: role=data` | data node user-data `--node-label role=data` |
-| Traefik Gateway | ingress node (`role=ingress`) | ingress user-data `--node-label role=ingress` |
+| Legacy Traefik + cloudflared (while `edge.legacy`) | ingress node (`role=ingress`) | ingress user-data `--node-label role=ingress` |
+| traefik-edge + cloudflared-edge (ADR 598) | `nodeSelector: role=data` | data node user-data `--node-label role=data` |
 | ArgoCD core | CP node, tolerates `node-role.kubernetes.io/control-plane=true:NoSchedule` | CP user-data `--node-taint` |
 
 ## EBS volumes
