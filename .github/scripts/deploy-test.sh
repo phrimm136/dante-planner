@@ -2,6 +2,7 @@
 set -euo pipefail
 
 . "$(dirname "$0")/images.sh"
+. "$(dirname "$0")/edge-states.sh"
 KUBECONFORM_IMAGE=ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
 K3S_IMAGE=rancher/k3s:v1.36.3-k3s1@sha256:d0f79175794edd9694b4a12bafc5c52ae1977369a2f7cf256264e7bd2dae0be9
 WHOAMI_IMAGE=traefik/whoami:v1.10.2@sha256:1474027c316661cdec87df2623e13a41e7e1ce0ba99c24917631de8f300b5420
@@ -19,10 +20,6 @@ GATEWAY_API_FILES="gateway.networking.k8s.io_backendtlspolicies gateway.networki
   gateway.networking.k8s.io_gateways gateway.networking.k8s.io_grpcroutes gateway.networking.k8s.io_httproutes
   gateway.networking.k8s.io_listenersets gateway.networking.k8s.io_referencegrants gateway.networking.k8s.io_tcproutes
   gateway.networking.k8s.io_tlsroutes gateway.networking.k8s.io_udproutes gateway.networking.k8s.io_vap_safeupgrades"
-# The edge states a region may be in (ADR 598). Each region is rendered in all three, whichever its values select.
-LEGACY_EDGE_VALUES=(--set edge.origin=localhost --set edge.legacy=true)
-SIDE_BY_SIDE_EDGE_VALUES=(--set edge.origin=service --set edge.legacy=true)
-FINAL_EDGE_VALUES=(--set edge.origin=service --set edge.legacy=false --set networkPolicy.enabled=true --set pss.enforce=true)
 EDGE_HOST=traefik-edge.danteplanner.svc.cluster.local
 SETTLE_READS=10
 NETPOL_SETTLE_READS=35
@@ -177,16 +174,17 @@ render_edge_state() {
 }
 
 render() {
-  local region probes enforce_version counts=() renders=()
+  local region state probes enforce_version state_values=() counts=() renders=()
   [ "${#regions[@]}" -gt 0 ] || fail render "no values-<region>.yaml under $deploy_dir/chart"
   for region in "${regions[@]}"; do
     if ! helm_chart "$region" > "$work/$region.yaml" 2> "$work/$region.render.err"; then
       cat "$work/$region.render.err" >&2
       fail render "helm could not render deploy/chart with values-$region.yaml"
     fi
-    render_edge_state "$region" legacy "${LEGACY_EDGE_VALUES[@]}"
-    render_edge_state "$region" side-by-side "${SIDE_BY_SIDE_EDGE_VALUES[@]}"
-    render_edge_state "$region" final "${FINAL_EDGE_VALUES[@]}"
+    for state in "${EDGE_STATES[@]}"; do
+      mapfile -t state_values < <(edge_state_values "$state")
+      render_edge_state "$region" "$state" "${state_values[@]}"
+    done
     enforce_version=$(awk '$1 == "pod-security.kubernetes.io/enforce-version:" { print $2; exit }' "$work/final-$region.yaml")
     [ "$enforce_version" = "v${KUBERNETES_VERSION%.*}" ] \
       || fail render "$region with pss.enforce=true enforces Pod Security version ${enforce_version:-(none)}, but the cluster runs Kubernetes $KUBERNETES_VERSION; set pss.version in deploy/chart/values.yaml to v${KUBERNETES_VERSION%.*}"

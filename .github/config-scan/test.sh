@@ -3,6 +3,11 @@ set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 scan=$repo/.github/scripts/config-scan.sh
+. "$repo/.github/scripts/edge-states.sh"
+renders=()
+for state in "${EDGE_STATES[@]}"; do
+  for region in oregon seoul; do renders+=("$state/$region"); done
+done
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 130' INT
@@ -91,7 +96,7 @@ EOF
 }
 
 version_probe_key() {
-  sed -n 's|^NEW CKV2_K8S_6 /oregon\.yaml \(Pod\.danteplanner\.version-probe.*\)$|\1|p' "$1"
+  sed -n 's|^NEW CKV2_K8S_6 /legacy/oregon\.yaml \(Pod\.danteplanner\.version-probe.*\)$|\1|p' "$1"
 }
 
 name="the tree matches its baselines"
@@ -108,9 +113,9 @@ add_probe_pod "$pod" ""
 track "$pod"
 run_scan "$work/pod.out" "$pod"
 [ "$status" -eq 1 ] || fail "$name" "exit $status, expected 1" "$work/pod.out"
-for region in oregon seoul; do
-  has_line "$work/pod.out" "NEW CKV_K8S_19 /$region.yaml Pod.danteplanner.scan-probe" \
-    || fail "$name" "no NEW CKV_K8S_19 line for Pod.danteplanner.scan-probe in /$region.yaml" "$work/pod.out"
+for render in "${renders[@]}"; do
+  has_line "$work/pod.out" "NEW CKV_K8S_19 /$render.yaml Pod.danteplanner.scan-probe" \
+    || fail "$name" "no NEW CKV_K8S_19 line for Pod.danteplanner.scan-probe in /$render.yaml" "$work/pod.out"
 done
 echo "PASS $name"
 
@@ -134,9 +139,9 @@ mv "$work/redis-ratelimit.yaml" "$fixed/deploy/chart/templates/redis-ratelimit.y
 track "$fixed"
 run_scan "$work/fixed.out" "$fixed"
 [ "$status" -eq 1 ] || fail "$name" "exit $status, expected 1" "$work/fixed.out"
-for region in oregon seoul; do
-  has_line "$work/fixed.out" "FIXED CKV_K8S_38 /$region.yaml Deployment.danteplanner.redis-ratelimit" \
-    || fail "$name" "no FIXED CKV_K8S_38 line for redis-ratelimit in /$region.yaml" "$work/fixed.out"
+for render in "${renders[@]}"; do
+  has_line "$work/fixed.out" "FIXED CKV_K8S_38 /$render.yaml Deployment.danteplanner.redis-ratelimit" \
+    || fail "$name" "no FIXED CKV_K8S_38 line for redis-ratelimit in /$render.yaml" "$work/fixed.out"
 done
 grep -q -- '--update' "$work/fixed.out" || fail "$name" "the output does not name --update" "$work/fixed.out"
 ! grep -q '^NEW ' "$work/fixed.out" || fail "$name" "turning off the token mount added a NEW finding" "$work/fixed.out"
@@ -153,15 +158,17 @@ grep -qx '          allowPrivilegeEscalation: true' "$weakened/deploy/chart/temp
 track "$weakened"
 run_scan "$work/weakened.out" "$weakened"
 [ "$status" -eq 1 ] || fail "$name" "exit $status, expected 1" "$work/weakened.out"
-has_line "$work/weakened.out" "NEW CKV_K8S_20 /chart-kube-state-metrics.yaml Deployment.danteplanner.kube-state-metrics" \
-  || fail "$name" "no NEW CKV_K8S_20 line for the chart's Deployment in /chart-kube-state-metrics.yaml" "$work/weakened.out"
-! grep -q '^NEW .* /\(oregon\|seoul\)\.yaml ' "$work/weakened.out" || fail "$name" "a chart value changed a finding of a region" "$work/weakened.out"
+for state in "${EDGE_STATES[@]}"; do
+  has_line "$work/weakened.out" "NEW CKV_K8S_20 /$state/chart-kube-state-metrics.yaml Deployment.danteplanner.kube-state-metrics" \
+    || fail "$name" "no NEW CKV_K8S_20 line for the chart's Deployment in /$state/chart-kube-state-metrics.yaml" "$work/weakened.out"
+done
+! grep -q '^NEW .* /[a-z-]*/\(oregon\|seoul\)\.yaml ' "$work/weakened.out" || fail "$name" "a chart value changed a finding of a region" "$work/weakened.out"
 echo "PASS $name"
 
 name="a chart version bump leaves the baseline unchanged"
 pod_key="Pod.danteplanner.kube-state-metrics.app.kubernetes.io/managed-by-Helm.app.kubernetes.io/component-metrics.app.kubernetes.io/part-of-kube-state-metrics.app.kubernetes.io/name-kube-state-metrics.app.kubernetes.io/instance-kube-state-metrics"
 entries_of "$repo/.github/config-scan/kubernetes.baseline.json" >"$work/committed.txt"
-has_line "$work/committed.txt" "CKV2_K8S_6 /chart-kube-state-metrics.yaml $pod_key" \
+has_line "$work/committed.txt" "CKV2_K8S_6 /legacy/chart-kube-state-metrics.yaml $pod_key" \
   || fail "$name" "the committed baseline holds no version-free Pod key for the chart" "$work/committed.txt"
 ! grep -qE 'helm\.sh/chart-|app\.kubernetes\.io/version-' "$work/committed.txt" \
   || fail "$name" "the committed baseline still holds a version label part" "$work/committed.txt"
@@ -184,8 +191,8 @@ grep -qF "$versioned_key" "$versioned/.github/config-scan/kubernetes.baseline.js
 track "$versioned"
 run_scan "$work/versioned.out" "$versioned"
 [ "$status" -eq 1 ] || fail "$name" "exit $status, expected 1" "$work/versioned.out"
-has_line "$work/versioned.out" "FIXED CKV2_K8S_6 /chart-kube-state-metrics.yaml $versioned_key" \
-  && has_line "$work/versioned.out" "NEW CKV2_K8S_6 /chart-kube-state-metrics.yaml $pod_key" \
+has_line "$work/versioned.out" "FIXED CKV2_K8S_6 /legacy/chart-kube-state-metrics.yaml $versioned_key" \
+  && has_line "$work/versioned.out" "NEW CKV2_K8S_6 /legacy/chart-kube-state-metrics.yaml $pod_key" \
   || fail "$name" "no FIXED line for the versioned key plus NEW line for the version-free key" "$work/versioned.out"
 echo "PASS $name"
 
@@ -214,8 +221,8 @@ grep -qx '          1password.com/item: probe' "$digit/deploy/chart/templates/ku
 track "$digit"
 run_scan "$work/probe-digit.out" "$digit"
 [ "$status" -eq 1 ] || fail "$name" "exit $status, expected 1" "$work/probe-digit.out"
-has_line "$work/probe-digit.out" "NEW CKV2_K8S_6 /chart-kube-state-metrics.yaml $pod_key.1password.com/item-probe" \
-  && has_line "$work/probe-digit.out" "FIXED CKV2_K8S_6 /chart-kube-state-metrics.yaml $pod_key" \
+has_line "$work/probe-digit.out" "NEW CKV2_K8S_6 /legacy/chart-kube-state-metrics.yaml $pod_key.1password.com/item-probe" \
+  && has_line "$work/probe-digit.out" "FIXED CKV2_K8S_6 /legacy/chart-kube-state-metrics.yaml $pod_key" \
   || fail "$name" "the chart Pod key lost the 1password.com/item label that follows its version label, or kept a version part" "$work/probe-digit.out"
 echo "PASS $name"
 
@@ -228,8 +235,8 @@ grep -q 'component-other' "$relabeled/.github/config-scan/kubernetes.baseline.js
 track "$relabeled"
 run_scan "$work/relabeled.out" "$relabeled"
 [ "$status" -eq 1 ] || fail "$name" "exit $status, expected 1" "$work/relabeled.out"
-has_line "$work/relabeled.out" "NEW CKV2_K8S_6 /chart-kube-state-metrics.yaml $pod_key" \
-  && has_line "$work/relabeled.out" "FIXED CKV2_K8S_6 /chart-kube-state-metrics.yaml ${pod_key/component-metrics/component-other}" \
+has_line "$work/relabeled.out" "NEW CKV2_K8S_6 /legacy/chart-kube-state-metrics.yaml $pod_key" \
+  && has_line "$work/relabeled.out" "FIXED CKV2_K8S_6 /legacy/chart-kube-state-metrics.yaml ${pod_key/component-metrics/component-other}" \
   || fail "$name" "no NEW plus FIXED pair for the relabeled Pod" "$work/relabeled.out"
 echo "PASS $name"
 
@@ -238,8 +245,9 @@ entries_of "$fixed/.github/config-scan/kubernetes.baseline.json" | sort >"$work/
 run_scan "$work/update-fixed.out" --update "$fixed"
 [ "$status" -eq 0 ] || fail "$name" "--update on the fixed copy exited $status" "$work/update-fixed.out"
 entries_of "$fixed/.github/config-scan/kubernetes.baseline.json" | sort >"$work/after.txt"
-printf '%s\n' "CKV_K8S_38 /oregon.yaml Deployment.danteplanner.redis-ratelimit" \
-  "CKV_K8S_38 /seoul.yaml Deployment.danteplanner.redis-ratelimit" >"$work/expected-removed.txt"
+for render in "${renders[@]}"; do
+  echo "CKV_K8S_38 /$render.yaml Deployment.danteplanner.redis-ratelimit"
+done | sort >"$work/expected-removed.txt"
 comm -23 "$work/before.txt" "$work/after.txt" >"$work/removed.txt"
 cmp -s "$work/removed.txt" "$work/expected-removed.txt" || fail "$name" "--update removed other entries than the fixed ones" "$work/removed.txt"
 [ -z "$(comm -13 "$work/before.txt" "$work/after.txt")" ] || fail "$name" "--update added entries"
@@ -249,7 +257,7 @@ run_scan "$work/after-update.out" "$fixed"
 [ "$status" -eq 0 ] || fail "$name" "the plain run after --update exited $status" "$work/after-update.out"
 run_scan "$work/update-pod.out" --update "$pod"
 [ "$status" -eq 1 ] || fail "$name" "--update on the new-violation copy exited $status, expected 1" "$work/update-pod.out"
-has_line "$work/update-pod.out" "NEW CKV_K8S_19 /oregon.yaml Pod.danteplanner.scan-probe" \
+has_line "$work/update-pod.out" "NEW CKV_K8S_19 /legacy/oregon.yaml Pod.danteplanner.scan-probe" \
   || fail "$name" "--update did not print the NEW lines" "$work/update-pod.out"
 for input in terraform kubernetes; do
   cmp -s "$repo/.github/config-scan/$input.baseline.json" "$pod/.github/config-scan/$input.baseline.json" \
@@ -319,7 +327,7 @@ grep -qx '    needs: changes' "$work/job.yml" \
   || fail "$name" "pr-gate.yml has no scan-config job needing changes with the deploy-or-terraform condition"
 for lister in deploy-test-inputs.sh terraform-inputs.sh; do
   "$repo/.github/scripts/$lister" --list-inputs >"$work/inputs.txt"
-  for input in .github/scripts/config-scan.sh .github/scripts/render-charts.sh .github/scripts/images.sh .github/config-scan; do
+  for input in .github/scripts/config-scan.sh .github/scripts/render-charts.sh .github/scripts/images.sh .github/scripts/edge-states.sh .github/config-scan; do
     has_line "$work/inputs.txt" "$input" || fail "$name" "$lister --list-inputs does not list $input"
   done
 done
