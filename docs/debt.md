@@ -1736,15 +1736,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   locks deadlock or slow saves, or when a deactivated user's planners must reappear without a
   restore pass.
   re-check: `rg -q 'lockAllOwnedBy\(DeactivatedAccount' backend/src/main/java/org/danteplanner/backend/planner/repository/PlannerLocks.java`
-- `Effects` admits mutable library types as pure whatever the receiver: `java.lang.StringBuilder`,
-  every `java.util.` collection mutator and lettuce's `RedisURI$Builder`, so a decision that changes
-  a builder or collection its caller handed it is reported pure, while the same change to a
-  `HikariConfig`, `Cookie` or `RedisStandaloneConfiguration` setter is an effect. Telling a value
-  the method built from one it received needs bytecode data flow (`asm-analysis`, not on the test
-  classpath). Worth doing when a decision is found mutating a received collection, or when
-  `asm-analysis` joins the test classpath: count a mutator as pure only on a receiver created in
-  the same method, for every mutable owner at once.
-  re-check: `rg -qF -e '"java.lang.StringBuilder"' -e '"java.util."' -e '"io.lettuce.core.RedisURI$Builder"' backend/src/test/java/org/danteplanner/backend/architecture/Effects.java`
 
 ## 2026-12-05 Terraform base follow-ups
 
