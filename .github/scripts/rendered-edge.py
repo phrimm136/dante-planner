@@ -62,6 +62,12 @@ def edge_problems(keyed_objects):
     return problem_lines
 
 
+def spec_without_parents(http_route):
+    route_spec = copy.deepcopy(http_route["spec"])
+    route_spec.pop("parentRefs")
+    return route_spec
+
+
 def legacy_problems(manifests, side_by_side):
     """edge.legacy=true: the legacy pair serves; side_by_side (edge.origin=service) adds cloudflared-edge."""
     keyed_objects = objects_by_key(manifests)
@@ -84,10 +90,7 @@ def legacy_problems(manifests, side_by_side):
     for route_name in ROUTE_NAMES:
         legacy_route, edge_route = keyed_objects.get(("HTTPRoute", route_name)), keyed_objects.get(("HTTPRoute", f"{route_name}-edge"))
         if legacy_route and edge_route:
-            legacy_spec, edge_spec = copy.deepcopy(legacy_route["spec"]), copy.deepcopy(edge_route["spec"])
-            legacy_spec.pop("parentRefs")
-            edge_spec.pop("parentRefs")
-            if legacy_spec != edge_spec:
+            if spec_without_parents(legacy_route) != spec_without_parents(edge_route):
                 problem_lines.append(f"HTTPRoute {route_name}-edge differs from {route_name} beyond its parentRefs")
         sync_options = ((edge_route or {}).get("metadata", {}).get("annotations") or {}).get(SYNC_OPTIONS_KEY, "")
         if edge_route and "PruneLast=true" not in sync_options.split(","):
@@ -122,6 +125,19 @@ def final_problems(manifests, chart_workloads):
     for workload in workloads:
         if workload["spec"]["template"]["spec"].get("hostNetwork"):
             problem_lines.append(f"{workload['kind']} {workload['metadata']['name']} shares the host network")
+    return problem_lines
+
+
+def final_route_problems(final_manifests, side_by_side_manifests):
+    """The final state serves each route under its own name; its rules must be the -edge twin's that the
+    side-by-side state serves through traefik-edge, the routes deploy-test's behavior stage exercises."""
+    final_objects, side_by_side_objects = objects_by_key(final_manifests), objects_by_key(side_by_side_manifests)
+    problem_lines = []
+    for route_name in ROUTE_NAMES:
+        final_route = final_objects.get(("HTTPRoute", route_name))
+        edge_twin = side_by_side_objects.get(("HTTPRoute", f"{route_name}-edge"))
+        if final_route and edge_twin and spec_without_parents(final_route) != spec_without_parents(edge_twin):
+            problem_lines.append(f"HTTPRoute {route_name} differs from the side-by-side {route_name}-edge beyond its parentRefs")
     return problem_lines
 
 
@@ -161,10 +177,17 @@ def main(argument_list):
     for flag_name, side_by_side in (("--legacy", False), ("--side-by-side", True)):
         for region_path in grouped_paths[flag_name]:
             problem_lines += [f"{pathlib.Path(region_path).name}: {problem_line}" for problem_line in legacy_problems(list(read_objects(region_path)), side_by_side)]
+    side_by_side_by_region = {pathlib.Path(path).name.removeprefix("side-by-side-"): path for path in grouped_paths["--side-by-side"]}
     for region_path in grouped_paths["--final"]:
         region_manifests = list(read_objects(region_path))
         chart_workloads = chart_workloads_in_namespace(region_manifests, grouped_paths["--charts"])
         problem_lines += [f"{pathlib.Path(region_path).name}: {problem_line}" for problem_line in final_problems(region_manifests, chart_workloads)]
+        side_by_side_path = side_by_side_by_region.get(pathlib.Path(region_path).name.removeprefix("final-"))
+        if side_by_side_path is None:
+            problem_lines.append(f"{pathlib.Path(region_path).name}: no side-by-side render of the same region to compare its routes with")
+        else:
+            problem_lines += [f"{pathlib.Path(region_path).name}: {problem_line}"
+                              for problem_line in final_route_problems(region_manifests, list(read_objects(side_by_side_path)))]
     for problem_line in problem_lines:
         print(problem_line)
     return 1 if problem_lines else 0

@@ -272,7 +272,7 @@ PY
   done
   if ! edge=$(python3 "$repo/.github/scripts/rendered-edge.py" --legacy "${legacies[@]}" --side-by-side "${sides[@]}" --final "${finals[@]}" --charts "$work"/charts/chart-*.yaml 2>&1); then
     echo "$edge" >&2
-    fail charts "the edge no longer renders its states (listed above): with ${LEGACY_EDGE_VALUES[*]} the legacy Traefik and cloudflared on role=ingress, GatewayClass traefik labeled edge=legacy, each route twice (on Gateway web and as <route>-edge on Gateway edge), no cloudflared-edge, NetworkPolicy or enforce label; with ${SIDE_BY_SIDE_EDGE_VALUES[*]} the same plus cloudflared-edge on role=data; with ${FINAL_EDGE_VALUES[*]} only Gateway edge and its routes, cloudflared-edge on role=data and no pod on the host network"
+    fail charts "the edge no longer renders its states (listed above): with ${LEGACY_EDGE_VALUES[*]} the legacy Traefik and cloudflared on role=ingress, GatewayClass traefik labeled edge=legacy, each route twice (on Gateway web and as <route>-edge on Gateway edge), no cloudflared-edge, NetworkPolicy or enforce label; with ${SIDE_BY_SIDE_EDGE_VALUES[*]} the same plus cloudflared-edge on role=data; with ${FINAL_EDGE_VALUES[*]} only Gateway edge and its routes, whose rules match the side-by-side -edge routes, cloudflared-edge on role=data and no pod on the host network"
   fi
   if ! netpol=$(python3 "$repo/.github/scripts/rendered-netpol.py" --regions "${finals[@]}" --charts "$work"/charts/chart-*.yaml 2>&1); then
     echo "$netpol" >&2
@@ -596,7 +596,7 @@ wait_accepted() {
 }
 
 legacy_pass() {
-  local region=$1 rendered=$work/$1.yaml traefik_image
+  local region=$1 rendered=$work/side-by-side-$1.yaml traefik_image
   traefik_image=$(doc_named DaemonSet traefik < "$rendered" | first_image)
   [ -n "$traefik_image" ] || fail behavior "$region renders no DaemonSet traefik with an image"
   load_image "$traefik_image"
@@ -625,7 +625,7 @@ legacy_pass() {
 }
 
 chart_pass() {
-  local region=$1 rendered=$work/$1.yaml chart_render=$work/charts/chart-traefik-edge.yaml edge_image request_path
+  local region=$1 rendered=$work/side-by-side-$1.yaml chart_render=$work/charts/chart-traefik-edge.yaml edge_image request_path
   edge_image=$(doc_named DaemonSet traefik-edge < "$chart_render" | first_image)
   [ -n "$edge_image" ] || fail behavior "the traefik-edge Application renders no DaemonSet traefik-edge with an image"
   load_image "$edge_image"
@@ -691,7 +691,7 @@ route_parents() {
 
 hold_side_by_side() {
   local region=$1 wrong versions
-  pass_routes=$( { routes_on web < "$work/$region.yaml"; routes_on edge < "$work/$region.yaml"; } | route_names)
+  pass_routes=$( { routes_on web < "$work/side-by-side-$region.yaml"; routes_on edge < "$work/side-by-side-$region.yaml"; } | route_names)
   wait_accepted "$region side by side"
   wrong=$(route_parents | awk -F '\t' '$2 != $3 || $4 ~ / / { printf "%sHTTPRoute %s attaches to %s but its status names %s (%s)", (n++ ? ", " : ""), $1, $2, ($3 == "" ? "none" : $3), $4 }')
   [ -z "$wrong" ] || fail behavior "$region with both Traefiks running: $wrong; each route's status must hold one entry, for its own Gateway"
@@ -725,11 +725,15 @@ unready_pods() {
     | awk '$2 != "true" || $3 != "0" { printf "%s%s (ready %s, restarts %s)", (n++ ? ", " : ""), $1, $2, $3 }'
 }
 
+# The behavior stage walks a region's cutover (legacy Traefik, both side by side, traefik-edge alone,
+# the NetworkPolicies), so it runs on the side-by-side render, which holds the routes of both edges,
+# whichever state the region's own values select; rendered-edge.py compares the final state's routes
+# with those -edge routes beyond their parentRefs.
 behavior_region() {
   local region=$1 rendered_routes stale
-  rendered_routes=$(route_names < "$work/$region.yaml")
+  rendered_routes=$(route_names < "$work/side-by-side-$region.yaml")
   stale=$(all_contract_rows | awk -F '\t' -v names="$rendered_routes" 'BEGIN { n = split(names, list, "\n"); for (i = 1; i <= n; i++) have[list[i]] = 1 } !($1 in have) { printf "%s%s rule %s", (bad++ ? ", " : ""), $1, $2 }')
-  [ -z "$stale" ] || fail behavior "$region renders no HTTPRoute for route-contract.tsv row $stale; remove its row or restore the route"
+  [ -z "$stale" ] || fail behavior "$region in the side-by-side edge state renders no HTTPRoute for route-contract.tsv row $stale; remove its row or restore the route"
   legacy_pass "$region"
   chart_pass "$region"
 }

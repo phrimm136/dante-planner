@@ -58,8 +58,9 @@ it is the cheapest thing to be holding when something else goes wrong.
    connection is a single edge location away from an outage) and the load balancer's monitor marks
    both pools healthy. The window detaches and re-attaches this path; it must be sound going in.
 
-4. **Keep the tunnel's origin.** The tunnel's origin *is* the ingress node's Traefik listener:
-   removing the `origin-tls` secret, the `role=ingress` instances, or Traefik itself takes the
+4. **Keep the tunnel's origin.** The tunnel's origin *is* the region's Traefik: the legacy
+   listener on the ingress node while the region's `edge.legacy` is true, traefik-edge on the data
+   node after it (ADR 598). Removing the `origin-tls` secret, that node, or that Traefik takes the
    front door down. cloudflared presents no client certificate, so the Gateway listener must not
    require one: that would bring down the tunnel.
 

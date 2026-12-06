@@ -70,6 +70,15 @@ class RenderedEdgeTest(unittest.TestCase):
             f"HTTPRoute healthz-local-edge lacks {RENDERED_EDGE.SYNC_OPTIONS_KEY}: PruneLast=true, "
             "so the edge.legacy flip may prune it before healthz-local reaches Gateway edge"])
 
+    def test_the_final_routes_match_their_side_by_side_edge_twins(self):
+        self.assertEqual(RENDERED_EDGE.final_route_problems(recorded_objects("oregon-final.yaml"), side_by_side_objects()), [])
+
+    def test_a_final_route_whose_rules_drift_from_its_edge_twin_fails(self):
+        final_manifests = recorded_objects("oregon-final.yaml")
+        named_object(final_manifests, "HTTPRoute", "backend")["spec"]["rules"][0]["filters"] = []
+        self.assertEqual(RENDERED_EDGE.final_route_problems(final_manifests, side_by_side_objects()),
+                         ["HTTPRoute backend differs from the side-by-side backend-edge beyond its parentRefs"])
+
     def test_an_unlabeled_legacy_class_fails(self):
         manifests = recorded_objects("oregon-default.yaml")
         named_object(manifests, "GatewayClass", "traefik")["metadata"].pop("labels")
