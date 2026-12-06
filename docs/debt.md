@@ -1824,11 +1824,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
 
 ## 2026-12-06 cross-origin write check (shared/security)
 
-- **The SPA still sends `X-CSRF-Token` and retries on `CSRF_TOKEN_INVALID`.** The backend no
-  longer reads the header nor mints the `csrf` cookie, so the SPA's token read, header and retry
-  are dead code. Worth doing once every region runs the backend that checks `Origin`: before
-  then, a region on the token filter refuses every write that lacks the header.
-  re-check: `rg -qF 'X-CSRF-Token' frontend/src/lib/api.ts`
 - **The CORS allowed headers still list `X-CSRF-Token`** (`CorsConfig`, `nginx/locations.conf`,
   `nginx/nginx.dev.conf`). Worth doing once the SPA without the header is live and open tabs of
   the old SPA have reloaded: their preflight still asks for the header.
