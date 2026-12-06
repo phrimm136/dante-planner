@@ -1566,36 +1566,35 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   a reader with access. Worth doing with the ESO entry above, or before anyone else gets read
   access to the snapshot bucket: enable k3s secrets encryption and rotate the existing secrets.
   re-check: `.claude/skills/debt-ledger/bin/debt absent terraform/modules/fleet/user-data/cp.sh.tftpl 'secrets-encryption'`
-- **The ingress node still accepts public 443.** Every public hostname is a proxied CNAME to a
-  `cfargotunnel.com` tunnel (`terraform/cloudflare/dns.tf`, `load-balancer.tf`), `tunnels.tf:1-2`
-  states the fleet needs no public inbound, and the user confirmed on 2026-11-19 that no A record
-  points at an origin IP. The ingress security group still admits 443 from `ingress_allowed_cidrs`
-  (`terraform/modules/fleet/network.tf`, `ingress_https`), and Traefik listens on `:443` on every
-  interface of its hostNetwork pod, so other nodes and pods in the VPC reach it directly. The fix:
-  delete the `ingress_https` rule and the variable (the security group change needs an apply by the
-  user), and take Traefik off the host network behind a ClusterIP Service, which the edge unit's
-  upstream-chart cutover does. Worth doing with that cutover.
+- **The ingress nodes and their public 443 rule outlive the edge.** Every public hostname is a
+  proxied CNAME to a `cfargotunnel.com` tunnel (`terraform/cloudflare/dns.tf`, `load-balancer.tf`),
+  and since both regions' `edge.legacy: false` no edge pod runs on the ingress node: the edge
+  runs on the data node behind a ClusterIP Service, and only the k3s agent and node-exporter are
+  left there. The ingress security group still admits 443 from `ingress_allowed_cidrs`
+  (`terraform/modules/fleet/network.tf`, `ingress_https`), and each region still pays for its
+  ingress instance. The fix: remove the ingress node and everything that refers to it: in the
+  fleet module its instance, security group and `ingress_https` rule, IAM role, policy and instance
+  profile, boot script and its generation check, the `ingress` field of `node_generation` and the
+  node's outputs; the oregon and seoul stacks' outputs that re-export it; and `ingress_allowed_cidrs`
+  with what feeds it (the stacks' SSM inputs, `seed-tf-inputs.sh` and its tests, the terraform
+  READMEs). The applies are the user's. Worth doing next in the edge unit.
   re-check: `rg -q 'resource "aws_vpc_security_group_ingress_rule" "ingress_https"' terraform/modules/fleet/network.tf`
-- **Traefik can read every Secret in the cluster.** Its ClusterRole
-  (`deploy/chart/templates/traefik-controller.yaml`) grants get, list and watch on `secrets` in all
-  namespaces, but Traefik needs only `origin-tls` in `danteplanner`. A compromised edge proxy
-  therefore reads the DB credentials and the JWT keys. The upstream-chart `traefik-edge` has the
-  same scope: its chart refuses `rbac.namespaced` while the Gateway API provider is on, so its
-  ClusterRole reads secrets cluster-wide too, and only the provider's `namespaces` filter narrows
-  what it watches. Worth doing when the chart offers a namespaced Gateway provider role, or with
-  a policy engine that can deny the read.
-  re-check: `rg -qU 'kind: ClusterRole\nmetadata:\n  name: traefik\nrules:\n  - apiGroups: \[""\]\n    resources: \["services", "endpoints", "secrets", "namespaces"\]' deploy/chart/templates/traefik-controller.yaml`
-- **Each region's entry runs on one node.** cloudflared and Traefik are DaemonSets pinned to
-  one node per region: the legacy pair to `role=ingress` until the region's `edge.legacy: false`
-  (Oregon), cloudflared-edge and traefik-edge to `role=data` after it (Seoul), so losing that node
-  removes the region's entry until the Cloudflare load balancer's tunnel monitor steers traffic away
+- **Traefik can read every Secret in the cluster.** The upstream-chart `traefik-edge` (the edge
+  in both regions) gets a ClusterRole that reads `secrets` in all namespaces: its chart refuses
+  `rbac.namespaced` while the Gateway API provider is on, and only the provider's `namespaces`
+  filter narrows what it watches, but Traefik needs only `origin-tls` in `danteplanner`. A
+  compromised edge proxy therefore reads the DB credentials and the JWT keys. Worth doing when the
+  chart offers a namespaced Gateway provider role, or with a policy engine that can deny the read.
+  re-check: `rg -q 'kubernetesGateway:' deploy/chart/templates/traefik.yaml && .claude/skills/debt-ledger/bin/debt absent deploy/chart/templates/traefik.yaml 'namespaced: true'`
+- **Each region's entry runs on one node.** cloudflared-edge and traefik-edge are DaemonSets
+  pinned to `role=data`, one node per region, so losing that node removes the region's entry until the Cloudflare load balancer's tunnel monitor steers traffic away
   (only while `enable_load_balancer` is true). adr/006 accepts this as region-level failover.
   The tunnel removes the reason for a dedicated node: it needs no public IP and no open port.
   cloudflared accepts several connectors for one tunnel and spreads requests over live ones,
-  so moving both DaemonSets to `role=app` gives the entry the same redundancy as the app ASG
-  and drops one t4g.small per region. Worth doing with the Deployment entry above, or when
-  the ingress node's cost or a single-node outage matters.
-  re-check: `rg -q 'role: ingress' deploy/chart/templates/traefik-controller.yaml && rg -q 'role: ingress' deploy/chart/templates/cloudflared.yaml`
+  so moving both DaemonSets to `role=app` gives the entry the same redundancy as the app ASG.
+  The data node holds them because the app nodes lack the memory (ADR 598). Worth doing with the
+  Deployment entry above, or when a single-node outage matters.
+  re-check: `rg -q 'role: data' deploy/chart/templates/traefik.yaml && rg -q 'role: data' deploy/chart/templates/cloudflared.yaml`
 - **Stack boundaries are joined by scripts and README sentences.** `terraform/README.md`
   ("The edges Terraform cannot enforce") lists the joins by hand, and three of them can move into
   Terraform (the RDS master password, once the first, is now born in `rds`). First, the tunnel tokens leave
@@ -1798,14 +1797,12 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
 
 ## 2026-12-05 edge cutover follow-ups
 
-- **The staging-e2e routes attach to the legacy Gateway.** `deploy/staging-e2e/frontend.yaml` and
-  `oauth-stub.yaml` give their HTTPRoutes parentRef Gateway `web`, which renders only while
-  `edge.legacy` is true, and no NetworkPolicy allows traefik-edge to reach them or the backend to
-  reach the OAuth stub. The rehearsal keeps working on the legacy edge; after a region's
-  `edge.legacy: false` its routes find no Gateway, and after `networkPolicy.enabled` default-deny
-  cuts them off. Worth doing before staging runs on the final edge state: parentRef `edge` and
-  allows for those paths.
-  re-check: `rg -q 'name: web' deploy/staging-e2e/frontend.yaml deploy/staging-e2e/oauth-stub.yaml`
+- **No NetworkPolicy admits the staging-e2e paths.** `deploy/staging-e2e/frontend.yaml` and
+  `oauth-stub.yaml` (applied in Oregon only) attach their HTTPRoutes to Gateway `edge`, but no
+  NetworkPolicy allows traefik-edge to reach the SPA server or the OAuth stub, or the backend to
+  reach the stub, so Oregon's `networkPolicy.enabled` would cut the rehearsal off. Worth doing with
+  Oregon's NetworkPolicies: allows for those paths.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent deploy -e 'oauth-stub' -g 'network-policy*.yaml'`
 - **The NetworkPolicy coverage check does not see the staging-e2e manifests.**
   `.github/scripts/rendered-netpol.py` checks every pod of the chart and its upstream-chart renders,
   but the staging-e2e workloads are applied by a script, so a staging pod with no allow passes CI.

@@ -116,7 +116,7 @@ metadata:
   namespace: danteplanner
 spec:
   parentRefs:
-    - name: web
+    - name: edge
   hostnames:
     - staging.dante-planner.com
   rules:
