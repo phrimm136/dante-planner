@@ -1,7 +1,7 @@
 # Names the cluster on metrics and logs, and selects the Cloudflare tunnel token.
 region: oregon
 image:
-  tag: "63fc4a8e339ae7a8f8b501a1c3a10ddd0c3791c2"
+  tag: "82c17fb5ae5106dcf48a5ccbd1410ca65d9e3ba4"
 awsRegion: us-west-2
 mysqldEndpointProperty: primary_endpoint
 redisAuth:
