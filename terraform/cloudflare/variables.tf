@@ -38,12 +38,16 @@ variable "regions" {
   description = <<-EOT
     One entry per region, each with the origin cloudflared forwards to.
 
-    The origin is the ingress node's Traefik listener, not the backend Service. Traefik
-    terminates TLS with the origin-tls certificate, which is why the service is https and why
-    origin_server_name below must match that certificate.
+    The origin is a Traefik, not the backend Service. Traefik terminates TLS with the origin-tls
+    certificate, which is why the service is https and why origin_server_name below must match
+    that certificate.
 
-    Traefik is a hostNetwork DaemonSet with no Service, so nothing in cluster DNS resolves to it;
-    deploy/chart/templates/cloudflared.yaml shares that host network and reaches it on the loopback.
+    Before a region's edge cutover (ADR 598) the origin is the legacy hostNetwork Traefik, which
+    has no Service, so deploy/chart/templates/cloudflared.yaml shares its host network and reaches
+    it on the loopback (https://localhost:443). After it, the origin is the traefik-edge Service,
+    https://traefik-edge.danteplanner.svc.cluster.local:443, which both the legacy cloudflared
+    (ClusterFirstWithHostNet) and cloudflared-edge resolve. The origin is one value per tunnel, so
+    it moves before cloudflared-edge joins.
   EOT
   type = map(object({
     origin_service = string
@@ -134,7 +138,7 @@ variable "extra_ingress" {
   description = <<-EOT
     Region -> additional hostname routes appended to that region's tunnel ingress ahead of the
     catch-all. Each hostname also gets a proxied DNS record at that region's tunnel, which is
-    what makes it a deterministic region pin. The service normally stays the Traefik loopback;
+    what makes it a deterministic region pin. The service normally stays the region's origin_service;
     routing is carried by the per-entry Host header while SNI stays origin_server_name, so the
     origin certificate never needs to name these hosts.
   EOT

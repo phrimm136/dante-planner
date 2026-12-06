@@ -61,7 +61,8 @@ def edge_problems(keyed_objects):
     return problem_lines
 
 
-def default_problems(manifests):
+def legacy_problems(manifests, side_by_side):
+    """edge.legacy=true: the legacy pair serves; side_by_side (edge.origin=service) adds cloudflared-edge."""
     keyed_objects = objects_by_key(manifests)
     problem_lines = edge_problems(keyed_objects)
     for kind_name, object_name in LEGACY_OBJECTS:
@@ -87,7 +88,10 @@ def default_problems(manifests):
             edge_spec.pop("parentRefs")
             if legacy_spec != edge_spec:
                 problem_lines.append(f"HTTPRoute {route_name}-edge differs from {route_name} beyond its parentRefs")
-    if ("DaemonSet", "cloudflared-edge") in keyed_objects:
+    connector = keyed_objects.get(("DaemonSet", "cloudflared-edge"))
+    if side_by_side and (not connector or node_role(connector) != "data"):
+        problem_lines.append("renders no DaemonSet cloudflared-edge on role=data although edge.origin is service")
+    if not side_by_side and connector:
         problem_lines.append("renders DaemonSet cloudflared-edge although edge.origin is localhost")
     if any(kind_name == "NetworkPolicy" for kind_name, _ in keyed_objects):
         problem_lines.append("renders a NetworkPolicy although networkPolicy.enabled is false")
@@ -145,13 +149,14 @@ def split_arguments(argument_list, flag_names):
 
 
 def main(argument_list):
-    grouped_paths = split_arguments(argument_list, ("--default", "--final", "--charts"))
-    if not grouped_paths or not grouped_paths["--default"] or not grouped_paths["--final"]:
-        print("usage: rendered-edge.py --default <region render with the default values>... --final <region render with edge.origin=service, edge.legacy=false>... --charts <chart-<app>.yaml>...   (needs PyYAML)", file=sys.stderr)
+    grouped_paths = split_arguments(argument_list, ("--legacy", "--side-by-side", "--final", "--charts"))
+    if not grouped_paths or not all(grouped_paths[flag_name] for flag_name in ("--legacy", "--side-by-side", "--final")):
+        print("usage: rendered-edge.py --legacy <region render with edge.origin=localhost, edge.legacy=true>... --side-by-side <region render with edge.origin=service, edge.legacy=true>... --final <region render with edge.origin=service, edge.legacy=false>... --charts <chart-<app>.yaml>...   (needs PyYAML)", file=sys.stderr)
         return 2
     problem_lines = []
-    for region_path in grouped_paths["--default"]:
-        problem_lines += [f"{pathlib.Path(region_path).name}: {problem_line}" for problem_line in default_problems(list(read_objects(region_path)))]
+    for flag_name, side_by_side in (("--legacy", False), ("--side-by-side", True)):
+        for region_path in grouped_paths[flag_name]:
+            problem_lines += [f"{pathlib.Path(region_path).name}: {problem_line}" for problem_line in legacy_problems(list(read_objects(region_path)), side_by_side)]
     for region_path in grouped_paths["--final"]:
         region_manifests = list(read_objects(region_path))
         chart_workloads = chart_workloads_in_namespace(region_manifests, grouped_paths["--charts"])

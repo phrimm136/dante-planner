@@ -1,8 +1,10 @@
 # The tunnel connectors: they dial out to Cloudflare's edge and forward to Traefik.
 #
-# cloudflared (while edge.legacy is true) shares the ingress node's host network with the legacy
-# Traefik, which has no Service, so its origin is localhost:443. cloudflared-edge (when edge.origin is
-# service) runs in the pod network on the data node and reaches the Service traefik-edge.
+# Both forward to the tunnel's one origin (terraform/cloudflare `regions`). cloudflared (while
+# edge.legacy is true) shares the ingress node's host network with the legacy Traefik, so it reaches
+# a localhost:443 origin, and with ClusterFirstWithHostNet it also resolves the traefik-edge Service.
+# cloudflared-edge (when edge.origin is service) runs in the pod network on the data node and reaches
+# only the Service, so it renders after the origin moves there.
 #
 # tunnels.tf sets config_src = "cloudflare", so the pod carries a token and no config file.
 apiVersion: external-secrets.io/v1beta1
@@ -111,6 +113,9 @@ kind: DaemonSet
 metadata:
   name: cloudflared-edge
   namespace: danteplanner
+  annotations:
+    checkov.io/skip1: CKV_K8S_11=no workload in the fleet sets a CPU limit
+    checkov.io/skip2: CKV2_K8S_6=the NetworkPolicies render with networkPolicy.enabled, which needs edge.legacy false (ADR 598)
 spec:
   selector:
     matchLabels:
@@ -139,16 +144,14 @@ spec:
             - --metrics
             - 0.0.0.0:2000
             - run
+            - --token-file
+            - /etc/cloudflared-token/token
           env:
             - name: GOMEMLIMIT
               value: 96MiB
-            - name: TUNNEL_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: cloudflare-tunnel-token
-                  key: {{ .Values.region }}
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
           ports:
@@ -157,6 +160,9 @@ spec:
           volumeMounts:
             - name: origin-ca
               mountPath: /etc/cloudflared
+              readOnly: true
+            - name: tunnel-token
+              mountPath: /etc/cloudflared-token
               readOnly: true
           readinessProbe:
             httpGet:
@@ -184,4 +190,10 @@ spec:
             items:
               - key: tls.crt
                 path: origin-ca.pem
+        - name: tunnel-token
+          secret:
+            secretName: cloudflare-tunnel-token
+            items:
+              - key: {{ .Values.region }}
+                path: token
 {{- end }}

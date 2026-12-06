@@ -28,42 +28,68 @@ def final_problems(manifests):
     return RENDERED_EDGE.final_problems(manifests, RENDERED_EDGE.chart_workloads_in_namespace(manifests, CHART_PATHS))
 
 
+def legacy_problems(manifests):
+    return RENDERED_EDGE.legacy_problems(manifests, side_by_side=False)
+
+
+def side_by_side_objects():
+    connector = named_object(recorded_objects("oregon-final.yaml"), "DaemonSet", "cloudflared-edge")
+    return recorded_objects("oregon-default.yaml") + [connector]
+
+
 def named_object(manifests, kind_name, object_name):
     return next(manifest for manifest in manifests if manifest["kind"] == kind_name and manifest["metadata"]["name"] == object_name)
 
 
 class RenderedEdgeTest(unittest.TestCase):
     def test_the_recorded_renders_pass(self):
-        self.assertEqual(RENDERED_EDGE.default_problems(recorded_objects("oregon-default.yaml")), [])
+        self.assertEqual(legacy_problems(recorded_objects("oregon-default.yaml")), [])
         self.assertEqual(final_problems(recorded_objects("oregon-final.yaml")), [])
+
+    def test_the_legacy_pair_beside_cloudflared_edge_passes_as_side_by_side(self):
+        self.assertEqual(RENDERED_EDGE.legacy_problems(side_by_side_objects(), side_by_side=True), [])
+
+    def test_cloudflared_edge_fails_while_the_origin_is_localhost(self):
+        self.assertEqual(legacy_problems(side_by_side_objects()),
+                         ["renders DaemonSet cloudflared-edge although edge.origin is localhost"])
+
+    def test_side_by_side_without_cloudflared_edge_fails(self):
+        self.assertEqual(RENDERED_EDGE.legacy_problems(recorded_objects("oregon-default.yaml"), side_by_side=True),
+                         ["renders no DaemonSet cloudflared-edge on role=data although edge.origin is service"])
+
+    def test_side_by_side_with_cloudflared_edge_off_the_data_node_fails(self):
+        manifests = side_by_side_objects()
+        named_object(manifests, "DaemonSet", "cloudflared-edge")["spec"]["template"]["spec"]["nodeSelector"] = {"role": "ingress"}
+        self.assertEqual(RENDERED_EDGE.legacy_problems(manifests, side_by_side=True),
+                         ["renders no DaemonSet cloudflared-edge on role=data although edge.origin is service"])
 
     def test_an_unlabeled_legacy_class_fails(self):
         manifests = recorded_objects("oregon-default.yaml")
         named_object(manifests, "GatewayClass", "traefik")["metadata"].pop("labels")
-        self.assertEqual(RENDERED_EDGE.default_problems(manifests),
+        self.assertEqual(legacy_problems(manifests),
                          ["GatewayClass traefik is not labeled edge=legacy, so traefik-edge would serve it too"])
 
     def test_a_legacy_traefik_without_the_selector_fails(self):
         manifests = recorded_objects("oregon-default.yaml")
         container_args = named_object(manifests, "DaemonSet", "traefik")["spec"]["template"]["spec"]["containers"][0]["args"]
         container_args.remove(RENDERED_EDGE.LEGACY_SELECTOR_ARG)
-        self.assertEqual(RENDERED_EDGE.default_problems(manifests), [
+        self.assertEqual(legacy_problems(manifests), [
             f"DaemonSet traefik lacks {RENDERED_EDGE.LEGACY_SELECTOR_ARG}, so it would serve GatewayClass traefik-edge too"])
 
     def test_an_edge_route_that_drifts_from_its_twin_fails(self):
         manifests = recorded_objects("oregon-default.yaml")
         named_object(manifests, "HTTPRoute", "backend-edge")["spec"]["rules"][0]["filters"] = []
-        self.assertEqual(RENDERED_EDGE.default_problems(manifests),
+        self.assertEqual(legacy_problems(manifests),
                          ["HTTPRoute backend-edge differs from backend beyond its parentRefs"])
 
-    def test_the_final_render_checked_as_default_fails(self):
-        problem_lines = RENDERED_EDGE.default_problems(recorded_objects("oregon-final.yaml"))
+    def test_the_final_render_checked_as_legacy_fails(self):
+        problem_lines = legacy_problems(recorded_objects("oregon-final.yaml"))
         self.assertIn("renders no DaemonSet traefik, which edge.legacy=true keeps", problem_lines)
         self.assertIn("renders DaemonSet cloudflared-edge although edge.origin is localhost", problem_lines)
         self.assertIn("renders a NetworkPolicy although networkPolicy.enabled is false", problem_lines)
         self.assertIn("Namespace danteplanner carries pod-security.kubernetes.io/enforce although pss.enforce is false", problem_lines)
 
-    def test_the_default_render_checked_as_final_fails(self):
+    def test_the_legacy_render_checked_as_final_fails(self):
         problem_lines = final_problems(recorded_objects("oregon-default.yaml"))
         self.assertIn("HTTPRoute backend attaches to ['web'], want ['edge']", problem_lines)
         self.assertIn("renders no DaemonSet cloudflared-edge on role=data", problem_lines)
