@@ -3,6 +3,7 @@ package org.danteplanner.backend.shared.config;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.function.Function;
 
 import javax.sql.DataSource;
 
@@ -218,8 +219,8 @@ public class ReadSourcesConfig {
         Credentials overriddenBy(ReadSourceProperties.Source.Endpoint.Replica replica) {
             return new Credentials(
                     replica.url(),
-                    replica.username().isEmpty() ? username : replica.username(),
-                    replica.password().isEmpty() ? password : replica.password());
+                    replica.username().fold(Function.identity(), () -> username),
+                    replica.password().fold(Function.identity(), () -> password));
         }
 
         private static String configured(@Nullable String value, String key) {

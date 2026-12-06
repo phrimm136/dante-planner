@@ -114,7 +114,6 @@ class RateLimitStoreOutageTest {
                     .isInstanceOf(RedisConnectionException.class).hasMessage(NOT_CONNECTED);
             assertThatThrownBy(absent::asAsync)
                     .isInstanceOf(RedisConnectionException.class).hasMessage(NOT_CONNECTED);
-            assertThat(absent.isConnected()).isFalse();
         }
     }
 
@@ -126,7 +125,8 @@ class RateLimitStoreOutageTest {
             assertThat(failure).hasRootCauseInstanceOf(ConnectException.class);
             assertThat(failure.getCause()).isInstanceOf(RedisConnectionException.class)
                     .hasMessageEndingWith(":" + REFUSED_PORT);
-            assertThat(refused.isConnected()).isFalse();
+            assertThatThrownBy(refused::builder)
+                    .isInstanceOf(RedisConnectionException.class).hasMessage(NOT_CONNECTED);
             assertThat(refused.role()).isEqualTo(RedisRole.RATE_LIMIT);
         }
     }

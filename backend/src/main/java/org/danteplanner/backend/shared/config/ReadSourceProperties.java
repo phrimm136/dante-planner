@@ -23,6 +23,8 @@ import jakarta.validation.constraints.NotNull;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import org.hibernate.validator.constraints.time.DurationMin;
 
+import org.danteplanner.backend.shared.failure.Option;
+
 @ConfigurationProperties(prefix = "datasource")
 @Validated
 public record ReadSourceProperties(
@@ -91,7 +93,7 @@ public record ReadSourceProperties(
             record Primary() implements Endpoint {
             }
 
-            record Replica(String url, String username, String password) implements Endpoint {
+            record Replica(String url, Option<String> username, Option<String> password) implements Endpoint {
             }
         }
 
@@ -100,7 +102,11 @@ public record ReadSourceProperties(
         }
 
         public Endpoint endpoint() {
-            return isPrimary() ? new Endpoint.Primary() : new Endpoint.Replica(url, username, password);
+            return isPrimary() ? new Endpoint.Primary() : new Endpoint.Replica(url, ifSet(username), ifSet(password));
+        }
+
+        private static Option<String> ifSet(String value) {
+            return value.isEmpty() ? new Option.None<>() : new Option.Some<>(value);
         }
 
         @AssertTrue(message = "a read source other than \"" + PRIMARY + "\" needs a url, and \""

@@ -88,25 +88,11 @@ public class RateLimitStore implements ProxyManager<byte[]>, RoleConnector, Auto
         }
     }
 
-    public boolean isConnected() {
-        return switch (state) {
-            case State.Connected connected -> connected.connection().redis().isOpen();
-            case State.Closed closed -> closed.isOpen();
-            case State.Connecting connecting -> false;
-            case State.Disconnected disconnected -> false;
-        };
-    }
-
     @Override
     public void close() {
         attemptLock.lock();
         try {
-            state = switch (state) {
-                case State.Connected connected -> new State.Closed(List.of(connected.connection()));
-                case State.Connecting connecting -> new State.Closed(List.of());
-                case State.Disconnected disconnected -> new State.Closed(List.of());
-                case State.Closed closed -> closed;
-            };
+            state = state.closed();
         } finally {
             attemptLock.unlock();
         }
@@ -146,12 +132,7 @@ public class RateLimitStore implements ProxyManager<byte[]>, RoleConnector, Auto
                 .build());
         attemptLock.lock();
         try {
-            state = switch (state) {
-                case State.Closed closed -> new State.Closed(List.of(adopted));
-                case State.Connected connected -> new State.Connected(adopted);
-                case State.Connecting connecting -> new State.Connected(adopted);
-                case State.Disconnected disconnected -> new State.Connected(adopted);
-            };
+            state = state.adopting(adopted);
         } finally {
             attemptLock.unlock();
         }
@@ -159,7 +140,9 @@ public class RateLimitStore implements ProxyManager<byte[]>, RoleConnector, Auto
 
     private ProxyManager<byte[]> proxyManager() {
         return switch (state) {
-            case State.Connected connected -> connected.connection().proxyManager();
+            case State.Connected connected when connected.connection().redis().isOpen() ->
+                    connected.connection().proxyManager();
+            case State.Connected connected -> throw notConnected();
             case State.Closed closed when !closed.held().isEmpty() -> closed.held().getFirst().proxyManager();
             case State.Closed closed -> throw notConnected();
             case State.Connecting connecting -> throw notConnected();
@@ -171,25 +154,65 @@ public class RateLimitStore implements ProxyManager<byte[]>, RoleConnector, Auto
         return new RedisConnectionException("Rate-limit store not connected");
     }
 
-    private sealed interface State {
+    sealed interface State {
+
+        State closed();
+
+        State adopting(Connection adopted);
 
         record Disconnected() implements State {
+
+            @Override
+            public State closed() {
+                return new Closed(List.of());
+            }
+
+            @Override
+            public State adopting(Connection adopted) {
+                return new Connected(adopted);
+            }
         }
 
         record Connecting(CompletableFuture<Void> attempt) implements State {
+
+            @Override
+            public State closed() {
+                return new Closed(List.of());
+            }
+
+            @Override
+            public State adopting(Connection adopted) {
+                return new Connected(adopted);
+            }
         }
 
         record Connected(Connection connection) implements State {
+
+            @Override
+            public State closed() {
+                return new Closed(List.of(connection));
+            }
+
+            @Override
+            public State adopting(Connection adopted) {
+                return new Connected(adopted);
+            }
         }
 
         record Closed(List<Connection> held) implements State {
 
-            boolean isOpen() {
-                return held.stream().anyMatch(connection -> connection.redis().isOpen());
+            @Override
+            public State closed() {
+                return this;
+            }
+
+            @Override
+            public State adopting(Connection adopted) {
+                return new Closed(List.of(adopted));
             }
         }
     }
 
-    private record Connection(StatefulRedisConnection<byte[], byte[]> redis, ProxyManager<byte[]> proxyManager) {
+    record Connection(StatefulRedisConnection<byte[], byte[]> redis, ProxyManager<byte[]> proxyManager) {
     }
 }
