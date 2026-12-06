@@ -29,6 +29,7 @@ import org.springframework.web.ErrorResponseException;
 import com.tngtech.archunit.core.domain.AccessTarget;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaMember;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.MethodInsnNode;
 import tools.jackson.databind.JsonNode;
@@ -38,6 +39,10 @@ import org.danteplanner.backend.shared.failure.Option;
 final class LibraryTypes {
 
     static final String CONSTRUCTOR = "<init>";
+
+    private static final Set<String> UNIVERSAL_DECLARERS = Set.of("java.lang.Object", "java.lang.Enum", "java.lang.Record");
+
+    private static final Set<String> ENUM_COMPANIONS = Set.of("values", "valueOf");
 
     private static final List<String> PURE_PREFIXES = List.of(
             "java.lang.String", "java.lang.StringBuilder", "java.lang.Character", "java.lang.Integer",
@@ -568,7 +573,7 @@ final class LibraryTypes {
             List<String> parameters = call.getTarget() instanceof AccessTarget.CodeUnitAccessTarget target
                     ? target.getRawParameterTypes().stream().map(Overload::typeName).toList()
                     : List.of();
-            return new Overload(call.getTargetOwner().getName(), call.getName(), parameters);
+            return new Overload(judgedOwner(call).getName(), call.getName(), parameters);
         }
 
         static Overload of(MethodInsnNode call) {
@@ -668,6 +673,16 @@ final class LibraryTypes {
     }
 
     record Listing(Set<String> types, Set<String> members) {
+    }
+
+    static JavaClass judgedOwner(JavaAccess<?> call) {
+        JavaClass owner = call.getTargetOwner();
+        if (owner.isEnum() && ENUM_COMPANIONS.contains(call.getName())) {
+            return Option.from(owner.getRawSuperclass()).fold(declarer -> declarer, () -> owner);
+        }
+        return Option.from(call.getTarget().resolveMember().map(JavaMember::getOwner))
+                .filter(declarer -> UNIVERSAL_DECLARERS.contains(declarer.getName()))
+                .fold(declarer -> declarer, () -> owner);
     }
 
     static LibraryType of(JavaClass owner) {

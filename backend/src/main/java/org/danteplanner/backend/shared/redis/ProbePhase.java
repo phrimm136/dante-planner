@@ -4,10 +4,13 @@ import java.time.Duration;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
+import org.danteplanner.backend.shared.health.ProbeStreak;
+import org.danteplanner.backend.shared.health.ReplyOutcome;
+
 enum ProbePhase {
 
     STARTUP(RedisRoleProbe.Timeouts::startup, ProbeStreak::atStartup),
-    RUNTIME(RedisRoleProbe.Timeouts::runtime, ProbeStreak::after);
+    RUNTIME(RedisRoleProbe.Timeouts::runtime, (streak, reply) -> streak.after(reply, streak.impliedState()));
 
     private final Function<RedisRoleProbe.Timeouts, Duration> timeout;
     private final BiFunction<ProbeStreak, ReplyOutcome, ProbeStreak.Step> decision;

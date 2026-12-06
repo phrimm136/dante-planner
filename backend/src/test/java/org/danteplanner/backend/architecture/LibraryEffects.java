@@ -35,7 +35,7 @@ final class LibraryEffects {
         }
         Receiver receiver = origins.receiverOf(call);
         Option<Integer> written = LibraryTypes.writtenArgument(overload);
-        return switch (LibraryTypes.of(call.getTargetOwner())) {
+        return switch (LibraryTypes.of(LibraryTypes.judgedOwner(call))) {
             case LibraryType.Stateful stateful -> touchesTheFileSystem(call) ? new Option.Some<>("io " + target)
                     : LibraryTypes.drawsRandomness(overload) ? new Option.Some<>("external " + target)
                     : receiver == Receiver.NONE || receiver == Receiver.FRESH
