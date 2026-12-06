@@ -21,26 +21,6 @@ export { ProblemSchema, type Problem }
 
 const API_BASE_URL = env.VITE_API_BASE_URL
 
-/** Readable cookie holding the double-submit CSRF token (set by the backend). */
-const CSRF_COOKIE_NAME = 'csrf'
-/** Request header that must echo the CSRF cookie on state-changing requests. */
-const CSRF_HEADER_NAME = 'X-CSRF-Token'
-const CSRF_ERROR_CODE = 'CSRF_TOKEN_INVALID'
-
-/**
- * Read the readable `csrf` cookie for double-submit CSRF protection.
- *
- * SSR-safe: returns null on the server where `document` is undefined.
- */
-function readCsrfToken(): string | null {
-  if (typeof document === 'undefined') {
-    return null
-  }
-  const [, encoded] =
-    document.cookie.match(new RegExp(`(?:^|;\\s*)${CSRF_COOKIE_NAME}=([^;]*)`)) ?? []
-  return encoded === undefined ? null : decodeURIComponent(encoded)
-}
-
 type ApiErrorConstructor = new (message: string) => Error
 
 const RESTRICTION_ERROR_BY_CODE: Record<string, ApiErrorConstructor> = {
@@ -98,23 +78,6 @@ async function readErrorBody(response: Response): Promise<Problem | null> {
   return parsed.success ? parsed.data : null
 }
 
-/**
- * The server mints a token for every response to a request without the cookie, so the cookie can
- * change between the read and the send. A client that sent no token gets no second try, so a
- * refusal never becomes the first accepted write of a client that did not echo the cookie.
- */
-function replacedCsrfToken(sentToken: string): string | null {
-  const currentToken = readCsrfToken()
-  return currentToken === sentToken ? null : currentToken
-}
-
-/** The CSRF filter answers before any handler runs, so a request it refused changed nothing. */
-async function isCsrfRejection(response: Response): Promise<boolean> {
-  return (
-    response.status === 403 && (await readErrorBody(response.clone()))?.code === CSRF_ERROR_CODE
-  )
-}
-
 export class ApiClient {
   static async fetch<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
     const method = (options.method ?? 'GET').toUpperCase()
@@ -129,33 +92,16 @@ export class ApiClient {
       headers.set('Content-Type', 'application/json')
     }
 
-    // Double-submit CSRF: echo the readable `csrf` cookie on state-changing
-    const sentToken = isBodylessMethod ? null : readCsrfToken()
-    if (sentToken) {
-      headers.set(CSRF_HEADER_NAME, sentToken)
-    }
-
-    const send = async (): Promise<Response> => {
-      try {
-        return await fetch(`${API_BASE_URL}${endpoint}`, {
-          ...options,
-          headers,
-          credentials: 'include', // Include HttpOnly cookies
-        })
-      } catch (error) {
-        if (options.signal?.aborted !== true) recordServerStatus('down')
-        throw error
-      }
-    }
-
-    let response = await send()
-
-    if (sentToken && (await isCsrfRejection(response))) {
-      const currentToken = replacedCsrfToken(sentToken)
-      if (currentToken) {
-        headers.set(CSRF_HEADER_NAME, currentToken)
-        response = await send()
-      }
+    let response: Response
+    try {
+      response = await fetch(`${API_BASE_URL}${endpoint}`, {
+        ...options,
+        headers,
+        credentials: 'include', // Include HttpOnly cookies
+      })
+    } catch (error) {
+      if (options.signal?.aborted !== true) recordServerStatus('down')
+      throw error
     }
 
     if (response.status === 401) {
