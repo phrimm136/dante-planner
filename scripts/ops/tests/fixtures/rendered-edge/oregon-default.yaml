@@ -736,6 +736,8 @@ kind: HTTPRoute
 metadata:
   name: backend-edge
   namespace: danteplanner
+  annotations:
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   parentRefs:
   - name: edge
@@ -761,6 +763,8 @@ kind: HTTPRoute
 metadata:
   name: healthz-local-edge
   namespace: danteplanner
+  annotations:
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   parentRefs:
   - name: edge
