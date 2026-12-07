@@ -23,8 +23,7 @@ public class CorsConfig {
         configuration.setAllowedOrigins(allowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         // Explicit header whitelist - no wildcards for security
-        // X-CSRF-Token stays until the SPA build that no longer sends it is deployed.
-        configuration.setAllowedHeaders(List.of("Content-Type", "Cache-Control", "X-CSRF-Token"));
+        configuration.setAllowedHeaders(List.of("Content-Type", "Cache-Control"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 

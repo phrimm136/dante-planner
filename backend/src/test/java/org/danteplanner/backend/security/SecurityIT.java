@@ -113,6 +113,15 @@ class SecurityIT extends SharedMySqlContainerSupport {
         }
 
         @Test
+        void preflight_WhenItAsksForTheRetiredCsrfHeader_IsRefused() throws Exception {
+            mockMvc.perform(options("/api/planner/md")
+                            .header("Origin", "http://localhost:5173")
+                            .header("Access-Control-Request-Method", "POST")
+                            .header("Access-Control-Request-Headers", "X-CSRF-Token"))
+                    .andExpect(status().isForbidden());
+        }
+
+        @Test
         void preflight_WhenAllowedOrigin_ReturnsMaxAgeHeader() throws Exception {
             mockMvc.perform(options("/api/planner/md")
                             .header("Origin", "http://localhost:5173")
