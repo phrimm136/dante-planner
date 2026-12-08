@@ -1639,28 +1639,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   Worth doing before the data node's generation number is raised or the node is replaced for any
   other reason: an EBS-backed volume that survives the node, or a tested restore path.
   re-check: `rg -q 'volumeClaimTemplates' deploy/chart/templates/redis-auth.yaml && .claude/skills/debt-ledger/bin/debt absent deploy/chart/templates/redis-auth.yaml 'storageClassName'`
-- **No NetworkPolicy is live in Oregon.** `network-policy.yaml` holds an ingress default-deny and
-  the allowed paths; Seoul runs it, Oregon cannot until its `edge.legacy: false` (the hostNetwork
-  edge cannot be selected). Until then every pod in Oregon's `danteplanner` reaches every other, and
-  a compromised exporter can open a connection to both Redis instances, with `requirepass` as the
-  last control. Oregon's turn also carries the cross-region paths into the namespace, both to
-  Oregon's redis-auth through its NodePort and admitted by `redisAuth.nodePortSourceCidrs`: Seoul's
-  redis-auth replica (from Seoul's data node) and Seoul's backend writes (from Seoul's app nodes,
-  `REDIS_AUTH_HOST`). The source address each arrives with after SNAT is checked only on that flip,
-  the replica by `redis_master_link_up{cluster="seoul"}` and the writes by an auth write served in
-  Seoul (a logout's blacklist add or a token refresh's rotation) succeeding. Worth doing right after Oregon's
-  `edge.legacy: false`.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent deploy/chart/values-oregon.yaml -e '^networkPolicy:'`
-- **Pod Security is warn and audit only in Oregon.** `deploy/chart/templates/namespace.yaml` adds
-  `enforce: restricted` only with `pss.enforce`; Seoul enforces it, Oregon cannot until its
-  `edge.legacy: false` (the legacy Traefik and cloudflared fail restricted), so a pod that breaks
-  the profile is still admitted there. The deploy-test pss stage shows every pod of the final edge
-  state passing. Oregon's turn also meets the one pod made outside the chart:
-  `scripts/ops/provision/mysqld-secrets.sh` tells the operator to `kubectl run mysql-client` in
-  Oregon's `danteplanner` with no security context, which enforce would refuse; give it the
-  restricted fields with `--overrides` or run it in another namespace. Worth doing right after
-  Oregon's `edge.legacy: false`.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent deploy/chart/values-oregon.yaml -e '^pss:'`
 - **Redis stays on 7.4 under its source-available license.** `redis-auth` and `redis-ratelimit` run
   `redis:7.4.12-alpine` pinned by digest, and Renovate holds `redis` below 8. Redis 7.4 ships under
   RSALv2/SSPL, and 8.x adds AGPLv3; Valkey (the Linux Foundation fork of Redis 7.2.4, BSD) is the
@@ -1797,16 +1775,11 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
 
 ## 2026-12-05 edge cutover follow-ups
 
-- **No NetworkPolicy admits the staging-e2e paths.** `deploy/staging-e2e/frontend.yaml` and
-  `oauth-stub.yaml` (applied in Oregon only) attach their HTTPRoutes to Gateway `edge`, but no
-  NetworkPolicy allows traefik-edge to reach the SPA server or the OAuth stub, or the backend to
-  reach the stub, so Oregon's `networkPolicy.enabled` would cut the rehearsal off. Worth doing with
-  Oregon's NetworkPolicies: allows for those paths.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent deploy -e 'oauth-stub' -g 'network-policy*.yaml'`
 - **The NetworkPolicy coverage check does not see the staging-e2e manifests.**
   `.github/scripts/rendered-netpol.py` checks every pod of the chart and its upstream-chart renders,
-  but the staging-e2e workloads are applied by a script, so a staging pod with no allow passes CI.
-  Worth doing with the staging-e2e entry above.
+  but the staging-e2e workloads and their allows (`deploy/staging-e2e/network-policy.yaml`) are
+  applied by a script, so a staging pod with no allow passes CI. Worth doing at the next change to
+  the staging-e2e manifests.
   re-check: `.claude/skills/debt-ledger/bin/debt absent .github/scripts/rendered-netpol.py 'staging-e2e'`
 - **`terraform-validate.sh` leaves `.terraform` directories in the checkout.** Each stack's
   `init -backend=false` writes its data directory into the working tree and nothing removes it, so a
