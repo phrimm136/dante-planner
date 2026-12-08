@@ -62,7 +62,14 @@ cat <<SQL
 == now create the RDS monitoring user (runs on the PRIMARY; replicates to Seoul).
 Open a client INSIDE the cluster/VPC (RDS is not publicly reachable), e.g.:
   kubectl --kubeconfig ~/.kube/dante-oregon -n danteplanner run mysql-client \\
-    --rm -it --image=mysql:8.4.11 -- mysql -h ${PRIMARY_EP%%:*} -u admin -p
+    --rm -it --image=mysql:8.4.11 --override-type=strategic --overrides='{"spec": {
+      "securityContext": {"runAsNonRoot": true, "runAsUser": 999, "runAsGroup": 999,
+                          "seccompProfile": {"type": "RuntimeDefault"}},
+      "containers": [{"name": "mysql-client", "securityContext": {
+        "allowPrivilegeEscalation": false, "capabilities": {"drop": ["ALL"]}}}]}}' \\
+    -- mysql -h ${PRIMARY_EP%%:*} -u admin -p
+(the overrides give the pod the fields Pod Security restricted requires in danteplanner; uid 999 is
+the image's mysql user)
 then run:
   CREATE USER '${EXP_USER}'@'%' IDENTIFIED BY '<the password>' WITH MAX_USER_CONNECTIONS 3;
   GRANT PROCESS, REPLICATION CLIENT ON *.* TO '${EXP_USER}'@'%';

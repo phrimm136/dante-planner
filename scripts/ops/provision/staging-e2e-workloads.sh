@@ -30,6 +30,7 @@ r = work/"render"
 (r/"frontend.yaml").write_text(
     (repo/"deploy/staging-e2e/frontend.yaml").read_text().replace("DIST_URL_PLACEHOLDER", url))
 (r/"oauth-stub.yaml").write_text((repo/"deploy/staging-e2e/oauth-stub.yaml").read_text())
+(r/"network-policy.yaml").write_text((repo/"deploy/staging-e2e/network-policy.yaml").read_text())
 EOF
 for site in oregon seoul; do
   docker run --rm --network none -v "$repo_root/deploy/chart:/chart:ro" "$HELM_IMAGE" template "danteplanner-$site" /chart \
@@ -72,7 +73,7 @@ apply_on() { # region instance-id manifests...
 oregon_cp=$(cp_instance "$region" danteplanner-oregon-cp)
 seoul_cp=$(cp_instance "$seoul_region" danteplanner-seoul-cp)
 
-apply_on "$region"       "$oregon_cp" cloudflared-oregon.yaml oauth-stub.yaml frontend.yaml
+apply_on "$region"       "$oregon_cp" cloudflared-oregon.yaml oauth-stub.yaml frontend.yaml network-policy.yaml
 apply_on "$seoul_region" "$seoul_cp"  cloudflared-seoul.yaml
 
 # Pin the backend tag through the ArgoCD Application's Helm parameters — the ONLY
