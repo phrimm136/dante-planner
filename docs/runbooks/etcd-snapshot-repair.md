@@ -157,7 +157,8 @@ These things keep running:
   says that with `process` "only the main process itself is killed".
   It also says "Processes remaining alive after stop are left in their control group".
   The main process is the k3s server. The container processes stay alive.
-- User traffic through the ingress node to the backend pods.
+- User traffic to the backend pods, through the Cloudflare tunnel, cloudflared-edge and
+  traefik-edge on the data node.
 
 ## Order
 

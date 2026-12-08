@@ -23,16 +23,6 @@ output "cluster_security_group_id" {
   value       = aws_security_group.cluster.id
 }
 
-output "ingress_public_ip" {
-  description = "Ingress node public IP."
-  value       = aws_instance.ingress.public_ip
-}
-
-output "ingress_instance_id" {
-  description = "Ingress EC2 instance id."
-  value       = aws_instance.ingress.id
-}
-
 output "cp_private_ip" {
   description = "Control-plane node private IP (k3s server / agent join target)."
   value       = aws_instance.cp.private_ip

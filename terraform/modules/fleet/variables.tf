@@ -59,11 +59,6 @@ variable "public_subnet_cidrs" {
   default     = ["10.20.0.0/24", "10.20.1.0/24"]
 }
 
-variable "ingress_allowed_cidrs" {
-  description = "CIDRs allowed to reach the ingress node on 443 directly. Public traffic arrives through the Cloudflare tunnel, whose connector runs on the data node and needs no rule here; nothing on the ingress node listens on 443."
-  type        = list(string)
-}
-
 variable "redis_cross_region_cidr" {
   description = "Peer-region fleet CIDR admitted to the auth Redis NodePort over VPC peering (Oregon passes Seoul's 10.30.0.0/16 so the Seoul replica can REPLICAOF and Seoul pods can write blacklist/rotation/tombstone state). Empty (default) creates NO rule — the auth Redis stays region-private and the single-region SG surface is unchanged. The auth Redis holds revocation state: scope this to the one peer fleet CIDR, never a broad range."
   type        = string
@@ -244,8 +239,7 @@ variable "kubeconfig_seed_version" {
 variable "node_generation" {
   description = "One number per pet instance. Raising a number replaces that instance, which then boots from the region's pinned AMI and the current boot script. Nothing else replaces a pet for a new image or script."
   type = object({
-    cp      = number
-    data    = number
-    ingress = number
+    cp   = number
+    data = number
   })
 }

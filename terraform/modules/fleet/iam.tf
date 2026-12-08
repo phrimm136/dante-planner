@@ -1,4 +1,4 @@
-# One EC2 role per node class so permissions track the node's job. All four get
+# One EC2 role per node class so permissions track the node's job. All three get
 # SSM Session Manager (management, unattended) + ECR read (no IRSA without EKS,
 # so the node instance profile is the image-pull boundary). Class-specific grants
 # are inline below.
@@ -19,12 +19,6 @@ resource "aws_iam_role" "cp" {
   tags               = var.tags
 }
 
-resource "aws_iam_role" "ingress" {
-  name               = "${var.name_prefix}-${var.region_name_suffix}-ingress"
-  assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
-  tags               = var.tags
-}
-
 resource "aws_iam_role" "data" {
   name               = "${var.name_prefix}-${var.region_name_suffix}-data"
   assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
@@ -39,10 +33,9 @@ resource "aws_iam_role" "app" {
 
 locals {
   node_roles = {
-    cp      = aws_iam_role.cp.name
-    ingress = aws_iam_role.ingress.name
-    data    = aws_iam_role.data.name
-    app     = aws_iam_role.app.name
+    cp   = aws_iam_role.cp.name
+    data = aws_iam_role.data.name
+    app  = aws_iam_role.app.name
   }
   # SSM param ARNs (the parameters themselves are defined in cp.tf).
   token_param_arn      = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${aws_ssm_parameter.k3s_token.name}"
@@ -91,19 +84,13 @@ resource "aws_iam_role_policy" "cp" {
   policy = data.aws_iam_policy_document.cp.json
 }
 
-# --- Agents (ingress, data, app): read the join token to join the server ----
+# --- Agents (data, app): read the join token to join the server ------------
 data "aws_iam_policy_document" "read_join_token" {
   statement {
     sid       = "ReadJoinToken"
     actions   = ["ssm:GetParameter"]
     resources = [local.token_param_arn]
   }
-}
-
-resource "aws_iam_role_policy" "ingress_join" {
-  name   = "${var.name_prefix}-${var.region_name_suffix}-ingress-join"
-  role   = aws_iam_role.ingress.id
-  policy = data.aws_iam_policy_document.read_join_token.json
 }
 
 resource "aws_iam_role_policy" "data_join" {
@@ -212,11 +199,6 @@ resource "aws_iam_role_policy" "app_secrets" {
 resource "aws_iam_instance_profile" "cp" {
   name = "${var.name_prefix}-${var.region_name_suffix}-cp"
   role = aws_iam_role.cp.name
-}
-
-resource "aws_iam_instance_profile" "ingress" {
-  name = "${var.name_prefix}-${var.region_name_suffix}-ingress"
-  role = aws_iam_role.ingress.name
 }
 
 resource "aws_iam_instance_profile" "data" {

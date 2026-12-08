@@ -26,9 +26,8 @@ check "nodes_install_the_declared_k3s_release" {
 # condition refers to, and a boot script is hundreds of lines and names the account in a bucket.
 locals {
   pet_runs_the_current_boot_script = {
-    cp      = sha256(aws_instance.cp.user_data) == sha256(local.cp_user_data)
-    data    = sha256(aws_instance.data.user_data) == sha256(local.data_user_data)
-    ingress = sha256(aws_instance.ingress.user_data) == sha256(local.ingress_user_data)
+    cp   = sha256(aws_instance.cp.user_data) == sha256(local.cp_user_data)
+    data = sha256(aws_instance.data.user_data) == sha256(local.data_user_data)
   }
 }
 
@@ -40,9 +39,5 @@ check "pets_run_the_current_boot_script" {
   assert {
     condition     = local.pet_runs_the_current_boot_script.data
     error_message = "The data instance was built from an older boot script than the code holds. It takes the current one when node_generation.data is raised, which replaces it."
-  }
-  assert {
-    condition     = local.pet_runs_the_current_boot_script.ingress
-    error_message = "The ingress instance was built from an older boot script than the code holds. It takes the current one when node_generation.ingress is raised, which replaces it."
   }
 }

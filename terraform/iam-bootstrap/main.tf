@@ -31,10 +31,10 @@ locals {
   tf_state_bucket_arn = "arn:aws:s3:::${var.name_prefix}-tfstate-${data.aws_caller_identity.current.account_id}"
 
   # The exact node roles/instance-profiles terraform/oregon creates
-  # (oregon/iam.tf: ${name_prefix}-oregon-{cp,ingress,data,app}). The provisioning
+  # (oregon/iam.tf: ${name_prefix}-oregon-{cp,data,app}). The provisioning
   # policy's iam:* and iam:PassRole are scoped to these ARN patterns so a
   # compromised provisioner cannot touch unrelated roles in the account.
-  # modules/fleet names every node role ${name_prefix}-${region_name_suffix}-{cp,ingress,data,app},
+  # modules/fleet names every node role ${name_prefix}-${region_name_suffix}-{cp,data,app},
   # so a region absent here cannot be applied by this identity.
   fleet_role_arn_patterns = [
     for suffix in var.fleet_region_suffixes :

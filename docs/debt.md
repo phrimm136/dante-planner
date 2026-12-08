@@ -1566,19 +1566,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   a reader with access. Worth doing with the ESO entry above, or before anyone else gets read
   access to the snapshot bucket: enable k3s secrets encryption and rotate the existing secrets.
   re-check: `.claude/skills/debt-ledger/bin/debt absent terraform/modules/fleet/user-data/cp.sh.tftpl 'secrets-encryption'`
-- **The ingress nodes and their public 443 rule outlive the edge.** Every public hostname is a
-  proxied CNAME to a `cfargotunnel.com` tunnel (`terraform/cloudflare/dns.tf`, `load-balancer.tf`),
-  and since both regions' `edge.legacy: false` no edge pod runs on the ingress node: the edge
-  runs on the data node behind a ClusterIP Service, and only the k3s agent and node-exporter are
-  left there. The ingress security group still admits 443 from `ingress_allowed_cidrs`
-  (`terraform/modules/fleet/network.tf`, `ingress_https`), and each region still pays for its
-  ingress instance. The fix: remove the ingress node and everything that refers to it: in the
-  fleet module its instance, security group and `ingress_https` rule, IAM role, policy and instance
-  profile, boot script and its generation check, the `ingress` field of `node_generation` and the
-  node's outputs; the oregon and seoul stacks' outputs that re-export it; and `ingress_allowed_cidrs`
-  with what feeds it (the stacks' SSM inputs, `seed-tf-inputs.sh` and its tests, the terraform
-  READMEs). The applies are the user's. Worth doing next in the edge unit.
-  re-check: `rg -q 'resource "aws_vpc_security_group_ingress_rule" "ingress_https"' terraform/modules/fleet/network.tf`
 - **Traefik can read every Secret in the cluster.** The upstream-chart `traefik-edge` (the edge
   in both regions) gets a ClusterRole that reads `secrets` in all namespaces: its chart refuses
   `rbac.namespaced` while the Gateway API provider is on, and only the provider's `namespaces`
@@ -1612,8 +1599,8 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
 - **Replacing the control plane builds an empty cluster.** `cp.sh.tftpl` starts k3s with
   `--cluster-init` and restores no snapshot, and the instance has no fixed private address, while
   the agents' boot scripts carry the address the control plane had when they were built. Raising
-  `node_generation.cp` therefore gives a new, empty etcd at a new address and strands the data,
-  ingress and app nodes of that region (read from the scripts, not run). No snapshot existed in
+  `node_generation.cp` therefore gives a new, empty etcd at a new address and strands the data
+  and app nodes of that region (read from the scripts, not run). No snapshot existed in
   either region on 2026-11-24: the cron the installer wrote into the k3s unit never fired. A
   running control plane writes one every `etcd_snapshot_interval_hours` only after
   `docs/runbooks/etcd-snapshot-repair.md` has run on it, a new one from its first boot, and

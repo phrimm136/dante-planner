@@ -11,7 +11,6 @@ module "fleet" {
   vpc_cidr                        = var.vpc_cidr
   availability_zones              = var.availability_zones
   public_subnet_cidrs             = var.public_subnet_cidrs
-  ingress_allowed_cidrs           = local.ingress_allowed_cidrs
   redis_cross_region_cidr         = var.redis_cross_region_cidr
   instance_type                   = var.instance_type
   node_ami_id                     = jsondecode(file("${path.module}/../node-amis.json"))[var.region]
@@ -30,5 +29,5 @@ module "fleet" {
   tags                            = var.tags
   rds_vpc_id                      = data.terraform_remote_state.rds.outputs.rds_vpc_id
 
-  node_generation = { cp = 1, data = 1, ingress = 1 }
+  node_generation = { cp = 1, data = 1 }
 }

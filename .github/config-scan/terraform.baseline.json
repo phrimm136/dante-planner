@@ -52,18 +52,6 @@
       ]
     },
     {
-      "file": "/modules/fleet/ingress.tf",
-      "findings": [
-        {
-          "check_ids": [
-            "CKV_AWS_126",
-            "CKV_AWS_135"
-          ],
-          "resource": "module.fleet.aws_instance.ingress"
-        }
-      ]
-    },
-    {
       "file": "/modules/fleet/network.tf",
       "findings": [
         {

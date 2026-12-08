@@ -1,12 +1,11 @@
-# --- EC2 auto-recovery for the pets (CP, ingress, data) ---------------------
+# --- EC2 auto-recovery for the pets (CP, data) ------------------------------
 # App nodes are cattle (the ASG replaces them); the singleton infra nodes
 # recover in place on a failed system status check. No autonomous writer
 # promotion is involved — recovery restarts the same instance, same identity.
 locals {
   pet_instances = {
-    cp      = aws_instance.cp.id
-    ingress = aws_instance.ingress.id
-    data    = aws_instance.data.id
+    cp   = aws_instance.cp.id
+    data = aws_instance.data.id
   }
 }
 

@@ -1,9 +1,8 @@
 # terraform/oregon — Phase 13 Oregon k3s fleet
 
 Provisions the **Oregon (`us-west-2`) primary-region k3s fleet** for the multi-region
-architecture (task 034, Phase 13): a dedicated VPC, one k3s server (CP), one Traefik ingress
-node, an app ASG, one data node, the backend ECR repo, the etcd-snapshot bucket, and the
-CloudWatch auto-recovery alarms. The cluster is GitOps-managed by ArgoCD core, which
+architecture (task 034, Phase 13): a dedicated VPC, one k3s server (CP), an app ASG, one data
+node, the backend ECR repo, the etcd-snapshot bucket, and the CloudWatch auto-recovery alarms. The cluster is GitOps-managed by ArgoCD core, which
 the CP bootstraps from `deploy/`.
 
 This stack is **Oregon-only**: Seoul and its RDS read replica live in `terraform/seoul`.
@@ -14,7 +13,6 @@ Public traffic reaches the origin only through the Cloudflare tunnel.
 | Node | Type | k3s role | Lifecycle | Workload (pinned in `deploy/`) |
 |------|------|----------|-----------|-------------------------------|
 | CP | `t4g.small` | server, embedded etcd, `NoSchedule` taint | pet (auto-recovery) | ArgoCD core |
-| ingress | `t4g.small` | agent, `role=ingress` | pet (auto-recovery) | Traefik Gateway |
 | app | `t4g.small` ×(1→2) | agent, `role=app` | cattle (ASG + SSM join) | Spring DaemonSet |
 | data | `t4g.small` | agent, `role=data` | pet (auto-recovery) | auth Redis, rate-limit Redis, Prometheus |
 
@@ -24,18 +22,16 @@ nodes fail over at region granularity in Phase 14 and recover in place via EC2 a
 ## Unattended bootstrap
 
 Terraform generates a random join token → SSM SecureString. The CP reads it to `--cluster-init`
-the server; every agent (ingress, data, app) reads it in user-data to join
+the server; every agent (data, app) reads it in user-data to join
 `https://<cp-private-ip>:6443`. No operator secret handoff. `terraform apply` from an empty
 account reproduces the region (Done-When: rebuild proves the bootstrap).
 
 ## Prereqs
 
 - A dedicated least-privilege **provisioning identity** assumed via STS (as in `terraform/rds`).
-- The settings of each environment are tracked in `envs/<env>.tfvars`. `ingress_allowed_cidrs` is
-  read from SSM Parameter Store (us-west-2) at `/danteplanner/<env>/oregon/ingress_allowed_cidrs`
-  (`inputs.tf`), which `scripts/ops/provision/seed-tf-inputs.sh --env <env>` writes; `rds_vpc_id` is
-  read from the `rds` stack's state (`remote-state.tf`), so `rds` is applied first.
-  `aws_account_id` comes from `ops tf plan`.
+- The settings of each environment are tracked in `envs/<env>.tfvars`. `rds_vpc_id` is read from
+  the `rds` stack's state (`remote-state.tf`), so `rds` is applied first. `aws_account_id` comes
+  from `ops tf plan`.
 - The JWT material must already exist in **AWS Secrets Manager** as one JSON bundle at
   `danteplanner/jwt/material` with all three keys (the backend fails fast at boot without them):
   `rs256_private_key` (the PEM private key), `rs256_public_key` (the X.509 public key), and
