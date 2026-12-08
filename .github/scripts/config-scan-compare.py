@@ -1,60 +1,18 @@
 """Compares Checkov scans with the committed baselines for config-scan.sh (ADR 547).
 
-usage: config-scan-compare.py <update: true|false> (<input name> <baseline> <scan count>
-       (<checkov json> <checkov stderr> <scanned dir> <path prefix>)...)...
+usage: config-scan-compare.py <update: true|false> (<input name> <baseline> <checkov json> <checkov stderr>)...
 Exit 0 when every input matches its baseline (or --update rewrote it), 1 on NEW or FIXED
 entries, 2 when a scan or a baseline cannot be read.
 """
 import json
-import pathlib
 import sys
-
-import yaml
-
-VERSION_LABELS = ("helm.sh/chart", "app.kubernetes.io/version")
 
 
 class ToolFailure(Exception):
     pass
 
 
-def pod_template(workload):
-    spec = workload.get("spec") or {}
-    if "jobTemplate" in spec:
-        spec = spec["jobTemplate"].get("spec") or {}
-    return spec.get("template")
-
-
-def version_free_pod_ids(input_dir, path_prefix):
-    pod_ids = {}
-    for manifest in sorted(pathlib.Path(input_dir).glob("*.yaml")):
-        for workload in yaml.safe_load_all(manifest.read_text(encoding="utf-8")):
-            template = pod_template(workload) if isinstance(workload, dict) else None
-            if not template:
-                continue
-            labels = (template.get("metadata") or {}).get("labels") or {}
-            if not any(key in labels for key in VERSION_LABELS):
-                continue
-            metadata = workload["metadata"]
-            prefix = f"Pod.{metadata.get('namespace', 'default')}.{metadata['name']}"
-            checkov_id = prefix + "".join(f".{key}-{value}" for key, value in labels.items())
-            version_free = prefix + "".join(f".{key}-{value}" for key, value in labels.items() if key not in VERSION_LABELS)
-            pod_ids[(f"{path_prefix}/{manifest.name}", checkov_id)] = version_free
-    return pod_ids
-
-
-def baseline_key(pod_ids, file_path, resource):
-    if (file_path, resource) in pod_ids:
-        return pod_ids[(file_path, resource)]
-    if resource.startswith("Pod.") and any(f".{key}-" in resource for key in VERSION_LABELS):
-        raise ToolFailure(
-            f"{file_path} {resource} carries a version label but matches no pod template rebuilt from {file_path}; "
-            "Checkov's Pod id format changed, so fix version_free_pod_ids in .github/scripts/config-scan-compare.py"
-        )
-    return resource
-
-
-def read_scan(scan_path, input_dir, path_prefix):
+def read_scan(scan_path):
     try:
         with open(scan_path, encoding="utf-8") as scan_file:
             report = json.load(scan_file)
@@ -65,9 +23,8 @@ def read_scan(scan_path, input_dir, path_prefix):
     summary = report.get("summary", {})
     if summary.get("parsing_errors", 0) != 0 or summary.get("resource_count", 0) == 0:
         raise ToolFailure(f"checkov summary is not a clean scan: {json.dumps(summary)}")
-    pod_ids = version_free_pod_ids(input_dir, path_prefix)
     return {
-        (path_prefix + finding["file_path"], baseline_key(pod_ids, path_prefix + finding["file_path"], finding["resource"]), finding["check_id"])
+        (finding["file_path"], finding["resource"], finding["check_id"])
         for finding in report["results"].get("failed_checks", [])
     }
 
@@ -115,24 +72,16 @@ def entry_line(state, entry):
 
 def main(arguments):
     update_mode = arguments[0] == "true"
-    inputs, index = [], 1
-    while index < len(arguments):
-        input_name, baseline_path, scan_count = arguments[index:index + 3]
-        index += 3
-        scans = [arguments[index + offset:index + offset + 4] for offset in range(0, 4 * int(scan_count), 4)]
-        index += 4 * int(scan_count)
-        inputs.append((input_name, baseline_path, scans))
+    inputs = [arguments[index:index + 4] for index in range(1, len(arguments), 4)]
     compared = []
     try:
-        for input_name, baseline_path, scans in inputs:
-            scanned = set()
-            for scan_path, error_path, input_dir, path_prefix in scans:
-                try:
-                    scanned |= read_scan(scan_path, input_dir, path_prefix)
-                except ToolFailure:
-                    with open(error_path, encoding="utf-8", errors="replace") as error_file:
-                        sys.stderr.write(error_file.read())
-                    raise
+        for input_name, baseline_path, scan_path, error_path in inputs:
+            try:
+                scanned = read_scan(scan_path)
+            except ToolFailure:
+                with open(error_path, encoding="utf-8", errors="replace") as error_file:
+                    sys.stderr.write(error_file.read())
+                raise
             compared.append((input_name, baseline_path, scanned, read_baseline(baseline_path)))
     except ToolFailure as failure:
         print(f"config-scan: {failure}", file=sys.stderr)

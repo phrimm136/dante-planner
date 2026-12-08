@@ -2,7 +2,6 @@
 set -euo pipefail
 
 . "$(dirname "$0")/images.sh"
-. "$(dirname "$0")/edge-states.sh"
 KUBECONFORM_IMAGE=ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
 K3S_IMAGE=rancher/k3s:v1.36.3-k3s1@sha256:d0f79175794edd9694b4a12bafc5c52ae1977369a2f7cf256264e7bd2dae0be9
 WHOAMI_IMAGE=traefik/whoami:v1.10.2@sha256:1474027c316661cdec87df2623e13a41e7e1ce0ba99c24917631de8f300b5420
@@ -23,7 +22,6 @@ GATEWAY_API_FILES="gateway.networking.k8s.io_backendtlspolicies gateway.networki
 EDGE_HOST=traefik-edge.danteplanner.svc.cluster.local
 # The staging rehearsal applies deploy/staging-e2e into this region's danteplanner, beside the chart.
 STAGING_E2E_REGION=oregon
-SETTLE_READS=10
 NETPOL_SETTLE_READS=35
 ACCEPT_LANGUAGE='ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7,ja;q=0.6,zh-CN;q=0.5,zh;q=0.4,de;q=0.3,fr;q=0.2,es;q=0.1,it;q=0.05'
 PROBE_ATTEMPTS=30
@@ -168,28 +166,17 @@ rendered_contract() {
     || fail render "the backend image of $region is '${image:-(none)}', want registry.example/danteplanner-backend:${tag:-(no tag in values-$region.yaml)}; it must take image.repository and image.tag"
 }
 
-render_edge_state() {
-  if ! helm_chart "$1" "${@:3}" > "$work/$2-$1.yaml" 2> "$work/$1.render.err"; then
-    cat "$work/$1.render.err" >&2
-    fail render "helm could not render deploy/chart with values-$1.yaml and ${*:3}"
-  fi
-}
-
 render() {
-  local region state probes enforce_version state_values=() counts=() renders=()
+  local region probes enforce_version counts=() renders=()
   [ "${#regions[@]}" -gt 0 ] || fail render "no values-<region>.yaml under $deploy_dir/chart"
   for region in "${regions[@]}"; do
     if ! helm_chart "$region" > "$work/$region.yaml" 2> "$work/$region.render.err"; then
       cat "$work/$region.render.err" >&2
       fail render "helm could not render deploy/chart with values-$region.yaml"
     fi
-    for state in "${EDGE_STATES[@]}"; do
-      mapfile -t state_values < <(edge_state_values "$state")
-      render_edge_state "$region" "$state" "${state_values[@]}"
-    done
-    enforce_version=$(awk '$1 == "pod-security.kubernetes.io/enforce-version:" { print $2; exit }' "$work/final-$region.yaml")
+    enforce_version=$(awk '$1 == "pod-security.kubernetes.io/enforce-version:" { print $2; exit }' "$work/$region.yaml")
     [ "$enforce_version" = "v${KUBERNETES_VERSION%.*}" ] \
-      || fail render "$region with pss.enforce=true enforces Pod Security version ${enforce_version:-(none)}, but the cluster runs Kubernetes $KUBERNETES_VERSION; set pss.version in deploy/chart/values.yaml to v${KUBERNETES_VERSION%.*}"
+      || fail render "$region enforces Pod Security version ${enforce_version:-(none)}, but the cluster runs Kubernetes $KUBERNETES_VERSION; set pss.version in deploy/chart/values.yaml to v${KUBERNETES_VERSION%.*}"
     rendered_contract "$region"
     counts+=("$region: $(awk '/^kind:/ { n++ } END { print n + 0 }' "$work/$region.yaml") resources")
     renders+=("$work/$region.yaml")
@@ -204,11 +191,8 @@ render() {
   chart_refuses seoul --set backendConfig.REDIS_AUTHLOCAL_HOST=null
   chart_refuses seoul --set redisAuth.replicaOf.host=
   chart_refuses oregon --set image.tag=latest
-  chart_refuses oregon --set edge.origin=localhost --set edge.legacy=false
-  chart_refuses oregon --set edge.origin=service --set edge.legacy=true --set networkPolicy.enabled=true
-  chart_refuses oregon --set edge.legacy=true --set pss.enforce=true
   chart_refuses seoul --set redisAuth.nodePortSourceCidrs[0]=10.20.0.0/16
-  pass render "$(printf '%s\n' "${counts[@]}" | paste -sd ',' - | sed 's/,/, /g'), each also in the legacy, side-by-side and final edge states, the Redis containers keep their probes, 10 wrong values are refused"
+  pass render "$(printf '%s\n' "${counts[@]}" | paste -sd ',' - | sed 's/,/, /g'), the Redis containers keep their probes, 7 wrong values are refused"
 }
 
 validate() {
@@ -226,7 +210,7 @@ validate() {
 }
 
 charts() {
-  local report drift region chart crds exporters edge netpol gateway_tags summary files=() renders=() legacies=() sides=() finals=()
+  local report drift region chart crds exporters netpol gateway_tags summary files=() renders=()
   for region in "${regions[@]}"; do renders+=("$work/$region.yaml"); done
   drift=$(python3 - "${renders[@]}" <<'PY'
 import pathlib
@@ -267,27 +251,18 @@ PY
     echo "$exporters" >&2
     fail charts "the exporters no longer render what their metrics depend on (listed above): the scrape annotations and the app label that name the series and logs, the args of node-exporter and mysqld-exporter, the mysqld-exporter endpoint, credentials, my.cnf and CA, the args, address and password of the Redis exporters, or the Secret and CA ConfigMap that mysqld-exporter reads from a region render. Helm ignores a value that a chart raise renamed: set the new name in the Application under deploy/chart/templates"
   fi
-  for region in "${regions[@]}"; do
-    legacies+=("$work/legacy-$region.yaml")
-    sides+=("$work/side-by-side-$region.yaml")
-    finals+=("$work/final-$region.yaml")
-  done
-  awk 'FNR == 1 { print "---" } 1' "$work/final-$STAGING_E2E_REGION.yaml" "$deploy_dir"/staging-e2e/*.yaml \
-    >"$work/final-$STAGING_E2E_REGION-staging-e2e.yaml"
-  if ! edge=$(python3 "$repo/.github/scripts/rendered-edge.py" --legacy "${legacies[@]}" --side-by-side "${sides[@]}" --final "${finals[@]}" --charts "$work"/charts/chart-*.yaml 2>&1); then
-    echo "$edge" >&2
-    fail charts "the edge no longer renders its states (listed above): with ${LEGACY_EDGE_VALUES[*]} the legacy Traefik and cloudflared on role=ingress, GatewayClass traefik labeled edge=legacy, each route twice (on Gateway web and as <route>-edge on Gateway edge), no cloudflared-edge, NetworkPolicy or enforce label; with ${SIDE_BY_SIDE_EDGE_VALUES[*]} the same plus cloudflared-edge on role=data; with ${FINAL_EDGE_VALUES[*]} only Gateway edge and its routes, whose rules match the side-by-side -edge routes, cloudflared-edge on role=data and no pod on the host network"
-  fi
-  if ! netpol=$(python3 "$repo/.github/scripts/rendered-netpol.py" --regions "${finals[@]}" "$work/final-$STAGING_E2E_REGION-staging-e2e.yaml" --charts "$work"/charts/chart-*.yaml 2>&1); then
+  awk 'FNR == 1 { print "---" } 1' "$work/$STAGING_E2E_REGION.yaml" "$deploy_dir"/staging-e2e/*.yaml \
+    >"$work/$STAGING_E2E_REGION-staging-e2e.yaml"
+  if ! netpol=$(python3 "$repo/.github/scripts/rendered-netpol.py" --regions "${renders[@]}" "$work/$STAGING_E2E_REGION-staging-e2e.yaml" --charts "$work"/charts/chart-*.yaml 2>&1); then
     echo "$netpol" >&2
-    fail charts "the NetworkPolicies rendered with networkPolicy.enabled=true no longer cover the pods (listed above), $STAGING_E2E_REGION's also with deploy/staging-e2e applied: each pod in danteplanner is admitted by an allow or listed as taking no ingress, and every selector and port names a rendered pod"
+    fail charts "the NetworkPolicies no longer cover the pods (listed above), $STAGING_E2E_REGION's also with deploy/staging-e2e applied: each pod in danteplanner is admitted by an allow or listed as taking no ingress, and every selector and port names a rendered pod"
   fi
   gateway_tags=$(gateway_api_tags "${renders[0]}")
   [ "$(printf '%s\n' "$gateway_tags" | awk '{ print $2 }' | sort -u | wc -l)" -eq 1 ] \
     || fail charts "the Gateway API versions disagree: $(printf '%s\n' "$gateway_tags" | paste -sd ',' - | sed 's/,/, /g'); the Application gateway-api-crds, GATEWAY_API_CRDS in .github/scripts/deploy-test.sh and the SOURCES of .github/deploy-test/vendor-schemas.py name one tag (rerun vendor-schemas.py after a raise)"
   # The schema set holds none for CustomResourceDefinition.
   summary=$(validate charts -skip CustomResourceDefinition "${files[@]}")
-  pass charts "$(printf '%s\n' "$report" | paste -sd ',' - | sed 's/,/, /g'); every custom kind in use has its CRD; the exporters keep their contract; the edge renders its legacy, side-by-side and final states; the NetworkPolicies cover every pod, the staging-e2e ones included; Gateway API $(printf '%s\n' "$gateway_tags" | awk 'NR == 1 { print $2 }') everywhere; $summary"
+  pass charts "$(printf '%s\n' "$report" | paste -sd ',' - | sed 's/,/, /g'); every custom kind in use has its CRD; the exporters keep their contract; the NetworkPolicies cover every pod, the staging-e2e ones included; Gateway API $(printf '%s\n' "$gateway_tags" | awk 'NR == 1 { print $2 }') everywhere; $summary"
 }
 
 gateway_api_tags() {
@@ -307,10 +282,10 @@ for manifest in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
 }
 
 pss() {
-  local out region finals=()
+  local out region renders=()
   mkdir -p "$work/pss"
-  for region in "${regions[@]}"; do finals+=("$work/final-$region.yaml"); done
-  python3 - "$work/pss/pods.yaml" "${finals[@]}" "$deploy_dir"/staging-e2e/*.yaml <<'PY' || fail pss "could not collect the pod templates of the final renders and deploy/staging-e2e"
+  for region in "${regions[@]}"; do renders+=("$work/$region.yaml"); done
+  python3 - "$work/pss/pods.yaml" "${renders[@]}" "$deploy_dir"/staging-e2e/*.yaml <<'PY' || fail pss "could not collect the pod templates of the region renders and deploy/staging-e2e"
 import pathlib
 import sys
 
@@ -333,9 +308,9 @@ PY
   if ! out=$(docker run --rm -v "$harness:/harness:ro" -v "$work/pss:/pss:ro" "$KYVERNO_IMAGE" \
     apply /harness/pss-restricted.yaml --resource /pss/pods.yaml --remove-color 2>&1); then
     echo "$out" >&2
-    fail pss "a pod that runs in danteplanner with ${FINAL_EDGE_VALUES[*]}, or one of deploy/staging-e2e, violates the restricted Pod Security Standard (listed above); the namespace would refuse it once pss.enforce is true"
+    fail pss "a pod that runs in danteplanner, or one of deploy/staging-e2e, violates the restricted Pod Security Standard (listed above); the namespace refuses it"
   fi
-  pass pss "$(printf '%s\n' "$out" | awk '/^pass:/ { sub(/ +$/, ""); print; exit }') at restricted, for every pod in danteplanner with ${FINAL_EDGE_VALUES[*]} and every staging-e2e pod ($KYVERNO_IMAGE)"
+  pass pss "$(printf '%s\n' "$out" | awk '/^pass:/ { sub(/ +$/, ""); print; exit }') at restricted, for every pod in danteplanner and every staging-e2e pod ($KYVERNO_IMAGE)"
 }
 
 schema() {
@@ -345,7 +320,7 @@ schema() {
   [ "${fleet_k3s//+/-}" = "$K3S_TAG" ] \
     || fail schema "terraform/modules/fleet/variables.tf installs k3s ${fleet_k3s:-(no k3s_version default found)} but .github/scripts/deploy-test.sh tests $K3S_TAG (K3S_IMAGE); raise both to the same release"
   for region in "${regions[@]}"; do
-    files+=("/render/$region.yaml" "/render/legacy-$region.yaml" "/render/side-by-side-$region.yaml" "/render/final-$region.yaml")
+    files+=("/render/$region.yaml")
   done
   summary=$(validate schema "${files[@]}")
   pass schema "$summary"
@@ -399,19 +374,6 @@ origin_tls() {
   printf '%s\n' "apiVersion: v1" "kind: Secret" "metadata:" "  name: origin-tls" "  namespace: danteplanner" \
     "type: kubernetes.io/tls" "data:" "  tls.crt: $(base64 -w0 < "$work/origin-tls.crt")" "  tls.key: $(base64 -w0 < "$work/origin-tls.key")" \
     | docker exec -i "$cluster" kubectl apply -f - >/dev/null
-}
-
-routes_on() {
-  python3 -c '
-import sys
-
-import yaml
-
-for manifest in yaml.safe_load_all(sys.stdin):
-    if manifest and manifest["kind"] == "HTTPRoute" and [ref["name"] for ref in manifest["spec"]["parentRefs"]] == [sys.argv[1]]:
-        print("---")
-        print(yaml.safe_dump(manifest, sort_keys=False), end="")
-' "$1"
 }
 
 route_names() {
@@ -517,14 +479,7 @@ edge_curl() {
 }
 
 probe() {
-  if [ "$edge_mode" = chart ]; then
-    edge_curl -fsS -H "Accept-Language: $ACCEPT_LANGUAGE" -H "X-Deploy-Test-Marker: deploy-test" "https://$EDGE_HOST$1"
-    return
-  fi
-  docker exec "$cluster" wget -qO- -T 5 \
-    --header "Accept-Language: $ACCEPT_LANGUAGE" \
-    --header "X-Deploy-Test-Marker: deploy-test" \
-    "http://$gateway_ip:8000$1"
+  edge_curl -fsS -H "Accept-Language: $ACCEPT_LANGUAGE" -H "X-Deploy-Test-Marker: deploy-test" "https://$EDGE_HOST$1"
 }
 
 check_route() {
@@ -542,12 +497,7 @@ check_route() {
 }
 
 status_of() {
-  if [ "$edge_mode" = chart ]; then
-    { edge_curl -sS -o /dev/null -w '%{http_code}' "https://$EDGE_HOST$1" 2>/dev/null || true; } | awk '$1 != "000"'
-    return
-  fi
-  { docker exec "$cluster" wget -S -O /dev/null -T 5 "http://$gateway_ip:8000$1" 2>&1 || true; } \
-    | awk '$1 ~ /^HTTP\// { status = $2 } END { print status }'
+  { edge_curl -sS -o /dev/null -w '%{http_code}' "https://$EDGE_HOST$1" 2>/dev/null || true; } | awk '$1 != "000"'
 }
 
 check_unrouted() {
@@ -599,49 +549,26 @@ wait_accepted() {
   done
 }
 
-legacy_pass() {
-  local region=$1 rendered=$work/side-by-side-$1.yaml traefik_image
-  traefik_image=$(doc_named DaemonSet traefik < "$rendered" | first_image)
-  [ -n "$traefik_image" ] || fail behavior "$region renders no DaemonSet traefik with an image"
-  load_image "$traefik_image"
-
-  kube -n danteplanner delete httproute --all --ignore-not-found >/dev/null
-  kube -n danteplanner delete deployment traefik --ignore-not-found --wait=true --timeout=60s >/dev/null
-  {
-    doc_named GatewayClass traefik < "$rendered"
-    doc_named ServiceAccount traefik < "$rendered"
-    doc_named ClusterRole traefik < "$rendered"
-    doc_named ClusterRoleBinding traefik < "$rendered"
-    doc_named Service backend < "$rendered"
-    routes_on web < "$rendered"
-    printf -- '---\n'
-    sed -e "s|TRAEFIK_IMAGE|${traefik_image%@*}|" -e "s|WHOAMI_IMAGE|${WHOAMI_IMAGE%@*}|" "$harness/fixture.yaml"
-  } | docker exec -i "$cluster" kubectl -n danteplanner apply -f - >/dev/null
-  kube -n danteplanner rollout status deployment/traefik --timeout=120s >/dev/null \
-    || fail behavior "$region: Traefik ($traefik_image) did not become ready within 120s"
-  kube -n danteplanner rollout status deployment/whoami --timeout=120s >/dev/null \
-    || fail behavior "$region: the whoami backend did not become ready within 120s"
-  edge_mode=legacy
-  pass_routes=$(routes_on web < "$rendered" | route_names)
-  wait_accepted "$region legacy"
-  gateway_ip=$(kube -n danteplanner get service traefik-web -o jsonpath='{.spec.clusterIP}')
-  hold_contract "$region-legacy" "$traefik_image"
-}
-
 chart_pass() {
-  local region=$1 rendered=$work/side-by-side-$1.yaml chart_render=$work/charts/chart-traefik-edge.yaml edge_image request_path
+  local region=$1 rendered=$work/$1.yaml chart_render=$work/charts/chart-traefik-edge.yaml edge_image request_path
   edge_image=$(doc_named DaemonSet traefik-edge < "$chart_render" | first_image)
   [ -n "$edge_image" ] || fail behavior "the traefik-edge Application renders no DaemonSet traefik-edge with an image"
   load_image "$edge_image"
 
+  kube -n danteplanner delete httproute --all --ignore-not-found >/dev/null
   {
     doc_named PriorityClass edge < "$rendered"
     doc_named GatewayClass traefik-edge < "$rendered"
     doc_named Gateway edge < "$rendered"
-    routes_on edge < "$rendered"
+    doc_named Service backend < "$rendered"
+    docs_of_kind HTTPRoute < "$rendered"
+    printf -- '---\n'
+    sed "s|WHOAMI_IMAGE|${WHOAMI_IMAGE%@*}|" "$harness/fixture.yaml"
     printf -- '---\n'
     cat "$chart_render"
   } | docker exec -i "$cluster" kubectl -n danteplanner apply -f - >/dev/null
+  kube -n danteplanner rollout status deployment/whoami --timeout=120s >/dev/null \
+    || fail behavior "$region: the whoami backend did not become ready within 120s"
   if ! kube -n danteplanner get pod edge-client >/dev/null 2>&1; then
     kube -n danteplanner run edge-client --image="${CURL_IMAGE%@*}" --image-pull-policy=Never --labels=app=cloudflared-edge \
       --restart=Never --command -- sleep 3600 >/dev/null
@@ -651,17 +578,14 @@ chart_pass() {
   fi
   kube -n danteplanner rollout status daemonset/traefik-edge --timeout=120s >/dev/null \
     || fail behavior "$region: traefik-edge ($edge_image) did not become ready on the role=data node within 120s"
-  hold_side_by_side "$region"
-  kube -n danteplanner delete deployment/traefik service/traefik-web gateway/web --ignore-not-found --wait=true --timeout=60s >/dev/null
-  kube -n danteplanner delete $(routes_on web < "$rendered" | route_names | sed 's|^|httproute/|') --ignore-not-found >/dev/null
-  edge_mode=chart
-  pass_routes=$(routes_on edge < "$rendered" | route_names)
+  pass_routes=$(route_names < "$rendered")
+  wait_accepted "$region"
   gateway_ip=$(kube -n danteplanner get service traefik-edge -o jsonpath='{.spec.clusterIP}')
-  hold_contract "$region-chart" "$edge_image"
+  hold_contract "$region" "$edge_image"
   while read -r request_path; do
-    check_unrouted "$request_path" || fail behavior "$region-chart: $request_path is served although .github/deploy-test/unrouted-encoded-paths.txt lists it as unrouted"
+    check_unrouted "$request_path" || fail behavior "$region: $request_path is served although .github/deploy-test/unrouted-encoded-paths.txt lists it as unrouted"
   done < <(unrouted_encoded_paths)
-  echo "  $region-chart: $(unrouted_encoded_paths | wc -l | tr -d ' ') encoded unrouted paths hold through $edge_image"
+  echo "  $region: $(unrouted_encoded_paths | wc -l | tr -d ' ') encoded unrouted paths hold through $edge_image"
   hold_network_policies "$region"
 }
 
@@ -683,30 +607,9 @@ steady_output() {
   return 1
 }
 
-object_versions() {
-  kube -n danteplanner get httproute,gateway \
-    -o jsonpath='{range .items[*]}{.kind}/{.metadata.name}={.metadata.resourceVersion}{"\n"}{end}'
-}
-
-route_parents() {
-  kube -n danteplanner get httproute \
-    -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.parentRefs[*].name}{"\t"}{.status.parents[*].parentRef.name}{"\t"}{.status.parents[*].controllerName}{"\n"}{end}'
-}
-
-hold_side_by_side() {
-  local region=$1 wrong versions
-  pass_routes=$( { routes_on web < "$work/side-by-side-$region.yaml"; routes_on edge < "$work/side-by-side-$region.yaml"; } | route_names)
-  wait_accepted "$region side by side"
-  wrong=$(route_parents | awk -F '\t' '$2 != $3 || $4 ~ / / { printf "%sHTTPRoute %s attaches to %s but its status names %s (%s)", (n++ ? ", " : ""), $1, $2, ($3 == "" ? "none" : $3), $4 }')
-  [ -z "$wrong" ] || fail behavior "$region with both Traefiks running: $wrong; each route's status must hold one entry, for its own Gateway"
-  versions=$(steady_output "$SETTLE_READS" object_versions) \
-    || fail behavior "$region with both Traefiks running: the HTTPRoutes and Gateways kept changing over $((SETTLE_READS * 3)) reads (last: $(printf '%s' "$versions" | paste -sd ' ' -)); the two controllers rewrite each other's status"
-  echo "  $region side by side: $(printf '%s\n' "$pass_routes" | wc -l | tr -d ' ') HTTPRoutes Accepted, each by its own Gateway only, and $(printf '%s\n' "$versions" | wc -l | tr -d ' ') HTTPRoutes and Gateways unchanged over $SETTLE_READS reads"
-}
-
 hold_network_policies() {
   local region=$1 backend_ip i refused="" unready
-  docs_of_kind NetworkPolicy < "$work/final-$region.yaml" | docker exec -i "$cluster" kubectl apply -f - >/dev/null
+  docs_of_kind NetworkPolicy < "$work/$region.yaml" | docker exec -i "$cluster" kubectl apply -f - >/dev/null
   backend_ip=$(kube -n danteplanner get service backend -o jsonpath='{.spec.clusterIP}')
   for ((i = 1; i <= PROBE_ATTEMPTS; i++)); do
     if ! kube -n danteplanner exec edge-client -- curl -fsS --max-time 3 -o /dev/null "http://$backend_ip:8080/health" >/dev/null 2>&1; then
@@ -715,13 +618,13 @@ hold_network_policies() {
     fi
     sleep 1
   done
-  [ -n "$refused" ] || fail behavior "$region: a pod labeled app=cloudflared-edge still reaches the backend directly with the NetworkPolicies of final-$region.yaml applied; NetworkPolicy backend admits only traefik-edge and prometheus"
-  check_route "backend-edge rule 0 under the NetworkPolicies" /api/x /api/x X-Deploy-Test-Marker Accept-Language \
+  [ -n "$refused" ] || fail behavior "$region: a pod labeled app=cloudflared-edge still reaches the backend directly with the NetworkPolicies of $region applied; NetworkPolicy backend admits only traefik-edge and prometheus"
+  check_route "backend rule 0 under the NetworkPolicies" /api/x /api/x X-Deploy-Test-Marker Accept-Language \
     || fail behavior "$region: the client no longer reaches the backend through traefik-edge with the NetworkPolicies applied"
   unready=$(steady_output "$NETPOL_SETTLE_READS" unready_pods) || unready="still changing: $unready"
   [ -z "$unready" ] || fail behavior "$region: under the NetworkPolicies $unready; the kubelet probes do not pass default-deny, so the policies need an allow from the node CIDR"
   kube -n danteplanner delete networkpolicy --all >/dev/null
-  echo "  $region-chart: the NetworkPolicies refuse cloudflared-edge -> backend, admit cloudflared-edge -> traefik-edge -> backend, and every pod stays ready over $NETPOL_SETTLE_READS reads"
+  echo "  $region: the NetworkPolicies refuse cloudflared-edge -> backend, admit cloudflared-edge -> traefik-edge -> backend, and every pod stays ready over $NETPOL_SETTLE_READS reads"
 }
 
 unready_pods() {
@@ -729,16 +632,11 @@ unready_pods() {
     | awk '$2 != "true" || $3 != "0" { printf "%s%s (ready %s, restarts %s)", (n++ ? ", " : ""), $1, $2, $3 }'
 }
 
-# The behavior stage walks a region's cutover (legacy Traefik, both side by side, traefik-edge alone,
-# the NetworkPolicies), so it runs on the side-by-side render, which holds the routes of both edges,
-# whichever state the region's own values select; rendered-edge.py compares the final state's routes
-# with those -edge routes beyond their parentRefs.
 behavior_region() {
   local region=$1 rendered_routes stale
-  rendered_routes=$(route_names < "$work/side-by-side-$region.yaml")
+  rendered_routes=$(route_names < "$work/$region.yaml")
   stale=$(all_contract_rows | awk -F '\t' -v names="$rendered_routes" 'BEGIN { n = split(names, list, "\n"); for (i = 1; i <= n; i++) have[list[i]] = 1 } !($1 in have) { printf "%s%s rule %s", (bad++ ? ", " : ""), $1, $2 }')
-  [ -z "$stale" ] || fail behavior "$region in the side-by-side edge state renders no HTTPRoute for route-contract.tsv row $stale; remove its row or restore the route"
-  legacy_pass "$region"
+  [ -z "$stale" ] || fail behavior "$region renders no HTTPRoute for route-contract.tsv row $stale; remove its row or restore the route"
   chart_pass "$region"
 }
 
@@ -748,7 +646,7 @@ behavior() {
   for region in "${regions[@]}"; do
     behavior_region "$region"
   done
-  pass behavior "every backend rule in ${regions[*]} holds its contract through the legacy Traefik and traefik-edge; the NetworkPolicies hold"
+  pass behavior "every backend rule in ${regions[*]} holds its contract through traefik-edge; the NetworkPolicies hold"
 }
 
 alerts

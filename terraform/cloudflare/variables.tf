@@ -36,9 +36,9 @@ variable "api_hostname" {
 
 variable "compose_origin" {
   description = <<-EOT
-    An origin that is not a fleet: every tunnel forwards here instead of to the Traefik the chart
-    values select (regions.tf). Set only for the docker-compose edge test (docker-compose.edge.yml),
-    whose cloudflared runs in the compose network beside nginx; a fleet leaves it null.
+    An origin that is not a fleet: every tunnel forwards here instead of to the traefik-edge Service
+    (regions.tf). Set only for the docker-compose edge test (docker-compose.edge.yml), whose
+    cloudflared runs in the compose network beside nginx; a fleet leaves it null.
   EOT
   type        = string
   default     = null

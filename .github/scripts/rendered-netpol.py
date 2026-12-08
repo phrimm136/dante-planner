@@ -130,7 +130,7 @@ def find_problems(region_objects, chart_paths):
 
 def main(argument_list):
     if "--regions" not in argument_list or "--charts" not in argument_list:
-        print("usage: rendered-netpol.py --regions <region render with networkPolicy.enabled>... --charts <chart-<app>.yaml>...   (needs PyYAML)", file=sys.stderr)
+        print("usage: rendered-netpol.py --regions <region render>... --charts <chart-<app>.yaml>...   (needs PyYAML)", file=sys.stderr)
         return 2
     regions_at, charts_at = argument_list.index("--regions"), argument_list.index("--charts")
     region_paths = argument_list[regions_at + 1:charts_at] if regions_at < charts_at else argument_list[regions_at + 1:]

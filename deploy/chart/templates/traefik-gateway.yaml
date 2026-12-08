@@ -1,67 +1,3 @@
-{{- define "danteplanner.backend-routes" -}}
-# Application traffic. SSE flows through natively.
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: backend{{ .suffix }}
-  namespace: danteplanner
-  {{- if .suffix }}
-  annotations:
-    # Pruned only after its twin has moved to Gateway edge (edge.legacy false), so traefik-edge
-    # never lacks a route for a path during that sync.
-    argocd.argoproj.io/sync-options: PruneLast=true
-  {{- end }}
-spec:
-  parentRefs:
-    - name: {{ .gateway }}
-  rules:
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /api
-        - path:
-            type: Exact
-            value: /robots.txt
-      filters:
-        - type: RequestHeaderModifier
-          requestHeaderModifier:
-            remove: ["Accept-Language"]
-      backendRefs:
-        - name: backend
-          port: 8080
----
-# The Cloudflare load balancer monitor probes /healthz-local through the tunnel; it
-# is rewritten to the region's local Spring readiness, so a region whose backend is
-# not ready fails its pool.
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: healthz-local{{ .suffix }}
-  namespace: danteplanner
-  {{- if .suffix }}
-  annotations:
-    # Pruned only after its twin has moved to Gateway edge (edge.legacy false), so traefik-edge
-    # never lacks a route for a path during that sync.
-    argocd.argoproj.io/sync-options: PruneLast=true
-  {{- end }}
-spec:
-  parentRefs:
-    - name: {{ .gateway }}
-  rules:
-    - matches:
-        - path:
-            type: Exact
-            value: /healthz-local
-      filters:
-        - type: URLRewrite
-          urlRewrite:
-            path:
-              type: ReplaceFullPath
-              replaceFullPath: /actuator/health/readiness
-      backendRefs:
-        - name: backend
-          port: 8080
-{{- end -}}
 # Traefik via Gateway API (Gateway + HTTPRoute) — ingress-nginx is retired.
 # Traefik streams SSE natively (no proxy-buffering gotcha), so no annotation is
 # needed to keep the event stream unbuffered.
@@ -94,30 +30,53 @@ spec:
         namespaces:
           from: Same
 ---
-{{- if .Values.edge.legacy }}
+# Application traffic. SSE flows through natively.
 apiVersion: gateway.networking.k8s.io/v1
-kind: Gateway
+kind: HTTPRoute
 metadata:
-  name: web
+  name: backend
   namespace: danteplanner
 spec:
-  gatewayClassName: traefik
-  listeners:
-    - name: https
-      protocol: HTTPS
-      port: 443
-      tls:
-        mode: Terminate
-        certificateRefs:
-          - kind: Secret
-            name: origin-tls
-      allowedRoutes:
-        namespaces:
-          from: Same
+  parentRefs:
+    - name: edge
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+        - path:
+            type: Exact
+            value: /robots.txt
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: ["Accept-Language"]
+      backendRefs:
+        - name: backend
+          port: 8080
 ---
-{{ include "danteplanner.backend-routes" (dict "suffix" "" "gateway" "web") }}
----
-{{ include "danteplanner.backend-routes" (dict "suffix" "-edge" "gateway" "edge") }}
-{{- else }}
-{{ include "danteplanner.backend-routes" (dict "suffix" "" "gateway" "edge") }}
-{{- end }}
+# The Cloudflare load balancer monitor probes /healthz-local through the tunnel; it
+# is rewritten to the region's local Spring readiness, so a region whose backend is
+# not ready fails its pool.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: healthz-local
+  namespace: danteplanner
+spec:
+  parentRefs:
+    - name: edge
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /healthz-local
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /actuator/health/readiness
+      backendRefs:
+        - name: backend
+          port: 8080

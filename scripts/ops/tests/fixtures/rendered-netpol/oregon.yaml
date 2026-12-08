@@ -163,7 +163,6 @@ metadata:
   namespace: danteplanner
   annotations:
     checkov.io/skip1: CKV_K8S_11=no workload in the fleet sets a CPU limit
-    checkov.io/skip2: CKV2_K8S_6=the NetworkPolicies render with networkPolicy.enabled, which needs edge.legacy false (ADR 598)
 spec:
   selector:
     matchLabels:

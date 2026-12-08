@@ -7,11 +7,5 @@ backendConfig:
   SPRING_PROFILES_ACTIVE: prod
   FRESHNESS_MARKER_WAIT_REPLICAS: "1"
   DATASOURCE_ROUTING_ENABLED: "true"
-edge:
-  origin: localhost
-  legacy: true
-networkPolicy:
-  enabled: false
 pss:
-  enforce: false
   version: v1.36

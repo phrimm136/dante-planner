@@ -8,6 +8,10 @@ redisAuth:
   nodePort: 31637
   nodePortSourceCidrs:
     - 10.30.0.0/16
+# Seoul's replica and writes reach redis-auth through the NodePort with externalTrafficPolicy
+# Cluster, which SNATs them to the node's address; the nodePortSourceCidrs allow above assumes the
+# policy filter runs before that SNAT and sees Seoul's address. If it does not,
+# redis_master_link_up{cluster="seoul"} drops to 0 and Seoul's logouts and token refreshes fail.
 backendConfig:
   DEPLOY_REGION: us-west-2
   # In-cluster service DNS (region-invariant shape, region-local instances).
@@ -31,17 +35,3 @@ backendConfig:
   # DB connection (MYSQL_HOST/DATABASE/USER/PASSWORD) + SENTRY_DSN come from the
   # backend-runtime-config Secrets Manager bundle (runtime-config.yaml), not here —
   # environment-specific and secret values stay out of the committed values.
-# Edge cutover (ADR 598): the tunnel's origin is the traefik-edge Service and cloudflared-edge serves
-# it, so the legacy Traefik and cloudflared on the ingress node no longer render, the namespace's
-# ingress default-deny with its allowed paths applies, and Pod Security restricted is enforced.
-# Seoul's replica and writes reach redis-auth through the NodePort with externalTrafficPolicy
-# Cluster, which SNATs them to the node's address; the nodePortSourceCidrs allow above assumes the
-# policy filter runs before that SNAT and sees Seoul's address. If it does not,
-# redis_master_link_up{cluster="seoul"} drops to 0 and Seoul's logouts and token refreshes fail.
-edge:
-  origin: service
-  legacy: false
-networkPolicy:
-  enabled: true
-pss:
-  enforce: true
