@@ -1775,12 +1775,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
 
 ## 2026-12-05 edge cutover follow-ups
 
-- **The NetworkPolicy coverage check does not see the staging-e2e manifests.**
-  `.github/scripts/rendered-netpol.py` checks every pod of the chart and its upstream-chart renders,
-  but the staging-e2e workloads and their allows (`deploy/staging-e2e/network-policy.yaml`) are
-  applied by a script, so a staging pod with no allow passes CI. Worth doing at the next change to
-  the staging-e2e manifests.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent .github/scripts/rendered-netpol.py 'staging-e2e'`
 - **`terraform-validate.sh` leaves `.terraform` directories in the checkout.** Each stack's
   `init -backend=false` writes its data directory into the working tree and nothing removes it, so a
   later `ops tf plan` in a worktree finds a backend-less init. Worth doing at the next change to
