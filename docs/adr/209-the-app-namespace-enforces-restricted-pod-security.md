@@ -9,7 +9,7 @@ epic: none · pr: none
   NON-GOAL: readOnlyRootFilesystem — restricted does not require it.
 - @pod-security @edge — Traefik is reached through a ClusterIP Service and neither Traefik nor cloudflared uses hostNetwork. Global Accelerator is gone (`aws globalaccelerator list-accelerators --region us-west-2` returns `[]`), so nothing outside the cluster needs the host's port 443, and the tunnel's origin becomes the Service name.
   REJECTED: keeping hostNetwork and enforcing restricted elsewhere only — the edge would need the privileged namespace, which then holds internet-facing pods.
-  NON-GOAL: where the edge runs — ADR 207 decides the node.
+  NON-GOAL: where the edge runs — 598 @edge @placement decides the node.
 
 ## Takeaway
 - takeaway: a namespace's policy level is a property of its weakest pod, so isolate the pods that need the host and let the policy follow the rest.

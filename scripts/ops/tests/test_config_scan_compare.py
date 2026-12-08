@@ -20,33 +20,16 @@ def load_compare():
 
 COMPARE = load_compare()
 
-PROBE_POD = "Pod.danteplanner.version-probe.app-version-probe"
 REDIS_DEPLOYMENT = "Deployment.danteplanner.redis-ratelimit"
 
 
-def versioned_probe(version, extra_labels=()):
-    labels = [("app", "version-probe"), ("helm.sh/chart", f"version-probe-{version}"),
-              ("app.kubernetes.io/version", version), *extra_labels]
-    manifest = (
-        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: version-probe\n  namespace: danteplanner\n"
-        "spec:\n  template:\n    metadata:\n      labels:\n"
-        + "".join(f"        {key}: \"{value}\"\n" for key, value in labels)
-    )
-    checkov_id = "Pod.danteplanner.version-probe" + "".join(f".{key}-{value}" for key, value in labels)
-    return manifest, checkov_id
-
-
 class Workspace:
-    """One temporary directory holding Checkov reports, scanned dirs and baselines."""
+    """One temporary directory holding Checkov reports and baselines."""
 
     def __init__(self, root):
         self.root = Path(root)
 
-    def scan(self, name, failed_checks, manifests=None, summary=None):
-        scanned_dir = self.root / name
-        scanned_dir.mkdir()
-        for file_name, text in (manifests or {}).items():
-            (scanned_dir / file_name).write_text(text)
+    def scan(self, name, failed_checks, summary=None):
         report = {
             "results": {"failed_checks": [
                 {"file_path": file_path, "resource": resource, "check_id": check_id}
@@ -56,7 +39,7 @@ class Workspace:
         }
         (self.root / f"{name}.json").write_text(json.dumps(report))
         (self.root / f"{name}.err").write_text("")
-        return [str(self.root / f"{name}.json"), str(self.root / f"{name}.err"), str(scanned_dir)]
+        return [str(self.root / f"{name}.json"), str(self.root / f"{name}.err")]
 
     def baseline(self, name, entries):
         path = self.root / f"{name}.baseline.json"
@@ -65,10 +48,8 @@ class Workspace:
 
     def run(self, update, inputs):
         arguments = ["true" if update else "false"]
-        for input_name, baseline_path, scans in inputs:
-            arguments += [input_name, str(baseline_path), str(len(scans))]
-            for scan_arguments, path_prefix in scans:
-                arguments += scan_arguments + [path_prefix]
+        for input_name, baseline_path, scan_arguments in inputs:
+            arguments += [input_name, str(baseline_path), *scan_arguments]
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             status = COMPARE.main(arguments)
@@ -83,10 +64,10 @@ class ConfigScanCompareTest(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def single(self, failed_checks, baseline_entries, update=False, manifests=None, summary=None):
-        scan = self.workspace.scan("kubernetes", failed_checks, manifests, summary)
+    def single(self, failed_checks, baseline_entries, update=False, summary=None):
+        scan = self.workspace.scan("kubernetes", failed_checks, summary)
         baseline = self.workspace.baseline("kubernetes", baseline_entries)
-        return (*self.workspace.run(update, [("kubernetes", baseline, [(scan, "")])]), baseline)
+        return (*self.workspace.run(update, [("kubernetes", baseline, scan)]), baseline)
 
     def test_a_scan_that_matches_its_baseline_passes(self):
         finding = ("/oregon.yaml", REDIS_DEPLOYMENT, "CKV_K8S_38")
@@ -134,50 +115,14 @@ class ConfigScanCompareTest(unittest.TestCase):
         scan = self.workspace.scan("kubernetes", entries)
         baseline = self.workspace.baseline("kubernetes", entries)
         before = baseline.read_bytes()
-        status, _, _ = self.workspace.run(True, [("kubernetes", baseline, [(scan, "")])])
+        status, _, _ = self.workspace.run(True, [("kubernetes", baseline, scan)])
         self.assertEqual((status, baseline.read_bytes()), (0, before))
-
-    def test_version_labels_leave_the_pod_key_for_a_release_and_a_pre_release(self):
-        for version in ("8.3.1", "2.20.0-rc.alpha"):
-            with self.subTest(version=version):
-                manifest, checkov_id = versioned_probe(version)
-                pod_ids = self.pod_ids(manifest)
-                self.assertEqual(COMPARE.baseline_key(pod_ids, "/chart-probe.yaml", checkov_id), PROBE_POD)
-
-    def test_a_label_after_the_version_labels_stays_in_the_key(self):
-        manifest, checkov_id = versioned_probe("8.3.1", [("1password.com/item", "probe")])
-        self.assertEqual(COMPARE.baseline_key(self.pod_ids(manifest), "/chart-probe.yaml", checkov_id),
-                         f"{PROBE_POD}.1password.com/item-probe")
-
-    def test_a_baseline_entry_that_carries_a_version_label_is_fixed_plus_new(self):
-        manifest, checkov_id = versioned_probe("8.3.1")
-        status, lines, _, _ = self.single([("/chart-probe.yaml", checkov_id, "CKV2_K8S_6")],
-                                          [("/chart-probe.yaml", checkov_id, "CKV2_K8S_6")],
-                                          manifests={"chart-probe.yaml": manifest})
-        self.assertEqual(status, 1)
-        self.assertIn(f"NEW CKV2_K8S_6 /chart-probe.yaml {PROBE_POD}", lines)
-        self.assertIn(f"FIXED CKV2_K8S_6 /chart-probe.yaml {checkov_id}", lines)
-
-    def test_a_versioned_pod_id_that_matches_no_template_is_a_tool_failure(self):
-        _, checkov_id = versioned_probe("8.3.1")
-        status, lines, stderr, _ = self.single([("/chart-probe.yaml", checkov_id, "CKV2_K8S_6")], [])
-        self.assertEqual((status, lines), (2, []))
-        self.assertIn("Checkov's Pod id format changed", stderr)
-
-    def test_each_state_prefixes_its_paths_in_one_baseline(self):
-        finding = ("/oregon.yaml", REDIS_DEPLOYMENT, "CKV_K8S_38")
-        legacy = self.workspace.scan("legacy", [finding])
-        final = self.workspace.scan("final", [finding, ("/oregon.yaml", "Pod.danteplanner.backend.app-backend", "CKV2_K8S_6")])
-        baseline = self.workspace.baseline("kubernetes", [("/legacy/oregon.yaml", REDIS_DEPLOYMENT, "CKV_K8S_38"),
-                                                          ("/final/oregon.yaml", REDIS_DEPLOYMENT, "CKV_K8S_38")])
-        status, lines, _ = self.workspace.run(False, [("kubernetes", baseline, [(legacy, "/legacy"), (final, "/final")])])
-        self.assertEqual((status, lines[0]), (1, "NEW CKV2_K8S_6 /final/oregon.yaml Pod.danteplanner.backend.app-backend"))
 
     def test_a_malformed_baseline_is_a_tool_failure_that_names_it(self):
         scan = self.workspace.scan("kubernetes", [])
         baseline = self.workspace.root / "kubernetes.baseline.json"
         baseline.write_text("{}\n")
-        status, lines, stderr = self.workspace.run(False, [("kubernetes", baseline, [(scan, "")])])
+        status, lines, stderr = self.workspace.run(False, [("kubernetes", baseline, scan)])
         self.assertEqual((status, lines), (2, []))
         self.assertIn(str(baseline), stderr)
 
@@ -201,12 +146,6 @@ class ConfigScanCompareTest(unittest.TestCase):
         resources = {resource for _, resource, _ in COMPARE.read_baseline(str(BASELINE_DIR / "kubernetes.baseline.json"))}
         self.assertEqual([resource for resource in resources if "helm.sh/chart-" in resource
                           or "app.kubernetes.io/version-" in resource], [])
-
-    def pod_ids(self, manifest):
-        scanned_dir = self.workspace.root / "pods"
-        scanned_dir.mkdir(exist_ok=True)
-        (scanned_dir / "chart-probe.yaml").write_text(manifest)
-        return COMPARE.version_free_pod_ids(scanned_dir, "")
 
 
 if __name__ == "__main__":

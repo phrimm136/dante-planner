@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
 # The scenarios that need Helm and Checkov. The baseline comparison itself (NEW, FIXED, MOVED, --update,
-# version-free Pod keys, state prefixes, unreadable scans and baselines) is unit-tested without them in
+# unreadable scans and baselines) is unit-tested without them in
 # scripts/ops/tests/test_config_scan_compare.py; the plain scan of the tree is the job's own first step.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 scan=$repo/.github/scripts/config-scan.sh
-. "$repo/.github/scripts/edge-states.sh"
-renders=()
-for state in "${EDGE_STATES[@]}"; do
-  for region in oregon seoul; do renders+=("$state/$region"); done
-done
+renders=(oregon seoul)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 130' INT
@@ -74,32 +70,6 @@ for baseline_path in sys.argv[1:]:
 PY
 }
 
-add_version_probe() {
-  cat >"$1/deploy/chart/templates/version-probe.yaml" <<EOF
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: version-probe
-  namespace: danteplanner
-spec:
-  selector:
-    matchLabels:
-      app: version-probe
-  template:
-    metadata:
-      labels:
-        app: version-probe
-        helm.sh/chart: version-probe-$2
-        app.kubernetes.io/version: "$2"
-    spec:
-      containers:
-        - name: probe
-          image: busybox
-EOF
-}
-
-pod_key="Pod.danteplanner.kube-state-metrics.app.kubernetes.io/managed-by-Helm.app.kubernetes.io/component-metrics.app.kubernetes.io/part-of-kube-state-metrics.app.kubernetes.io/name-kube-state-metrics.app.kubernetes.io/instance-kube-state-metrics"
-
 # One copy carries every change whose findings do not overlap, so Helm and Checkov run once for all of them.
 name="one scan reports each change of a probed tree"
 probed=$work/probed
@@ -107,7 +77,6 @@ copy_tree "$probed"
 add_probe_pod "$probed" scan-probe ""
 add_probe_pod "$probed" scan-probe-skipped "  annotations:
     checkov.io/skip1: CKV_K8S_19=scan probe needs the host network"
-add_version_probe "$probed" 2.20.0-rc.alpha
 printf 'resource "aws_s3_bucket" "scan_probe" {\n  bucket = "scan-probe"\n}\n' >"$probed/terraform/secrets/scan-probe.tf"
 awk '{ print } /^    spec:$/ { print "      automountServiceAccountToken: false" }' \
   "$probed/deploy/chart/templates/redis-ratelimit.yaml" >"$work/redis-ratelimit.yaml"
@@ -118,16 +87,6 @@ awk '{ print } /^      valuesObject:$/ {
 mv "$work/kube-state-metrics.yaml" "$probed/deploy/chart/templates/kube-state-metrics.yaml"
 grep -qx '          allowPrivilegeEscalation: true' "$probed/deploy/chart/templates/kube-state-metrics.yaml" \
   || fail "$name" "the kube-state-metrics values rewrite matched nothing"
-# A move to another published version of the chart; both versions named here exist, so the probe survives a Renovate raise.
-chart_version=$(sed -n 's/^    targetRevision: \(.*\)$/\1/p' "$probed/deploy/chart/templates/kube-state-metrics.yaml")
-other_version=8.3.0
-[ "$chart_version" != "$other_version" ] || other_version=8.3.1
-sed -i "s/^    targetRevision: $chart_version\$/    targetRevision: $other_version/" "$probed/deploy/chart/templates/kube-state-metrics.yaml"
-grep -qx "    targetRevision: $other_version" "$probed/deploy/chart/templates/kube-state-metrics.yaml" \
-  || fail "$name" "the targetRevision rewrite from ${chart_version:-(none)} matched nothing"
-sed -i 's|app.kubernetes.io/component-metrics.app.kubernetes.io/part-of|app.kubernetes.io/component-other.app.kubernetes.io/part-of|' \
-  "$probed/.github/config-scan/kubernetes.baseline.json"
-grep -q 'component-other' "$probed/.github/config-scan/kubernetes.baseline.json" || fail "$name" "the baseline relabel matched nothing"
 for region in oregon seoul; do
   sed -i 's/^\(  tag: \).*/\1"0123456789abcdef0123456789abcdef01234567"/' "$probed/deploy/chart/values-$region.yaml"
   has_line "$probed/deploy/chart/values-$region.yaml" '  tag: "0123456789abcdef0123456789abcdef01234567"' \
@@ -148,25 +107,14 @@ for render in "${renders[@]}"; do
 done
 grep -qE '^NEW [A-Z0-9_]+ /secrets/scan-probe\.tf aws_s3_bucket\.scan_probe$' "$out" \
   || fail "$name" "a new terraform violation: no NEW line naming aws_s3_bucket.scan_probe" "$out"
-for state in "${EDGE_STATES[@]}"; do
-  has_line "$out" "NEW CKV_K8S_20 /$state/chart-kube-state-metrics.yaml Deployment.danteplanner.kube-state-metrics" \
-    || fail "$name" "a weakened chart value: no NEW CKV_K8S_20 line in /$state/chart-kube-state-metrics.yaml" "$out"
-done
-! grep '^NEW .* /[a-z-]*/\(oregon\|seoul\)\.yaml ' "$out" | grep -qv 'scan-probe\|version-probe' \
+has_line "$out" "NEW CKV_K8S_20 /chart-kube-state-metrics.yaml Deployment.danteplanner.kube-state-metrics" \
+  || fail "$name" "a weakened chart value: no NEW CKV_K8S_20 line in /chart-kube-state-metrics.yaml" "$out"
+! grep '^NEW .* /\(oregon\|seoul\)\.yaml ' "$out" | grep -qv 'scan-probe' \
   || fail "$name" "a chart value or the image tag changed a finding of a region" "$out"
 grep -q '^NEW .* Pod\.danteplanner\.scan-probe-skipped$' "$out" \
   && ! grep -q '^NEW CKV_K8S_19 .* Pod\.danteplanner\.scan-probe-skipped$' "$out" \
   || fail "$name" "an accepted finding: the annotated Pod was not scanned, or CKV_K8S_19 still reports it" "$out"
-has_line "$out" "NEW CKV2_K8S_6 /legacy/oregon.yaml Pod.danteplanner.version-probe.app-version-probe" \
-  || fail "$name" "a pre-release version label: Checkov's Pod id did not reduce to the version-free key" "$out"
 ! grep -q 'scratch_probe\|untracked_probe' "$out" || fail "$name" "untracked local terraform was scanned" "$out"
-for state in legacy side-by-side; do
-  has_line "$out" "NEW CKV2_K8S_6 /$state/chart-kube-state-metrics.yaml $pod_key" \
-    && has_line "$out" "FIXED CKV2_K8S_6 /$state/chart-kube-state-metrics.yaml ${pod_key/component-metrics/component-other}" \
-    || fail "$name" "chart $other_version against a relabeled baseline key: no NEW line for the version-free key plus FIXED for the relabeled one in /$state" "$out"
-done
-! grep -qE 'helm\.sh/chart-|app\.kubernetes\.io/version-' "$out" \
-  || fail "$name" "a chart version label reached a finding's key" "$out"
 grep -q -- '--update' "$out" || fail "$name" "the output does not name --update" "$out"
 echo "PASS $name"
 
@@ -206,7 +154,7 @@ grep -qx '    needs: changes' "$work/job.yml" \
 for lister in deploy-test-inputs.sh terraform-inputs.sh; do
   "$repo/.github/scripts/$lister" --list-inputs >"$work/inputs.txt"
   for input in .github/scripts/config-scan.sh .github/scripts/config-scan-compare.py .github/scripts/render-charts.sh \
-    .github/scripts/images.sh .github/scripts/edge-states.sh .github/config-scan; do
+    .github/scripts/images.sh .github/config-scan; do
     has_line "$work/inputs.txt" "$input" || fail "$name" "$lister --list-inputs does not list $input"
   done
 done

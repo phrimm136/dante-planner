@@ -60,13 +60,3 @@ backendConfig:
   DATASOURCE_READSOURCES_0_NAME: seoul-replica
   DATASOURCE_READSOURCES_0_URL: "jdbc:mysql://mysql-replica.seoul.danteplanner.internal:${MYSQL_PORT:3306}/${MYSQL_DATABASE:danteplanner}?sslMode=VERIFY_CA&serverTimezone=UTC&connectTimeout=${DB_CONNECT_TIMEOUT_MS:10000}&socketTimeout=15000&trackSessionState=true&trustCertificateKeyStoreUrl=file:/app/certs/rds-truststore.p12&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStorePassword=changeit"
   DATASOURCE_READSOURCES_1_NAME: primary
-# Edge cutover (ADR 598): the tunnel's origin is the traefik-edge Service and cloudflared-edge serves
-# it, so the legacy Traefik and cloudflared on the ingress node no longer render, the namespace's
-# ingress default-deny with its allowed paths applies, and Pod Security restricted is enforced.
-edge:
-  origin: service
-  legacy: false
-networkPolicy:
-  enabled: true
-pss:
-  enforce: true

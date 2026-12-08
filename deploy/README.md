@@ -138,7 +138,6 @@ scrapes can come before the custom-resource series appear.
 |----------|-----------|--------|
 | Spring DaemonSet | `nodeSelector: role=app` | app ASG user-data `--node-label role=app` |
 | Redis + Prometheus + kube-state-metrics + Alloy + EBS CSI driver | `nodeSelector: role=data` | data node user-data `--node-label role=data` |
-| Legacy Traefik + cloudflared (while `edge.legacy`) | ingress node (`role=ingress`) | ingress user-data `--node-label role=ingress` |
 | traefik-edge + cloudflared-edge (ADR 598) | `nodeSelector: role=data` | data node user-data `--node-label role=data` |
 | ArgoCD core | CP node, tolerates `node-role.kubernetes.io/control-plane=true:NoSchedule` | CP user-data `--node-taint` |
 
@@ -176,15 +175,13 @@ registry host.
 ## Pod Security Admission labels
 
 `chart/templates/namespace.yaml` labels the `danteplanner` namespace with the `restricted` Pod Security
-Standard in `warn` and `audit` mode, and in `enforce` mode where a region's `pss.enforce` is true;
-the API server then refuses a pod that breaks the profile. The k3s API server in this repo has no
-audit log configured, so the `audit` label records nothing today. The values schema allows
-`pss.enforce` only with `edge.legacy: false`, because the legacy `traefik` (`hostNetwork`,
-`hostPort` 443) and `cloudflared` (`hostNetwork`) break the profile; deploy-test's pss stage
-checks every pod of the final edge state against it (ADR 598). The staging rehearsal manifests in
+Standard in `warn`, `audit` and `enforce` mode, in every region; the API server refuses a pod that
+breaks the profile. The k3s API server in this repo has no audit log configured, so the `audit` label
+records nothing today. deploy-test's pss stage checks every pod the chart runs in `danteplanner`
+against the profile. The staging rehearsal manifests in
 `staging-e2e/` are applied into Oregon's `danteplanner` by a script, outside the chart; deploy-test's
 pss stage checks their pods against `restricted` too, and its NetworkPolicy check reads them with
-Oregon's final render, so each staging pod needs an allow in `staging-e2e/network-policy.yaml`.
+Oregon's render, so each staging pod needs an allow in `staging-e2e/network-policy.yaml`.
 
 `node-exporter` needs `hostNetwork`, `hostPID` and `hostPath` volumes to read node metrics, so it
 does not run in `danteplanner`. `chart/templates/privileged-exporter-namespace.yaml` puts it in its own

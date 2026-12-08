@@ -21,7 +21,7 @@ CHART_PATHS = sorted(FIXTURE_DIR.glob("chart-*.yaml"))
 
 
 def region_objects():
-    return [manifest for manifest in yaml.safe_load_all((FIXTURE_DIR / "oregon-final.yaml").read_text()) if manifest]
+    return [manifest for manifest in yaml.safe_load_all((FIXTURE_DIR / "oregon.yaml").read_text()) if manifest]
 
 
 def named_policy(objects, policy_name):

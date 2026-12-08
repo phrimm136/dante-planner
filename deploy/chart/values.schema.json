@@ -10,8 +10,6 @@
     "mysqldEndpointProperty",
     "redisAuth",
     "backendConfig",
-    "edge",
-    "networkPolicy",
     "pss"
   ],
   "properties": {
@@ -76,48 +74,13 @@
         "minLength": 1
       }
     },
-    "edge": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "origin",
-        "legacy"
-      ],
-      "properties": {
-        "origin": {
-          "enum": [
-            "localhost",
-            "service"
-          ]
-        },
-        "legacy": {
-          "type": "boolean"
-        }
-      }
-    },
-    "networkPolicy": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "enabled"
-      ],
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        }
-      }
-    },
     "pss": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "enforce",
         "version"
       ],
       "properties": {
-        "enforce": {
-          "type": "boolean"
-        },
         "version": {
           "type": "string",
           "pattern": "^v1\\.[0-9]+$"
@@ -247,80 +210,6 @@
             },
             "REDIS_RATELIMIT_HOST": {
               "const": "redis-ratelimit.danteplanner.svc.cluster.local"
-            }
-          }
-        }
-      }
-    }
-  ],
-  "allOf": [
-    {
-      "if": {
-        "properties": {
-          "edge": {
-            "properties": {
-              "legacy": {
-                "const": false
-              }
-            }
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "edge": {
-            "properties": {
-              "origin": {
-                "const": "service"
-              }
-            }
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "networkPolicy": {
-            "properties": {
-              "enabled": {
-                "const": true
-              }
-            }
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "edge": {
-            "properties": {
-              "legacy": {
-                "const": false
-              }
-            }
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "pss": {
-            "properties": {
-              "enforce": {
-                "const": true
-              }
-            }
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "edge": {
-            "properties": {
-              "legacy": {
-                "const": false
-              }
             }
           }
         }

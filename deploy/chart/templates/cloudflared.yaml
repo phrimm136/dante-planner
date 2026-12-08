@@ -1,10 +1,6 @@
-# The tunnel connectors: they dial out to Cloudflare's edge and forward to Traefik.
-#
-# Both forward to the tunnel's one origin (terraform/cloudflare `regions`). cloudflared (while
-# edge.legacy is true) shares the ingress node's host network with the legacy Traefik, so it reaches
-# a localhost:443 origin, and with ClusterFirstWithHostNet it also resolves the traefik-edge Service.
-# cloudflared-edge (when edge.origin is service) runs in the pod network on the data node and reaches
-# only the Service, so it renders after the origin moves there.
+# The tunnel connector: cloudflared-edge dials out to Cloudflare's edge from the pod network on the
+# data node and forwards to the tunnel's one origin (terraform/cloudflare `regions`), the traefik-edge
+# Service.
 #
 # tunnels.tf sets config_src = "cloudflare", so the pod carries a token and no config file.
 apiVersion: external-secrets.io/v1beta1
@@ -32,87 +28,6 @@ spec:
         key: danteplanner/cloudflare/tunnel-tokens
         property: seoul
 ---
-{{- if .Values.edge.legacy }}
-apiVersion: apps/v1
-kind: DaemonSet
-metadata:
-  name: cloudflared
-  namespace: danteplanner
-  annotations:
-    # A region's edge.legacy flip may come in the same sync as its edge.origin service, which creates
-    # cloudflared-edge; pruned last, this connector goes only after that one is healthy, so the tunnel
-    # never runs without a connector.
-    argocd.argoproj.io/sync-options: PruneLast=true
-spec:
-  selector:
-    matchLabels:
-      app: cloudflared
-  template:
-    metadata:
-      labels:
-        app: cloudflared
-    spec:
-      priorityClassName: edge
-      nodeSelector:
-        role: ingress
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
-      containers:
-        - name: cloudflared
-          image: cloudflare/cloudflared:2026.10.4@sha256:c6c7ae1d5dfdcb094ad344ed68ccffc26635c9c6be80965664c33baf064b0515
-          args:
-            - tunnel
-            - --no-autoupdate
-            - --metrics
-            - 127.0.0.1:2000
-            - run
-          env:
-            - name: GOMEMLIMIT
-              value: 96MiB
-            - name: TUNNEL_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: cloudflare-tunnel-token
-                  key: {{ .Values.region }}
-          volumeMounts:
-            # origin_ca_pool_path in terraform/cloudflare: the CA cloudflared verifies Traefik
-            # against. NOT the Authenticated Origin Pull CA, which Traefik trusts in the opposite
-            # direction. The pool holds the origin-tls leaf itself (a Cloudflare Origin Certificate in
-            # prod, self-signed in staging): Go trusts a certificate found in the pool as a chain of one.
-            - name: origin-ca
-              mountPath: /etc/cloudflared
-              readOnly: true
-          readinessProbe:
-            httpGet:
-              path: /ready
-              port: 2000
-              host: 127.0.0.1
-            initialDelaySeconds: 5
-            periodSeconds: 10
-          livenessProbe:
-            httpGet:
-              path: /ready
-              port: 2000
-              host: 127.0.0.1
-            initialDelaySeconds: 30
-            periodSeconds: 30
-            failureThreshold: 3
-          resources:
-            requests:
-              cpu: 50m
-              memory: 32Mi
-            limits:
-              memory: 128Mi
-      volumes:
-        - name: origin-ca
-          secret:
-            secretName: origin-tls
-            items:
-              - key: tls.crt
-                path: origin-ca.pem
-{{- end }}
-{{- if eq .Values.edge.origin "service" }}
----
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -120,7 +35,6 @@ metadata:
   namespace: danteplanner
   annotations:
     checkov.io/skip1: CKV_K8S_11=no workload in the fleet sets a CPU limit
-    checkov.io/skip2: CKV2_K8S_6=the NetworkPolicies render with networkPolicy.enabled, which needs edge.legacy false (ADR 598)
 spec:
   selector:
     matchLabels:
@@ -163,6 +77,10 @@ spec:
             - name: metrics
               containerPort: 2000
           volumeMounts:
+            # origin_ca_pool_path in terraform/cloudflare: the CA cloudflared verifies traefik-edge
+            # against. NOT the Authenticated Origin Pull CA, which Traefik trusts in the opposite
+            # direction. The pool holds the origin-tls leaf itself (a Cloudflare Origin Certificate in
+            # prod, self-signed in staging): Go trusts a certificate found in the pool as a chain of one.
             - name: origin-ca
               mountPath: /etc/cloudflared
               readOnly: true
@@ -201,4 +119,3 @@ spec:
             items:
               - key: {{ .Values.region }}
                 path: token
-{{- end }}

@@ -50,13 +50,10 @@ door in service; moving it off again detaches it, and no other front door stands
 - **cloudflared itself.** The Deployments live under `deploy/`. This stack outputs the tunnel
   tokens; put each in its region's Secrets Manager entry and let the `ExternalSecret` deliver
   it. A hand-authored Kubernetes Secret is not how secrets reach this cluster.
-- **The origin.** Each region's tunnel forwards to the Traefik its chart values select
-  (`regions.tf` reads `edge.origin` from `deploy/chart/values-<region>.yaml`): the legacy
-  hostNetwork Traefik on the `role=ingress` node (`https://localhost:443`) until that region's
-  edge cutover (ADR 598), the `traefik-edge` Service on the data node after it. Only the
-  docker-compose edge test overrides it, with `compose_origin`. Both terminate
-  TLS with the `origin-tls` secret. cloudflared presents no client certificate, so Traefik must
-  not require one: that would bring down the tunnel.
+- **The origin.** Each region's tunnel forwards to the `traefik-edge` Service on the data node
+  (`regions.tf`). Only the docker-compose edge test overrides it, with `compose_origin`. Both
+  terminate TLS with the `origin-tls` secret. cloudflared presents no client certificate, so
+  Traefik must not require one: that would bring down the tunnel.
 - **The CA bundle.** `origin_ca_pool_path` is a path *inside* the cloudflared container. The
   Deployment mounts the file; this stack only says where to look.
 
