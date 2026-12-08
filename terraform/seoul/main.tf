@@ -12,8 +12,7 @@ module "fleet" {
   vpc_cidr               = var.vpc_cidr
   availability_zones     = var.availability_zones
 
-  public_subnet_cidrs   = var.public_subnet_cidrs
-  ingress_allowed_cidrs = local.ingress_allowed_cidrs
+  public_subnet_cidrs = var.public_subnet_cidrs
 
   # Cross-region peering to the primary RDS VPC: no auto-accept, and the requester
   # carries peer_region so AWS routes the request to us-west-2, where the accepter
@@ -43,7 +42,7 @@ module "fleet" {
 
   tags = var.tags
 
-  node_generation = { cp = 1, data = 1, ingress = 1 }
+  node_generation = { cp = 1, data = 1 }
 }
 
 # Accepter for the cross-region peering, in the RDS region. One apply converges

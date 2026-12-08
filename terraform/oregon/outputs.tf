@@ -23,19 +23,9 @@ output "internal_zone_id_for_seoul" {
   value       = aws_route53_zone.internal.zone_id
 }
 
-output "ingress_instance_id" {
-  description = "Oregon ingress EC2 instance id."
-  value       = module.fleet.ingress_instance_id
-}
-
 output "cluster_security_group_id" {
   description = "Cluster SG carried by every fleet node. terraform/rds reads it from this stack's state to allow 3306 from fleet nodes — this stack does NOT edit the RDS SG."
   value       = module.fleet.cluster_security_group_id
-}
-
-output "ingress_public_ip" {
-  description = "Ingress node public IP. Public traffic reaches the origin only through the Cloudflare tunnel, not this address."
-  value       = module.fleet.ingress_public_ip
 }
 
 output "cp_private_ip" {

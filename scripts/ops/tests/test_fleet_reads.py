@@ -113,18 +113,17 @@ class FleetNodesTest(FakeFleetCase):
     def test_every_row_joined_is_exit_0_with_one_line_per_instance(self):
         node_run = self.nodes_run(
             [instance_row("i-0a", "10.0.0.2", "app", 9000), instance_row("i-0c", "10.0.0.1", "control-plane", 9000),
-             instance_row("i-0d", "10.0.0.3", "data", 9000), instance_row("i-0e", "10.0.0.4", "ingress", 9000)],
+             instance_row("i-0d", "10.0.0.3", "data", 9000)],
             [node_line("cp-node", "10.0.0.1", role_text="", cp_text="true"), node_line("app-node", "10.0.0.2"),
-             node_line("data-node", "10.0.0.3", "Unknown", "data"), node_line("in-node", "10.0.0.4", "True", "ingress")],
+             node_line("data-node", "10.0.0.3", "Unknown", "data")],
             [("i-0a", "InService")])
         self.assertEqual(node_run.returncode, 0, node_run.stderr)
         cells = [one_line.split("  ") for one_line in node_run.stdout.splitlines()]
         self.assertEqual([one_row[:4] for one_row in cells], [
             ["joined", "app", "i-0a", "InService"], ["joined", "cp", "i-0c", "running"],
-            ["joined", "data", "i-0d", "running"], ["joined", "ingress", "i-0e", "running"]])
+            ["joined", "data", "i-0d", "running"]])
         self.assertEqual([one_row[5:] for one_row in cells], [
-            ["10.0.0.2", "app-node Ready"], ["10.0.0.1", "cp-node Ready"], ["10.0.0.3", "data-node NotReady"],
-            ["10.0.0.4", "in-node Ready"]])
+            ["10.0.0.2", "app-node Ready"], ["10.0.0.1", "cp-node Ready"], ["10.0.0.3", "data-node NotReady"]])
 
     def test_an_instance_under_ten_minutes_without_a_node_is_joining(self):
         node_run = self.nodes_run([instance_row("i-0a", "10.0.0.2", "app", 590, Surge="true")], [])

@@ -154,16 +154,6 @@ variable "aws_account_id" {
   }
 }
 
-variable "environment" {
-  description = "Environment the plan runs under, which names the SSM path of the private inputs (inputs.tf). Set in envs/<env>.tfvars."
-  type        = string
-
-  validation {
-    condition     = contains(["prod", "staging"], var.environment)
-    error_message = "environment must be prod or staging."
-  }
-}
-
 variable "backend_ecr_account_id" {
   description = "Account owning the backend ECR registry. Empty = the account this stack is applied into."
   type        = string

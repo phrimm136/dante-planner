@@ -25,7 +25,7 @@ REMOTE
 site_instances() {
     aws ec2 describe-instances --region "$1" \
         --filters "Name=tag:Name,Values=$NAME_PREFIX-$2-*" \
-        "Name=tag:Role,Values=app,data,ingress,control-plane" \
+        "Name=tag:Role,Values=app,data,control-plane" \
         "Name=instance-state-name,Values=pending,running,stopping,stopped" \
         --query 'Reservations[].Instances[]' --output json
 }

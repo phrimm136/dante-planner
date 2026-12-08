@@ -28,7 +28,7 @@ resource "aws_instance" "data" {
 
   # A pet takes a new image or a new boot script only when its number in var.node_generation
   # changes, which replaces that one instance. Every AMI pin bump changes the image, so without
-  # ignore_changes the apply of a bump replaces all three pets at once. A changed user_data is applied in place by stopping and starting the instance, and
+  # ignore_changes the apply of a bump replaces both pets at once. A changed user_data is applied in place by stopping and starting the instance, and
   # cloud-init does not run it again on that boot, so the node would restart and keep its old setup.
   lifecycle {
     ignore_changes       = [ami, user_data]

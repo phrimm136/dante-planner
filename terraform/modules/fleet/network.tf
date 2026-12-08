@@ -87,20 +87,3 @@ resource "aws_vpc_security_group_egress_rule" "cluster_all" {
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "-1"
 }
-
-resource "aws_security_group" "ingress" {
-  name        = "${var.name_prefix}-${var.region_name_suffix}-ingress"
-  description = "Public 443 to the Traefik ingress node (GA endpoint)"
-  vpc_id      = aws_vpc.this.id
-  tags        = merge(var.tags, { Name = "${var.name_prefix}-${var.region_name_suffix}-ingress" })
-}
-
-resource "aws_vpc_security_group_ingress_rule" "ingress_https" {
-  for_each          = toset(var.ingress_allowed_cidrs)
-  security_group_id = aws_security_group.ingress.id
-  description       = "HTTPS from Cloudflare edge ranges"
-  cidr_ipv4         = each.value
-  from_port         = 443
-  to_port           = 443
-  ip_protocol       = "tcp"
-}

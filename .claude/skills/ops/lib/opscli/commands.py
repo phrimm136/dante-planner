@@ -39,7 +39,7 @@ tunnel:     sql, tunnel start and replica restart refuse while the tunnel on the
 redaction:  every line printed or logged hides account ids, join and IMDS tokens, TOKEN= values,
             passwords, private keys and SSH key blocks. A key block that never closes is hidden for at most
             {KEY_BLOCK_MAX_LINES} lines after its BEGIN line and announced; bootlog drops its first line and says so.
-nodes:      one line per app, data, ingress and cp instance and node: joined, joining (running under
+nodes:      one line per app, data and cp instance and node: joined, joining (running under
             10 minutes, no node), NOT JOINED (running 10 minutes or more, no node) or gone (a node with
             no instance). Exit 0 all joined, 4 one joining, 1 one NOT JOINED or gone, 2 not readable. A
             NOT JOINED surge instance of the app ASG gets a `!` command for you to run; ops never runs it.
@@ -157,7 +157,7 @@ DISPATCH_TABLE = (
                 "reads that has no series in a region within the window, or unreadable (metrics-query.sh); since "
                 f"default {DEFAULT_SERIES_WINDOW}; exit 1 on no series, 2 unreadable", METRICS_SCRIPT),
     CommandSpec("nodes", "[--site oregon|seoul]",
-                "each app, data, ingress and cp instance joined with its cluster node (fleet-nodes.sh); exit 4 while "
+                "each app, data and cp instance joined with its cluster node (fleet-nodes.sh); exit 4 while "
                 "one is joining, 1 when one has not joined or a node has no instance", NODES_SCRIPT),
     CommandSpec("bootlog", "<instance-id> [--site oregon|seoul] [--lines N]",
                 "the redacted tail of an instance's EC2 console output (boot-log.sh); lines default "

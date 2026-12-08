@@ -1,16 +1,6 @@
-output "ingress_public_ip" {
-  description = "Seoul ingress node public IP. Public traffic reaches the origin only through the Cloudflare tunnel, not this address."
-  value       = module.fleet.ingress_public_ip
-}
-
 output "cp_instance_id" {
   description = "Seoul control-plane instance id (scripts/ops verify target)."
   value       = module.fleet.cp_instance_id
-}
-
-output "ingress_instance_id" {
-  description = "Seoul ingress EC2 instance id."
-  value       = module.fleet.ingress_instance_id
 }
 
 output "kubeconfig_ssm_parameter" {

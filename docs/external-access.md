@@ -141,7 +141,7 @@ The everyday `prod` and `staging` profiles hold the Operator set: read-only, plu
 database tunnel, commands to the control plane and the read bundles. A write run by hand goes
 through the env's `-apply` profile (`AWS_PROFILE=prod-apply …`): the secret writers under
 `scripts/ops/provision`, `scripts/ops/rds-bootstrap-readonly-user.sh` (it reads the master
-password), `seed-tf-inputs.sh --apply`, and an SSM command to any node but the control plane.
+password), and an SSM command to any node but the control plane.
 
 The first time, the TerraformApply role does not exist yet, so ops cannot apply the change that
 creates it: set `apply_assignments` in the organization stack's settings, apply
