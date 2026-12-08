@@ -21,6 +21,8 @@ GATEWAY_API_FILES="gateway.networking.k8s.io_backendtlspolicies gateway.networki
   gateway.networking.k8s.io_listenersets gateway.networking.k8s.io_referencegrants gateway.networking.k8s.io_tcproutes
   gateway.networking.k8s.io_tlsroutes gateway.networking.k8s.io_udproutes gateway.networking.k8s.io_vap_safeupgrades"
 EDGE_HOST=traefik-edge.danteplanner.svc.cluster.local
+# The staging rehearsal applies deploy/staging-e2e into this region's danteplanner, beside the chart.
+STAGING_E2E_REGION=oregon
 SETTLE_READS=10
 NETPOL_SETTLE_READS=35
 ACCEPT_LANGUAGE='ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7,ja;q=0.6,zh-CN;q=0.5,zh;q=0.4,de;q=0.3,fr;q=0.2,es;q=0.1,it;q=0.05'
@@ -270,20 +272,22 @@ PY
     sides+=("$work/side-by-side-$region.yaml")
     finals+=("$work/final-$region.yaml")
   done
+  awk 'FNR == 1 { print "---" } 1' "$work/final-$STAGING_E2E_REGION.yaml" "$deploy_dir"/staging-e2e/*.yaml \
+    >"$work/final-$STAGING_E2E_REGION-staging-e2e.yaml"
   if ! edge=$(python3 "$repo/.github/scripts/rendered-edge.py" --legacy "${legacies[@]}" --side-by-side "${sides[@]}" --final "${finals[@]}" --charts "$work"/charts/chart-*.yaml 2>&1); then
     echo "$edge" >&2
     fail charts "the edge no longer renders its states (listed above): with ${LEGACY_EDGE_VALUES[*]} the legacy Traefik and cloudflared on role=ingress, GatewayClass traefik labeled edge=legacy, each route twice (on Gateway web and as <route>-edge on Gateway edge), no cloudflared-edge, NetworkPolicy or enforce label; with ${SIDE_BY_SIDE_EDGE_VALUES[*]} the same plus cloudflared-edge on role=data; with ${FINAL_EDGE_VALUES[*]} only Gateway edge and its routes, whose rules match the side-by-side -edge routes, cloudflared-edge on role=data and no pod on the host network"
   fi
-  if ! netpol=$(python3 "$repo/.github/scripts/rendered-netpol.py" --regions "${finals[@]}" --charts "$work"/charts/chart-*.yaml 2>&1); then
+  if ! netpol=$(python3 "$repo/.github/scripts/rendered-netpol.py" --regions "${finals[@]}" "$work/final-$STAGING_E2E_REGION-staging-e2e.yaml" --charts "$work"/charts/chart-*.yaml 2>&1); then
     echo "$netpol" >&2
-    fail charts "the NetworkPolicies rendered with networkPolicy.enabled=true no longer cover the pods (listed above): each pod in danteplanner is admitted by an allow or listed as taking no ingress, and every selector and port names a rendered pod"
+    fail charts "the NetworkPolicies rendered with networkPolicy.enabled=true no longer cover the pods (listed above), $STAGING_E2E_REGION's also with deploy/staging-e2e applied: each pod in danteplanner is admitted by an allow or listed as taking no ingress, and every selector and port names a rendered pod"
   fi
   gateway_tags=$(gateway_api_tags "${renders[0]}")
   [ "$(printf '%s\n' "$gateway_tags" | awk '{ print $2 }' | sort -u | wc -l)" -eq 1 ] \
     || fail charts "the Gateway API versions disagree: $(printf '%s\n' "$gateway_tags" | paste -sd ',' - | sed 's/,/, /g'); the Application gateway-api-crds, GATEWAY_API_CRDS in .github/scripts/deploy-test.sh and the SOURCES of .github/deploy-test/vendor-schemas.py name one tag (rerun vendor-schemas.py after a raise)"
   # The schema set holds none for CustomResourceDefinition.
   summary=$(validate charts -skip CustomResourceDefinition "${files[@]}")
-  pass charts "$(printf '%s\n' "$report" | paste -sd ',' - | sed 's/,/, /g'); every custom kind in use has its CRD; the exporters keep their contract; the edge renders its legacy, side-by-side and final states; the NetworkPolicies cover every pod; Gateway API $(printf '%s\n' "$gateway_tags" | awk 'NR == 1 { print $2 }') everywhere; $summary"
+  pass charts "$(printf '%s\n' "$report" | paste -sd ',' - | sed 's/,/, /g'); every custom kind in use has its CRD; the exporters keep their contract; the edge renders its legacy, side-by-side and final states; the NetworkPolicies cover every pod, the staging-e2e ones included; Gateway API $(printf '%s\n' "$gateway_tags" | awk 'NR == 1 { print $2 }') everywhere; $summary"
 }
 
 gateway_api_tags() {
@@ -306,7 +310,7 @@ pss() {
   local out region finals=()
   mkdir -p "$work/pss"
   for region in "${regions[@]}"; do finals+=("$work/final-$region.yaml"); done
-  python3 - "$work/pss/pods.yaml" "${finals[@]}" <<'PY' || fail pss "could not collect the pod templates of the final renders"
+  python3 - "$work/pss/pods.yaml" "${finals[@]}" "$deploy_dir"/staging-e2e/*.yaml <<'PY' || fail pss "could not collect the pod templates of the final renders and deploy/staging-e2e"
 import pathlib
 import sys
 
@@ -329,9 +333,9 @@ PY
   if ! out=$(docker run --rm -v "$harness:/harness:ro" -v "$work/pss:/pss:ro" "$KYVERNO_IMAGE" \
     apply /harness/pss-restricted.yaml --resource /pss/pods.yaml --remove-color 2>&1); then
     echo "$out" >&2
-    fail pss "a pod that runs in danteplanner with ${FINAL_EDGE_VALUES[*]} violates the restricted Pod Security Standard (listed above); the namespace would refuse it once pss.enforce is true"
+    fail pss "a pod that runs in danteplanner with ${FINAL_EDGE_VALUES[*]}, or one of deploy/staging-e2e, violates the restricted Pod Security Standard (listed above); the namespace would refuse it once pss.enforce is true"
   fi
-  pass pss "$(printf '%s\n' "$out" | awk '/^pass:/ { sub(/ +$/, ""); print; exit }') at restricted, for every pod in danteplanner with ${FINAL_EDGE_VALUES[*]} ($KYVERNO_IMAGE)"
+  pass pss "$(printf '%s\n' "$out" | awk '/^pass:/ { sub(/ +$/, ""); print; exit }') at restricted, for every pod in danteplanner with ${FINAL_EDGE_VALUES[*]} and every staging-e2e pod ($KYVERNO_IMAGE)"
 }
 
 schema() {

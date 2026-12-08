@@ -124,6 +124,9 @@ spec:
             capabilities:
               drop: [ALL]
           command: ["node", "/app/server.js"]
+          ports:
+            - name: http
+              containerPort: 3000
           env:
             - name: CLIENT_ID
               valueFrom:
