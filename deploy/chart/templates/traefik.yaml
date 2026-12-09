@@ -40,7 +40,8 @@ spec:
             port: 8443
             exposedPort: 443
         metrics:
-          prometheus: null
+          prometheus:
+            entryPoint: metrics
         providers:
           kubernetesCRD:
             enabled: false

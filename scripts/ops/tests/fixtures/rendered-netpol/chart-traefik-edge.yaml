@@ -9,7 +9,14 @@ metadata:
     app.kubernetes.io/version: v3.7.19
     helm.sh/chart: traefik-42.4.1
     app.kubernetes.io/managed-by: Helm
-  annotations: null
+  annotations:
+    checkov.io/skip1: CKV_K8S_11=no workload in the fleet sets a CPU limit
+    checkov.io/skip2: CKV_K8S_15=the chart pins the image by tag, pulled IfNotPresent
+      like every workload in the fleet
+    checkov.io/skip3: CKV_K8S_38=Traefik reads its Gateway API objects from the Kubernetes
+      API
+    checkov.io/skip4: CKV_K8S_43=the chart pins its image by tag, raised with the
+      chart version
 spec:
   selector:
     matchLabels:
@@ -23,7 +30,10 @@ spec:
   minReadySeconds: 0
   template:
     metadata:
-      annotations: null
+      annotations:
+        prometheus.io/path: /metrics
+        prometheus.io/port: '9100'
+        prometheus.io/scrape: 'true'
       labels:
         app: traefik-edge
         app.kubernetes.io/instance: traefik-edge-danteplanner
@@ -41,6 +51,8 @@ spec:
         - --entryPoints.websecure.address=:8443/tcp
         - --api.dashboard=true
         - --ping=true
+        - --metrics.prometheus=true
+        - --metrics.prometheus.entrypoint=metrics
         - --providers.kubernetesgateway
         - --providers.kubernetesgateway.statusaddress.service.name=traefik-edge
         - --providers.kubernetesgateway.statusaddress.service.namespace=danteplanner

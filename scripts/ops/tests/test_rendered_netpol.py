@@ -47,7 +47,8 @@ class RenderedNetpolTest(unittest.TestCase):
                    or manifest["kind"] != "NetworkPolicy"]
         self.assertEqual(RENDERED_NETPOL.find_problems(objects, CHART_PATHS), [
             "Deployment mysqld-exporter: no NetworkPolicy admits ingress to it; add an allow, or list it in "
-            "NO_INGRESS_WORKLOADS of .github/scripts/rendered-netpol.py if no pod connects to it"])
+            "NO_INGRESS_WORKLOADS of .github/scripts/rendered-netpol.py if no pod connects to it",
+            "Deployment mysqld-exporter: Prometheus scrapes port 9104, but no NetworkPolicy admits app=prometheus to it"])
 
     def test_a_from_selector_matching_no_pod_fails(self):
         objects = region_objects()
@@ -58,8 +59,9 @@ class RenderedNetpolTest(unittest.TestCase):
     def test_a_port_the_pods_do_not_open_fails(self):
         objects = region_objects()
         named_policy(objects, "backend")["spec"]["ingress"][0]["ports"] = [{"port": 8081}]
-        self.assertEqual(RENDERED_NETPOL.find_problems(objects, CHART_PATHS),
-                         ["NetworkPolicy backend: port 8081 is no container port of the pods it selects"])
+        self.assertEqual(RENDERED_NETPOL.find_problems(objects, CHART_PATHS), [
+            "NetworkPolicy backend: port 8081 is no container port of the pods it selects",
+            "DaemonSet backend: Prometheus scrapes port 8080, but no NetworkPolicy admits app=prometheus to it"])
 
     def test_a_listed_pod_that_a_policy_admits_fails(self):
         objects = region_objects()
@@ -68,6 +70,62 @@ class RenderedNetpolTest(unittest.TestCase):
         named_policy(objects, "backend")["spec"]["ingress"][0]["ports"] = [{"port": 8080}, {"port": 9090}]
         self.assertEqual(RENDERED_NETPOL.find_problems(objects, CHART_PATHS), [
             "Deployment prometheus: a NetworkPolicy admits ingress to it, but NO_INGRESS_WORKLOADS lists it; remove the entry"])
+
+    def test_a_scraped_pod_whose_policy_omits_prometheus_fails(self):
+        objects = region_objects()
+        del named_policy(objects, "traefik-edge")["spec"]["ingress"][1]
+        self.assertEqual(RENDERED_NETPOL.find_problems(objects, CHART_PATHS), [
+            "DaemonSet traefik-edge: Prometheus scrapes port 9100, but no NetworkPolicy admits app=prometheus to it"])
+
+    def test_a_scraped_pod_whose_policy_admits_prometheus_on_another_port_fails(self):
+        objects = region_objects()
+        named_policy(objects, "mysqld-exporter")["spec"]["ingress"][0]["ports"] = [{"port": 9105}]
+        self.assertEqual(RENDERED_NETPOL.find_problems(objects, CHART_PATHS), [
+            "NetworkPolicy mysqld-exporter: port 9105 is no container port of the pods it selects",
+            "Deployment mysqld-exporter: Prometheus scrapes port 9104, but no NetworkPolicy admits app=prometheus to it"])
+
+    def test_a_scraped_pod_whose_policy_has_no_prometheus_peer_fails(self):
+        objects = region_objects()
+        named_policy(objects, "backend")["spec"]["ingress"][0]["from"] = [{"podSelector": {"matchLabels": {"app": "traefik-edge"}}}]
+        self.assertEqual(RENDERED_NETPOL.find_problems(objects, CHART_PATHS), [
+            "DaemonSet backend: Prometheus scrapes port 8080, but no NetworkPolicy admits app=prometheus to it"])
+
+    def test_a_named_scrape_port_or_a_rule_without_ports_admits_prometheus(self):
+        objects = region_objects()
+        named_policy(objects, "traefik-edge")["spec"]["ingress"][1]["ports"] = [{"port": "metrics"}]
+        del named_policy(objects, "mysqld-exporter")["spec"]["ingress"][0]["ports"]
+        self.assertEqual(RENDERED_NETPOL.find_problems(objects, CHART_PATHS), [])
+
+    def test_a_scrape_port_admitted_only_for_udp_fails(self):
+        objects = region_objects()
+        named_policy(objects, "traefik-edge")["spec"]["ingress"][1]["ports"] = [{"port": 9100, "protocol": "UDP"}]
+        self.assertEqual(RENDERED_NETPOL.find_problems(objects, CHART_PATHS), [
+            "DaemonSet traefik-edge: Prometheus scrapes port 9100, but no NetworkPolicy admits app=prometheus to it"])
+
+    def test_a_rule_without_from_admits_prometheus(self):
+        objects = region_objects()
+        del named_policy(objects, "mysqld-exporter")["spec"]["ingress"][0]["from"]
+        self.assertEqual(RENDERED_NETPOL.find_problems(objects, CHART_PATHS), [])
+
+    def test_empty_or_null_from_and_ports_and_a_portless_entry_admit_prometheus(self):
+        objects = region_objects()
+        named_policy(objects, "mysqld-exporter")["spec"]["ingress"][0].update({"from": [], "ports": None})
+        named_policy(objects, "traefik-edge")["spec"]["ingress"][1].update({"from": None, "ports": [{"protocol": "TCP"}]})
+        self.assertEqual(RENDERED_NETPOL.find_problems(objects, CHART_PATHS), [])
+
+    def test_a_prometheus_peer_with_a_namespace_selector_does_not_admit(self):
+        objects = region_objects()
+        named_policy(objects, "backend")["spec"]["ingress"][0]["from"] = [
+            {"namespaceSelector": {}, "podSelector": {"matchLabels": {"app": "prometheus"}}}]
+        self.assertEqual(RENDERED_NETPOL.find_problems(objects, CHART_PATHS), [
+            "DaemonSet backend: Prometheus scrapes port 8080, but no NetworkPolicy admits app=prometheus to it"])
+
+    def test_a_scraped_pod_without_a_port_annotation_fails(self):
+        objects = region_objects()
+        backend = next(manifest for manifest in objects if manifest["kind"] == "DaemonSet" and manifest["metadata"]["name"] == "backend")
+        del backend["spec"]["template"]["metadata"]["annotations"]["prometheus.io/port"]
+        self.assertEqual(RENDERED_NETPOL.find_problems(objects, CHART_PATHS), [
+            "DaemonSet backend: Prometheus scrapes it, but its pod template has no prometheus.io/port annotation"])
 
     def test_a_listed_workload_that_is_not_rendered_fails(self):
         chart_paths = [chart_path for chart_path in CHART_PATHS if chart_path.name != "chart-alloy.yaml"]
