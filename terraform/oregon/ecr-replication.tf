@@ -8,11 +8,6 @@
 # author a mirror rule back.
 data "aws_caller_identity" "current" {}
 
-moved {
-  from = aws_ecr_replication_configuration.backend[0]
-  to   = aws_ecr_replication_configuration.backend
-}
-
 resource "aws_ecr_replication_configuration" "backend" {
   replication_configuration {
     rule {

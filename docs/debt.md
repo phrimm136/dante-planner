@@ -1729,11 +1729,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
 
 ## 2026-12-09 staging removal (terraform)
 
-- **`moved` blocks carry six address changes**: the cloudflare load balancer and its monitor, the
-  secrets stack's origin-tls secret and Grafana CloudWatch user and policy, and Oregon's ECR
-  replication rule. Prod is the only state each stack has, so they are worth deleting once the
-  applies after the merge have recorded the new addresses (a plan of each stack shows no `->` line).
-  re-check: `rg -qF -e 'from = cloudflare_load_balancer.api[0]' -e 'from = cloudflare_load_balancer_monitor.through_tunnel[0]' -e 'from = aws_secretsmanager_secret.origin_tls["danteplanner/origin-tls"]' -e 'from = aws_iam_user.grafana_cloudwatch_readonly["grafana-cloudwatch-readonly"]' -e 'from = aws_iam_user_policy.grafana_cloudwatch_readonly["grafana-cloudwatch-readonly"]' -e 'from = aws_ecr_replication_configuration.backend[0]' terraform/cloudflare/load-balancer.tf terraform/secrets/origin-certs.tf terraform/secrets/grafana-datasource-iam.tf terraform/oregon/ecr-replication.tf`
 - **The organization stack keeps the `NonProd` unit** although no account it manages sits there:
   the closed staging account stays in it until AWS removes the account from the organization, about
   90 days after the closure, and a unit that still holds an account cannot be deleted. Worth doing
