@@ -154,8 +154,8 @@ class RepoCase(unittest.TestCase):
         for stack_name, backend_text in (("rds", 'terraform {\n  backend "s3" {}\n}\n'),
                                          ("oregon", '  backend "s3" {\n  }\n'),
                                          ("state-backend", 'terraform {\n  backend "s3" {}\n}\n'),
-                                         ("registry", '# init -backend-config=../backend.management.hcl\n'
-                                                      'terraform {\n  backend "s3" {}\n}\n'),
+                                         ("organization", '# init -backend-config=../backend.management.hcl\n'
+                                                          'terraform {\n  backend "s3" {}\n}\n'),
                                          ("log-archive", '# init -backend-config=../backend.log-archive.hcl\n'
                                                          'terraform {\n  backend "s3" {}\n}\n')):
             stack_dir = self.repo_root / "terraform" / stack_name
@@ -950,24 +950,24 @@ class PlanTest(RepoCase):
     def test_a_management_stack_defaults_to_mgmt_and_names_its_backend_file(self):
         (self.repo_root / "terraform" / "backend.management.hcl").write_text("bucket = \"x\"\n")
         with self.assertRaises(ops_cli.OpsError) as raised_error:
-            self.run_main(["tf", "plan", "registry"], FakeEffects())
+            self.run_main(["tf", "plan", "organization"], FakeEffects())
         self.assertIn(f"AWS_PROFILE=mgmt {self.repo_root / ops_cli.TERRAFORM_RUNNER} "
-                      f"-chdir={self.repo_root / 'terraform' / 'registry'} init "
+                      f"-chdir={self.repo_root / 'terraform' / 'organization'} init "
                       f"-backend-config={self.repo_root / 'terraform' / 'backend.management.hcl'}",
                       str(raised_error.exception))
         self.assertNotIn("is not in this checkout", str(raised_error.exception))
 
     def test_a_management_stack_plans_with_the_mgmt_profile(self):
-        (self.repo_root / "terraform" / "registry" / ".terraform").mkdir()
+        (self.repo_root / "terraform" / "organization" / ".terraform").mkdir()
         fake_effects = FakeEffects(show_text=(FIXTURE_DIR / "terraform-show-no-changes.json").read_text())
-        self.run_main(["tf", "plan", "registry"], fake_effects)
+        self.run_main(["tf", "plan", "organization"], fake_effects)
         self.assertEqual(fake_effects.stream_calls[0][1]["AWS_PROFILE"], "mgmt")
         self.assertIn(["aws", "sts", "get-caller-identity", "--output", "json", "--profile", "mgmt"],
                       [capture_argv for capture_argv, _ in fake_effects.capture_calls])
 
     def test_a_management_stack_refuses_another_env(self):
         with self.assertRaisesRegex(ops_cli.OpsError, "plan it with --env mgmt or without --env"):
-            self.run_main(["tf", "plan", "registry", "--env", "prod"], FakeEffects())
+            self.run_main(["tf", "plan", "organization", "--env", "prod"], FakeEffects())
 
     def test_a_stack_whose_account_has_no_profile_is_planned_directly(self):
         fake_effects = FakeEffects()
@@ -979,17 +979,16 @@ class PlanTest(RepoCase):
         self.assertEqual((fake_effects.stream_calls, fake_effects.capture_calls), ([], []))
 
     def test_the_real_tree_backend_files(self):
-        self.assertEqual(ops_cli.backend_file_name(REPO_ROOT, "registry"), "backend.management.hcl")
         self.assertEqual(ops_cli.backend_file_name(REPO_ROOT, "organization"), "backend.management.hcl")
         self.assertEqual(ops_cli.backend_file_name(REPO_ROOT, "log-archive"), "backend.log-archive.hcl")
         self.assertEqual(ops_cli.backend_file_name(REPO_ROOT, "oregon"), "")
         self.assertEqual(ops_cli.backend_file_name(REPO_ROOT, "cloudflare"), "")
-        self.assertEqual(ops_cli.stack_info(REPO_ROOT, "registry").default_env(), "mgmt")
+        self.assertEqual(ops_cli.stack_info(REPO_ROOT, "organization").default_env(), "mgmt")
         self.assertTrue(ops_cli.stack_info(REPO_ROOT, "log-archive").is_unmapped)
         for stack_name in ("iam-bootstrap", "state-backend"):
             self.assertEqual(ops_cli.stack_info(REPO_ROOT, stack_name),
                              ops_cli.StackInfo(stack_name, "", True, False, True))
-        for stack_name in ("oregon", "rds", "registry", "log-archive"):
+        for stack_name in ("oregon", "rds", "organization", "log-archive"):
             self.assertFalse(ops_cli.stack_info(REPO_ROOT, stack_name).per_account)
 
     def test_a_per_account_stack_needs_an_env_and_lists_the_envs_it_can_take(self):
@@ -1069,8 +1068,8 @@ class PlanTest(RepoCase):
         self.assertIn(str(self.log_dir / f"ops-tf-rds-{STAMP_TEXT}.log"), err_text)
 
     def test_unknown_stack_lists_the_stacks_with_a_backend(self):
-        with self.assertRaisesRegex(ops_cli.OpsError,
-                                    r"unknown stack 'nope'; .*: log-archive, oregon, rds, registry, state-backend$"):
+        with self.assertRaisesRegex(
+                ops_cli.OpsError, r"unknown stack 'nope'; .*: log-archive, oregon, organization, rds, state-backend$"):
             self.run_main(["tf", "plan", "nope"], FakeEffects())
 
     def test_apply_takes_one_plan_file_and_destroy_is_refused(self):
@@ -1087,7 +1086,7 @@ class PlanTest(RepoCase):
 
     def test_the_real_tree_stacks_are_the_ones_with_a_backend(self):
         self.assertEqual(ops_cli.plan_stacks(REPO_ROOT), ["cloudflare", "iam-bootstrap", "log-archive", "oregon",
-                                                          "organization", "rds", "registry", "secrets", "seoul",
+                                                          "organization", "rds", "secrets", "seoul",
                                                           "state-backend"])
         self.assertEqual(stacks_without_s3_backend(REPO_ROOT), [])
 
@@ -1227,12 +1226,12 @@ class MovedStackTest(RepoCase):
                                 f"profile 'mgmt' has no sso_account_id in {re.escape(str(config_file))}")
 
     def test_a_fixed_account_stack_reads_the_settings_of_its_own_env(self):
-        registry_dir = self.repo_root / "terraform" / "registry"
-        (registry_dir / ".terraform").mkdir()
-        (registry_dir / "variables.tf").write_text('variable "aws_account_id" {}\n')
-        (registry_dir / "envs").mkdir()
-        (registry_dir / "envs" / "mgmt.tfvars").write_text("")
-        fake_effects, _, _, _, _ = self.moved_plan(["tf", "plan", "registry"])
+        organization_dir = self.repo_root / "terraform" / "organization"
+        (organization_dir / ".terraform").mkdir()
+        (organization_dir / "variables.tf").write_text('variable "aws_account_id" {}\n')
+        (organization_dir / "envs").mkdir()
+        (organization_dir / "envs" / "mgmt.tfvars").write_text("")
+        fake_effects, _, _, _, _ = self.moved_plan(["tf", "plan", "organization"])
         self.assertEqual(fake_effects.stream_calls[0][0][-3:],
                          ("-var-file=envs/mgmt.tfvars", "-var", "aws_account_id=777788889999"))
 
@@ -2865,10 +2864,11 @@ HOOK_CASES = (
     (".claude/skills/ops/bin/ops logs '{app=\"backend\"}'", None),
     (".claude/skills/ops/bin/ops sql \"SELECT 'scripts/ops/access/rds-query.sh'\"", None),
     ("/home/u/repo/.claude/worktrees/x/.claude/skills/ops/bin/ops tf plan rds", None),
-    ("AWS_PROFILE=mgmt scripts/ops/terraform-run.sh -chdir=terraform/registry plan", f"{CLI_TEXT} tf plan registry"),
-    ("scripts/ops/terraform-run.sh -chdir=terraform/registry plan", f"{CLI_TEXT} tf plan registry"),
-    ("AWS_PROFILE=prod scripts/ops/terraform-run.sh -chdir=terraform/registry plan",
-     f"{CLI_TEXT} --env prod tf plan registry"),
+    ("AWS_PROFILE=mgmt scripts/ops/terraform-run.sh -chdir=terraform/organization plan",
+     f"{CLI_TEXT} tf plan organization"),
+    ("scripts/ops/terraform-run.sh -chdir=terraform/organization plan", f"{CLI_TEXT} tf plan organization"),
+    ("AWS_PROFILE=prod scripts/ops/terraform-run.sh -chdir=terraform/organization plan",
+     f"{CLI_TEXT} --env prod tf plan organization"),
     ("AWS_PROFILE=mgmt scripts/ops/terraform-run.sh -chdir=terraform/oregon plan",
      f"{CLI_TEXT} --env mgmt tf plan oregon"),
     ("scripts/ops/terraform-run.sh -chdir=terraform/log-archive plan", None),

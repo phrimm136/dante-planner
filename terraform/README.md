@@ -1,11 +1,11 @@
 # Terraform stacks
 
-Ten root modules, one shared child module (`modules/fleet`). Each stack owns a blast radius: a
+Nine root modules, one shared child module (`modules/fleet`). Each stack owns a blast radius: a
 mistake in one cannot destroy another's resources, and each applies independently.
 
-Four of them are **account-level** and run once per account rather than once: `state-backend` and
-`iam-bootstrap` build what any other stack in that account needs, `organization` and `registry`
-apply only in the account that owns them.
+Three of them are **account-level** and run once per account rather than once: `state-backend` and
+`iam-bootstrap` build what any other stack in that account needs, and `organization` applies only
+in the account that owns it.
 
 That isolation costs the thing this file exists to supply. **Terraform orders resources inside a
 stack; it cannot order the stacks.** Only `terraform_remote_state` reads are visible to it, and
@@ -19,7 +19,6 @@ several real dependencies are not of that shape.
 | `state-backend` | One account's Terraform state bucket, and nothing else | `aws_account_id` |
 | `iam-bootstrap` | The GitHub OIDC provider and the provisioning role, in an account that runs a fleet | `trusted_admin_principal_arns`, `aws_account_id` |
 | `log-archive` | The organization trail's destination bucket and its policy | `aws_account_id`, `management_account_id`, `organization_id` |
-| `registry` | Who may pull the backend image, and how many tagged images its repositories and their cross-region replicas keep; not the repositories themselves | `aws_account_id`, `organization_id` |
 | `secrets` | Secrets Manager **containers** and their cross-region replicas — never the values | `aws_account_id` (passed by `ops tf plan`) |
 | `rds` | The MySQL primary, its parameter group, subnet group and security group | `engine_version` (in `envs/<env>.tfvars`), `aws_account_id` (passed by `ops tf plan`) |
 | `oregon` | The primary k3s fleet (`modules/fleet`), peered to the RDS VPC | `aws_account_id` (passed by `ops tf plan`); `rds_vpc_id` from the `rds` state |
@@ -71,8 +70,7 @@ organization                                 (management account: units, members
    │        │
    │        └─► iam-bootstrap (per account)  (the provisioning role that applies the rest)
    │
-   ├─► log-archive                           (invisible edge: the trail's destination, in its own account)
-   └─► registry                              (invisible edge: fleets pull before they can run)
+   └─► log-archive                           (invisible edge: the trail's destination, in its own account)
 
 iam-bootstrap
    │
@@ -107,11 +105,6 @@ goes when the import and the lookup are removed after production has taken the i
 mismatch surfaces as a failed trail creation rather than a trail quietly writing nowhere. Apply
 `log-archive` first.
 
-**`registry` grants the pull; the node role provides the token.** A repository policy cannot grant
-`ecr:GetAuthorizationToken`, which is registry-wide, so a fleet whose node role lacks it authenticates
-nowhere and one whose account lacks the policy authenticates and is then refused. Both halves are
-required and they live in different stacks.
-
 ## What must already exist
 
 The RDS VPC comes from one of two places. With `create_vpc = true` the `rds` stack creates the VPC
@@ -139,7 +132,7 @@ Once per organization, from the management account:
    converts the calling account into the management account with no path back.
 2. Enable IAM Identity Center in the console — no API does — then re-apply so the permission sets and
    assignments land.
-3. Apply `log-archive` and `registry`, and verify with `scripts/ops/provision/org-verify.sh`.
+3. Apply `log-archive`, and verify with `scripts/ops/provision/org-verify.sh`.
 
 Once per account, with credentials for that account:
 
