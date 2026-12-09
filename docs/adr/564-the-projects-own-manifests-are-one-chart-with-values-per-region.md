@@ -8,6 +8,7 @@ epic: none · pr: none
   REJECTED: moving the third-party components to their charts first — each needs a region patch written for kustomize and thrown away when the project's own manifests move.
   INVARIANT: a values file does not render when its region, its AWS region, its auth Redis role or its backend Redis hosts are of another region — the schema of the values, and CI renders six wrong values and fails when one passes. Values the schema does not name are not covered.
   INVARIANT: the registry host is in no committed file — the root Application carries it as a Helm parameter; unenforced.
+  INVARIANT: no child Application's valuesObject carries a null — Argo CD syncs the child Applications by client-side apply, which drops a null from the stored object, so production Helm renders the chart default where `helm template` deletes the key, and the CI render would check a different workload; ValuesObjectNullsTest.
   NON-GOAL: moving a third-party component to its upstream chart — none of those charts can keep the live selector, so each move deletes and recreates the workload.
 - @deploy @release @tag — Every reader of a deployed image tag accepts exactly one tag line of 40 hex digits in the region's values file, and anything else is a failure. The readers used to treat a file they could not read as "no tag": one then deployed every merge, and the other counted a release as not landed and drained the surge nodes before the rollout.
   REJECTED: a default for an unreadable file — each default is an action nobody asked for, and both hide that the file moved.

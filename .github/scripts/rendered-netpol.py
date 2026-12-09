@@ -10,6 +10,7 @@ NO_INGRESS_WORKLOADS = {
     ("Deployment", "prometheus"),
     ("Deployment", "alloy"),
 }
+PROMETHEUS_WORKLOAD = ("Deployment", "prometheus")
 
 
 def read_objects(rendered_path):
@@ -66,15 +67,59 @@ def workload_labels(workload):
 
 
 def container_ports(workload):
+    resolved_ports = {}
     for pod_container in workload["spec"]["template"]["spec"]["containers"]:
         for container_port in pod_container.get("ports") or []:
-            yield container_port["containerPort"]
+            resolved_ports[container_port["containerPort"]] = container_port["containerPort"]
             if "name" in container_port:
-                yield container_port["name"]
+                resolved_ports[container_port["name"]] = container_port["containerPort"]
+    return resolved_ports
 
 
 def workload_key(workload):
     return (workload["kind"], workload["metadata"]["name"])
+
+
+def pod_annotations(workload):
+    return (workload["spec"]["template"].get("metadata") or {}).get("annotations") or {}
+
+
+def port_admits(port_entry, scrape_port, workload):
+    if port_entry.get("protocol", "TCP") != "TCP":
+        return False
+    return "port" not in port_entry or container_ports(workload).get(port_entry["port"], port_entry["port"]) == scrape_port
+
+
+def rule_admits(ingress_rule, peer_labels, scrape_port, workload):
+    from_admits = not ingress_rule.get("from") or any(
+        "podSelector" in peer_entry and "namespaceSelector" not in peer_entry and selector_matches(peer_entry["podSelector"], peer_labels)
+        for peer_entry in ingress_rule["from"]
+    )
+    ports_admit = not ingress_rule.get("ports") or any(port_admits(port_entry, scrape_port, workload) for port_entry in ingress_rule["ports"])
+    return from_admits and ports_admit
+
+
+def scrape_problems(workloads, policies):
+    prometheus_labels = next((workload_labels(workload) for workload in workloads if workload_key(workload) == PROMETHEUS_WORKLOAD), {})
+    problem_lines = []
+    for workload in workloads:
+        annotations = pod_annotations(workload)
+        if annotations.get("prometheus.io/scrape") != "true":
+            continue
+        subject = "{} {}".format(*workload_key(workload))
+        if "prometheus.io/port" not in annotations:
+            problem_lines.append(f"{subject}: Prometheus scrapes it, but its pod template has no prometheus.io/port annotation")
+            continue
+        scrape_port = int(annotations["prometheus.io/port"])
+        admitted = any(
+            rule_admits(ingress_rule, prometheus_labels, scrape_port, workload)
+            for policy in policies
+            if selector_matches(policy["spec"]["podSelector"], workload_labels(workload))
+            for ingress_rule in policy["spec"].get("ingress") or []
+        )
+        if not admitted:
+            problem_lines.append(f"{subject}: Prometheus scrapes port {scrape_port}, but no NetworkPolicy admits app=prometheus to it")
+    return problem_lines
 
 
 def find_problems(region_objects, chart_paths):
@@ -112,7 +157,7 @@ def find_problems(region_objects, chart_paths):
                 ):
                     problem_lines.append(f"NetworkPolicy {policy_name}: from-selector {peer_entry['podSelector']} matches no rendered pod")
             for port_entry in ingress_rule.get("ports") or []:
-                if port_entry["port"] not in selected_ports:
+                if "port" in port_entry and port_entry["port"] not in selected_ports:
                     problem_lines.append(f"NetworkPolicy {policy_name}: port {port_entry['port']} is no container port of the pods it selects")
     for workload in workloads:
         subject = "{} {}".format(*workload_key(workload))
@@ -122,6 +167,7 @@ def find_problems(region_objects, chart_paths):
             problem_lines.append(f"{subject}: no NetworkPolicy admits ingress to it; add an allow, or list it in NO_INGRESS_WORKLOADS of .github/scripts/rendered-netpol.py if no pod connects to it")
         if admitted and listed:
             problem_lines.append(f"{subject}: a NetworkPolicy admits ingress to it, but NO_INGRESS_WORKLOADS lists it; remove the entry")
+    problem_lines += scrape_problems(workloads, policies)
     rendered_keys = {workload_key(workload) for workload in workloads}
     for kind_name, workload_name in sorted(NO_INGRESS_WORKLOADS - rendered_keys):
         problem_lines.append(f"NO_INGRESS_WORKLOADS lists {kind_name} {workload_name}, which is not rendered into {POLICY_NAMESPACE}; remove the entry")
