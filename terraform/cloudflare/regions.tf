@@ -1,6 +1,5 @@
 # One tunnel per region the chart deploys (deploy/chart/values-<region>.yaml), each forwarding to the
-# traefik-edge Service that cloudflared-edge resolves in that region's cluster; a region's pinned
-# hostnames (extra_ingress) forward to the same origin.
+# traefik-edge Service that cloudflared-edge resolves in that region's cluster.
 #
 # The origin is a Traefik, not the backend Service: Traefik terminates TLS with the origin-tls
 # certificate, which is why the service is https and why origin_server_name must match it.
@@ -10,7 +9,7 @@ locals {
   regions = {
     for values_file in fileset(local.chart_dir, "values-*.yaml") :
     trimsuffix(trimprefix(values_file, "values-"), ".yaml") => {
-      origin_service = coalesce(var.compose_origin, local.edge_service)
+      origin_service = local.edge_service
     }
   }
 }

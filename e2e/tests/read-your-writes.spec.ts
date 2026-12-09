@@ -1,12 +1,11 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, request as playwrightRequest } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { authHeaders, createAuthenticatedApi } from '../src/auth'
 import { gtidCaptureTotal, metricsSourceConfigured } from '../src/metrics'
 import { plannerPayload } from '../src/plannerContent'
 import { closeSeedPool, createUser, deleteUser, type SeededUser } from '../src/seed'
-import { OREGON_API, SEOUL_API } from '../src/staging'
-import { edgeContext } from '../src/edge'
+import { OREGON_API, SEOUL_API } from '../src/endpoints'
 
 test.describe.configure({ mode: 'default' })
 
@@ -53,7 +52,7 @@ test('the listing serves a just-published planner through its catalog marker', a
 
     // The publish raised the public catalog's marker, so a replica that has not
     // applied it is skipped and the first listing after the response already carries the row.
-    anonymous = await edgeContext({ baseURL: SEOUL_API })
+    anonymous = await playwrightRequest.newContext({ baseURL: SEOUL_API })
     expect(await listedIds(anonymous, 'page=0&size=50')).toContain(fixture.plannerId)
   } finally {
     await anonymous?.dispose()
@@ -67,7 +66,10 @@ test('a settings save in one region is read in the other at once', async () => {
   let reader: APIRequestContext | undefined
 
   try {
-    reader = await edgeContext({ baseURL: SEOUL_API, extraHTTPHeaders: authHeaders(user.id) })
+    reader = await playwrightRequest.newContext({
+      baseURL: SEOUL_API,
+      extraHTTPHeaders: authHeaders(user.id),
+    })
 
     for (const syncEnabled of [true, false, true]) {
       const saved = await writer.put('/api/user/settings', { data: { syncEnabled } })

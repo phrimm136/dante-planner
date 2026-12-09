@@ -17,7 +17,7 @@ from opscli.series import run_series_check
 from opscli.replica import run_replica_restart
 
 FIRST_LINE_DROPPED = "<first line dropped: the console buffer may start inside a secret>\n"
-USAGE_TEXT = f"""usage: ops [--env prod|staging|mgmt] <command> [args]
+USAGE_TEXT = f"""usage: ops [--env prod|mgmt] <command> [args]
        ops list | doctor | help
        ops hook < tool-json
 
@@ -25,7 +25,7 @@ Runs the repeated workstation reads of production, terraform plans, the apply of
 cleared and the restart of the Seoul replica's replication. Only tf apply and replica restart
 change production, and you run them as `!` lines; the hook refuses them from the Bash tool in
 the forms it can see (hook below). Each command runs one script under scripts/ops/ with
-AWS_PROFILE set from --env (prod, staging or mgmt, the profile names in ~/.aws/config; default
+AWS_PROFILE set from --env (prod or mgmt, the profile names in ~/.aws/config; default
 prod), after checking that profile's SSO session. tf apply and replica restart run instead
 with that env's <profile>{APPLY_SUFFIX} profile ({', '.join(APPLY_PROFILES.values())}: the {APPLY_ROLE}
 permission set behind its own sso-session) and check its session.
@@ -200,7 +200,7 @@ def list_lines():
     command_rows = [(f"ops {one_spec.command_name} {one_spec.arg_hint}".rstrip(), one_spec.purpose_text)
                     for one_spec in DISPATCH_TABLE]
     command_rows.append((f"ops {HOOK_ROW[0]}", HOOK_ROW[1]))
-    command_rows.append(("--env prod|staging|mgmt", "on any command: the AWS profile, default prod "
+    command_rows.append(("--env prod|mgmt", "on any command: the AWS profile, default prod "
                          "(a fixed-account stack defaults to its own; a per-account stack has none)"))
     column_width = max(len(command_text) for command_text, _ in command_rows if len(command_text) <= 40)
     out_lines = []

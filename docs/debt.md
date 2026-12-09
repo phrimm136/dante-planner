@@ -570,55 +570,6 @@ would throw.
 writes the unvalidated content to local storage at `:81`. `usePlannerSyncAdapter.ts:42-47`
 guards the parse but likewise skips the schema gate.
   re-check: `rg -q 'const contentData = JSON.parse\(plannerData.content\)' frontend/src/pages/planner/hooks/usePlannerFork.ts && .claude/skills/debt-ledger/bin/debt absent frontend/src/pages/planner/hooks/usePlannerFork.ts 'validateSaveablePlanner' || .claude/skills/debt-ledger/bin/debt absent frontend/src/pages/planner/hooks/usePlannerSyncAdapter.ts 'validateSaveablePlanner'`
-- 2026-08-20 — infra-suite's `edge-suites` is disabled: it cannot reach the staging origin.
-  Four defects were cleared before the fifth
-  proved blocking. (1) `STAGING_PROVISIONER_ROLE_ARN` existed nowhere, so the job could not
-  assume a role; set as a `staging` environment secret. (2) The staging provisioning role
-  granted `secretsmanager:GetSecretValue` on the RDS master password alone, so both
-  `danteplanner/cloudflare/tunnel-tokens` and `danteplanner/staging/e2e-endpoints` were
-  denied; fixed in `terraform/iam-bootstrap` and applied, which also carried in the
-  Route53InternalZone and SsmDocuments statements from ee915a74 that staging had never
-  received — it was last applied 2026-07-30, the day before that commit. (3) The readiness
-  poll issued a bare curl while the suites send a Cloudflare Access service token
-  (`e2e/src/staging.ts`), so it polled a 403 until `timeout 300` expired. (4) The tunnel
-  tokens in Secrets Manager addressed `6a435b07`/`3779a34a`, deleted 2026-07-31; the live
-  tunnels are `5cee0b27`/`77061a43`, and the secret now carries their tokens. (5) Unresolved:
-  the runner still receives 403 from Access while the same service token is admitted from a
-  workstation, which returns 530 (Access passed, origin unreachable). A presented token that
-  no policy admits is 403 where no token at all is 302, so the token reaches Access and is
-  refused there — the condition that distinguishes the two callers has not been found.
-  re-check: `rg -qU '^  edge-suites:\n(.*\n){0,8}    if: false$' .github/workflows/infra-suite.yml`
-- 2026-11-26 — The staging edge plans two in-place updates: both live Access policies
-  (`humans`, `service_token`) carry `session_duration = "24h"`, but `terraform/cloudflare/access.tf`
-  sets `session_duration` only on the applications, so an apply would drop it from the policies.
-  The five Access applications are in the staging state and plan no change. Whether the 24h
-  policy session is wanted, or the application's session alone should govern, is not decided.
-  Worth doing before the next staging edge apply.
-  re-check: `test -z "$(awk '/^resource "cloudflare_zero_trust_access_policy"/,/^}/' terraform/cloudflare/access.tf | rg session_duration)"`
-- 2026-08-20 — `edge-gate` in deploy-fleet is disabled, and with it the last verification
-  that a release traverses the real Cloudflare path before production capacity moves. The
-  cause is Bot Fight Mode: firewall events for `api-staging.dante-planner.com/healthz-local`
-  record `action=managed_challenge source=botFight` against `ua=curl/8.5.0` from
-  `20.15.229.149` (Microsoft ASN), once every ten seconds for the full `timeout 300` window.
-  A managed challenge cannot be solved by a non-browser client, which is why the step
-  reported 403 and died at exit 124, and why the Access service token made no difference —
-  Bot Fight Mode runs before Access, so the token was never evaluated. Four unrelated defects
-  were cleared while chasing this and each was real: a missing `STAGING_PROVISIONER_ROLE_ARN`,
-  a provisioning role that could read neither of the job's two secrets, a readiness poll that
-  sent no Access token, and tunnel tokens addressing tunnels deleted 2026-07-31. A browser
-  User-Agent on the poll was tried and did not clear it; whether the datacenter ASN alone is
-  sufficient signal was not confirmed, because Cloudflare's analytics lag left no event for
-  that run at the time of writing. The zone is on the Pro plan (user, 2026-11-26), where Super
-  Bot Fight Mode is available. Decided: the zone moves to Super Bot Fight Mode and one custom
-  rule skips its phase only for the staging hosts carrying an Access service token
-  (`terraform/cloudflare/security.tf`, owned by the prod state through `own_zone_security`).
-  The entry holds until that is applied (the token first needs Zone WAF and Bot Management
-  edit, and the zone's custom firewall entrypoint must be read so the apply creates rather
-  than replaces it) and edge-gate is re-enabled. Note the job graph needed a second
-  edit: `surge-up` declared `needs: [build-push, edge-gate]`, so gating edge-gate off with
-  `if: false` would have skipped the surge, the tag bump and the settle in turn, disabling
-  deployment rather than one check.
-  re-check: `rg -qU '^  edge-gate:\n(.*\n){0,6}    if: false$' .github/workflows/deploy-fleet.yml`
 
 
 
@@ -920,7 +871,7 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
 - **No scheduled run measures rule drift.** The gate runs the rule engines already wired
   (ArchUnit with freezing rules, checkstyle, oxlint plus `frontend/lint/entity-plugin.js`,
   ast-grep via `frontend/sgconfig.yml`) only on pull requests. A weekly workflow, next to
-  `infra-suite.yml` and `verify-rds-ca.yml`, that runs every rule in report mode, diffs the
+  `verify-rds-ca.yml`, that runs every rule in report mode, diffs the
   per-rule violation count against a stored baseline, and opens an issue on any increase
   would make consistency a measurement rather than a per-session hope. ArchUnit's frozen
   stores are the baseline for Java; ast-grep `scan --json` plus a count file is the baseline
@@ -986,7 +937,7 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   `Set-Cookie`, `no-store`/`no-cache`/`max-age=0` and `private` each bypass the cache on a
   cacheable extension, request cookies stay out of the cache key, and extension-less JSON is
   never eligible without a rule (playground lab `cf-cache-cookie-probe`, pass 1). The second pass
-  needs a token with Cache Rules edit on the zone; the staging token gets 403 on zone rulesets.
+  needs a token with Cache Rules edit on the zone.
   Worth doing once the cookieless content endpoint exists, against that endpoint rather than the
   synthetic origin, before the Cache Rule is relied on in production.
   re-check: `.claude/skills/debt-ledger/bin/debt absent terraform/cloudflare 'http_request_cache_settings'`
@@ -1307,11 +1258,11 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   Artemis BOM. Worth removing when spring-boot-dependencies manages
   `testcontainers-redis-module.version` at 3.0.1 or later.
   re-check: `rg -qF 'dependency("com.redis:testcontainers-redis:3.0.1")' backend/build.gradle.kts`
-- A backend image compiled from source (staging-rehearsal, window-schema-decomposition, PR Gate
-  `build-backend`, local `stack:up`) uses the builder image's own `gradle`, while the released jar
-  and CI use the wrapper, and two Dependabot ecosystems move the two versions on separate cooldowns.
-  The rehearsal therefore runs a jar another Gradle built. Copying `gradlew` and `gradle/wrapper`
-  into the builder stage leaves one version source. Worth doing before the staging rehearsal runs.
+- A backend image compiled from source (window-schema-decomposition, PR Gate `build-backend`,
+  local `stack:up`) uses the builder image's own `gradle`, while the released jar and CI use the
+  wrapper, and two Dependabot ecosystems move the two versions on separate cooldowns. Copying
+  `gradlew` and `gradle/wrapper` into the builder stage leaves one version source. Worth doing the
+  next time `backend/Dockerfile` is touched.
   re-check: `.claude/skills/debt-ledger/bin/debt absent backend/Dockerfile 'gradlew'`
 - The Identity parity test "renders the stats panel at a lowered level" sends
   `fireEvent.keyDown` on the level slider before `waitForI18nSettled`, the wait 1edef3cb added
@@ -1574,8 +1525,8 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   chart offers a namespaced Gateway provider role, or with a policy engine that can deny the read.
   re-check: `rg -q 'kubernetesGateway:' deploy/chart/templates/traefik.yaml && .claude/skills/debt-ledger/bin/debt absent deploy/chart/templates/traefik.yaml 'namespaced: true'`
 - **Each region's entry runs on one node.** cloudflared-edge and traefik-edge are DaemonSets
-  pinned to `role=data`, one node per region, so losing that node removes the region's entry until the Cloudflare load balancer's tunnel monitor steers traffic away
-  (only while `enable_load_balancer` is true). adr/006 accepts this as region-level failover.
+  pinned to `role=data`, one node per region, so losing that node removes the region's entry until the Cloudflare load balancer's tunnel monitor steers traffic away.
+  adr/006 accepts this as region-level failover.
   The tunnel removes the reason for a dedicated node: it needs no public IP and no open port.
   cloudflared accepts several connectors for one tunnel and spreads requests over live ones,
   so moving both DaemonSets to `role=app` gives the entry the same redundancy as the app ASG.
@@ -1607,9 +1558,9 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   nothing reads them back. Until a replacement restores the newest
   snapshot and keeps its address, the control plane cannot be replaced without rebuilding the
   region, and neither a boot-script fix nor a k3s upgrade can reach it. Worth doing before the
-  staging rehearsal that precedes the first control-plane replacement: a restore step in the boot
-  script, a stable address (a fixed private IP or a name the agents resolve), and a rehearsal that
-  proves both.
+  first control-plane replacement, which runs first in production and so needs a rollback that keeps
+  the old control plane until the new one is proven: a restore step in the boot script, and a stable
+  address (a fixed private IP or a name the agents resolve).
   re-check: `rg -q -- '--cluster-init' terraform/modules/fleet/user-data/cp.sh.tftpl && .claude/skills/debt-ledger/bin/debt absent terraform/modules/fleet/user-data/cp.sh.tftpl -e 'cluster-reset' -e 'cluster-reset-restore-path'`
 - **The CP runs Helm's installer from the tip of Helm's main branch.**
   `cp.sh.tftpl` downloads `raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3` and runs
@@ -1710,23 +1661,14 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
 
 ## 2026-12-05 Terraform base follow-ups
 
-- The staging rehearsal cannot build or tear down `rds` as written. The provisioning policy in
-  `terraform/iam-bootstrap/main.tf` grants no Secrets Manager management (DescribeSecret,
-  CreateSecret, PutSecretValue, ReplicateSecretToRegions), and `rds` now owns the master password's
-  container and writes its version, so the rehearsal's `rds` step needs them; its `secrets` step
-  likely already failed for the same reason. Its "Destroy the environment" step runs `destroy` on
-  `rds`, whose instance and secret carry `prevent_destroy`, so that destroy always errors. Worth
-  doing before the next rehearsal: grant the secret actions scoped to the `danteplanner/` names, and
-  either drop `rds` from the destroy loop or let staging set `prevent_destroy` off.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent terraform/iam-bootstrap/main.tf 'secretsmanager:PutSecretValue'`
 - `terraform/rds/main.tf` imports the master password's container through a `data` lookup by name
   (the provider imports a secret only by ARN, and no ARN goes into a tracked file). In a fresh
   account nothing creates that container before the lookup, so the plan fails. Worth doing once the
-  import has landed in both prod and staging: delete the `import` block and the lookup, after which
+  import has landed in prod: delete the `import` block and the lookup, after which
   a fresh account creates the container itself.
   re-check: `rg -q 'data "aws_secretsmanager_secret" "master_password"' terraform/rds/main.tf`
-- The management account's everyday SSO profile still maps to AdministratorAccess: prod and
-  staging moved to the `Operator` set once the first green drift run proved read-only rights plan
+- The management account's everyday SSO profile still maps to AdministratorAccess: prod
+  moved to the `Operator` set once the first green drift run proved read-only rights plan
   their stacks, and the management account was left for later, because losing access there leaves
   only its root user. Worth doing once the `mgmt-apply` profile has carried the organization and
   state-backend applies for a while: assign `Operator` to the management account, switch the `mgmt`
@@ -1779,3 +1721,32 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   `nginx/nginx.dev.conf`). Worth doing once the SPA without the header is live and open tabs of
   the old SPA have reloaded: their preflight still asks for the header.
   re-check: `rg -qF 'X-CSRF-Token' backend/src/main/java/org/danteplanner/backend/shared/config/CorsConfig.java nginx/locations.conf nginx/nginx.dev.conf`
+
+## 2026-12-09 staging removal (terraform)
+
+- **`moved` blocks carry six address changes**: the cloudflare load balancer and its monitor, the
+  secrets stack's origin-tls secret and Grafana CloudWatch user and policy, and Oregon's ECR
+  replication rule. Prod is the only state each stack has, so they are worth deleting once the
+  applies after the merge have recorded the new addresses (a plan of each stack shows no `->` line).
+  re-check: `rg -qF -e 'from = cloudflare_load_balancer.api[0]' -e 'from = cloudflare_load_balancer_monitor.through_tunnel[0]' -e 'from = aws_secretsmanager_secret.origin_tls["danteplanner/origin-tls"]' -e 'from = aws_iam_user.grafana_cloudwatch_readonly["grafana-cloudwatch-readonly"]' -e 'from = aws_iam_user_policy.grafana_cloudwatch_readonly["grafana-cloudwatch-readonly"]' -e 'from = aws_ecr_replication_configuration.backend[0]' terraform/cloudflare/load-balancer.tf terraform/secrets/origin-certs.tf terraform/secrets/grafana-datasource-iam.tf terraform/oregon/ecr-replication.tf`
+- **The organization stack keeps the `NonProd` unit** although no account it manages sits there:
+  the closed staging account stays in it until AWS removes the account from the organization, about
+  90 days after the closure, and a unit that still holds an account cannot be deleted. Worth doing
+  once the organization no longer lists the staging account: drop `NonProd` from `workload_units`,
+  the `removed` block for `aws_organizations_account.nonprod`, `NonProd` from the default
+  `EXPECTED_CHILD_OUS` (`Prod NonProd`) in `scripts/ops/provision/org-verify.sh`.
+  re-check: `rg -q '"NonProd"' terraform/organization/units.tf`
+- **The e2e degradation ladder was deleted without a runner.** Nothing ever ran its five
+  scenarios: no workflow or script set the `E2E_CHAOS` they read (its rate-limit row still expected
+  a 503 the backend no longer returns). A spec on the rig should assert, through the whole stack,
+  that a blackholed primary turns writes into a typed 503 while reads keep serving, an exhausted
+  request pool answers rather than pinning the thread, an unreachable auth Redis fails the blacklist
+  check open, an unreachable rate-limit Redis lets the write proceed and counts the skipped charge,
+  and a running migration is left unbounded. The backend's `DegradationIT` covers
+  the primary, auth Redis and rate-limit Redis rows against Testcontainers, behind its own
+  Toxiproxy. The local rig already runs Toxiproxy in front of the primary
+  (`docker-compose.multiregion.yml`) and the auth and rate-limit Redis as containers of their own.
+  Worth doing when the local rig gains fault injection: a runner that applies one fault through the
+  Toxiproxy control API or a container stop, and an infra spec per row that asserts what the client
+  sees through the whole compose stack.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent e2e -i 'toxiproxy'`

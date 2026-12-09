@@ -16,6 +16,6 @@ output "replicated_secret_names" {
 output "origin_cert_secret_arns" {
   description = "ARN of the replicated origin TLS secret (server cert). ESO in both regions reads it; Seoul's app-node IAM needs GetSecretValue on its ap-northeast-2 replica ARN."
   value = {
-    origin_tls = try(aws_secretsmanager_secret.origin_tls["danteplanner/origin-tls"].arn, null)
+    origin_tls = aws_secretsmanager_secret.origin_tls.arn
   }
 }

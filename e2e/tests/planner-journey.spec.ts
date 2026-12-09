@@ -1,10 +1,9 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, request as playwrightRequest } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { authenticateContext, createAuthenticatedApi } from '../src/auth'
 import { becomesTrue } from '../src/consistency'
 import { closeSeedPool, createUser, deleteUser } from '../src/seed'
 import { plannerPayload } from '../src/plannerContent'
-import { edgeContext } from '../src/edge'
 
 // The owner write path, end to end: a planner is created, published, and then read back through
 // the anonymous list the community page uses. That last hop is the one no other tier covers,
@@ -28,7 +27,7 @@ test('an owner publishes a planner and it reaches the community list', async ({ 
     expect(published.status(), await published.text()).toBe(200)
 
     // Anonymous, because the community list is what a visitor sees.
-    const anonymous = await edgeContext({
+    const anonymous = await playwrightRequest.newContext({
       baseURL: process.env.E2E_API_URL ?? baseURL!,
     })
     await becomesTrue(

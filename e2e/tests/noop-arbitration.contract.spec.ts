@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { createAuthenticatedApi } from '../src/auth'
 import { plannerPayload } from '../src/plannerContent'
 import { closeSeedPool, createUser, deleteUser } from '../src/seed'
-import { OREGON_API } from '../src/staging'
+import { OREGON_API } from '../src/endpoints'
 
 // Server-side no-op conflict arbitration (docs/rfcs/0005): a stale-version upsert whose
 // client-mutable fields and content are tree-equal to the stored row is answered 200 with the

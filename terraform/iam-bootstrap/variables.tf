@@ -47,12 +47,6 @@ variable "tags" {
   }
 }
 
-variable "edge_gate_secret_names" {
-  description = "Secrets Manager entries the edge gate reads at run time: the Cloudflare tunnel tokens it starts cloudflared with, and the endpoint bundle staging-env.sh exports. The gate runs under the staging role in both deploy-fleet and infra-suite, so the grant only resolves there; in accounts without these entries it matches nothing."
-  type        = list(string)
-  default     = ["danteplanner/cloudflare/tunnel-tokens", "danteplanner/staging/e2e-endpoints"]
-}
-
 variable "drift_oidc_subject" {
   description = "GitHub OIDC `sub` claim the drift-plan role trusts, matched exactly. Pair it with a GitHub environment so only jobs running in it can assume the role."
   type        = string

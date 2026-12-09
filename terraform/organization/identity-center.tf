@@ -23,7 +23,6 @@ locals {
   account_ids_by_name = merge(
     { for a in aws_organizations_organization.this.accounts : a.name => a.id },
     { for name, a in aws_organizations_account.security : name => a.id },
-    { for name, a in aws_organizations_account.nonprod : name => a.id },
     { for name, a in aws_organizations_account.prod : name => a.id },
   )
 }
@@ -163,7 +162,7 @@ data "aws_iam_policy_document" "operator" {
     sid     = "ReadBundles"
     actions = ["secretsmanager:GetSecretValue"]
     resources = [
-      for bundle in ["grafana/cloud", "rds/readonly", "staging/e2e-endpoints"] :
+      for bundle in ["grafana/cloud", "rds/readonly"] :
       "arn:aws:secretsmanager:*:*:secret:${var.name_prefix}/${bundle}-*"
     ]
   }

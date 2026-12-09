@@ -19,18 +19,13 @@ resource "aws_organizations_account" "security" {
   }
 }
 
-resource "aws_organizations_account" "nonprod" {
-  for_each = var.nonprod_accounts
-
-  name              = each.key
-  email             = each.value
-  parent_id         = aws_organizations_organizational_unit.workload["NonProd"].id
-  role_name         = "OrganizationAccountAccessRole"
-  close_on_deletion = false
-  tags              = var.tags
+# The staging account was closed by hand; Terraform forgets it without leaving the organization
+# or closing it again.
+removed {
+  from = aws_organizations_account.nonprod
 
   lifecycle {
-    ignore_changes = [role_name]
+    destroy = false
   }
 }
 

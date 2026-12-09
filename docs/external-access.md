@@ -14,8 +14,8 @@ recorded in CloudTrail.
 
 ## Commands
 
-`ops <command> [args] [--env prod|staging|mgmt]`: `--env` picks the AWS profile (`prod`, `staging`
-or `mgmt` in `~/.aws/config`, default `prod`; a management-account stack defaults to `mgmt`) and
+`ops <command> [args] [--env prod|mgmt]`: `--env` picks the AWS profile (`prod` or `mgmt` in
+`~/.aws/config`, default `prod`; a management-account stack defaults to `mgmt`) and
 checks its SSO session first. Each run writes
 `.claude/reports/logs/ops-<command>-<ts>.log` and exits with the script's code. CI does not use
 the CLI; it calls the scripts by path with its own credentials. The Bash hook
@@ -36,21 +36,20 @@ command. `ops list` prints every command, `ops --help` the details.
 | `bootlog <instance-id> [--site …] [--lines N]` | `access/boot-log.sh` | EC2 console output | The last N lines (default 60), redacted by `ops`; the script alone prints the raw output |
 | `app [--site oregon\|seoul]` | `access/argocd-app.sh` | One site's root Application (default oregon) | Source path, values file, sync, health, automated sync, conditions and every resource that is not Synced |
 | `tf plan <stack> [-- args]` | `terraform-run.sh … plan` | Terraform | Plan file and full text go to the log; prints the summary and, when every replace, destroy, forget and update of an `aws_instance`, `aws_autoscaling_group` or `aws_db_instance` is named with `--expect`, the `! … ops tf apply <plan file>` command the user runs. A stack with an `envs/` directory (`rds`) gets `envs/<env>.tfvars` and the profile's account id from ops and refuses `-var-file`, and `-var` for a variable that file sets or for `aws_account_id` |
-| `tf apply <plan file>` | `terraform-run.sh … apply` | Terraform | The user runs it with `!`; applies only a plan file `tf plan` cleared and that has not changed since, with the stack from its verdict file, as that env's `-apply` profile (`prod-apply`, `staging-apply`, `mgmt-apply`; TerraformApply permission set, one-hour session) |
+| `tf apply <plan file>` | `terraform-run.sh … apply` | Terraform | The user runs it with `!`; applies only a plan file `tf plan` cleared and that has not changed since, with the stack from its verdict file, as that env's `-apply` profile (`prod-apply`, `mgmt-apply`; TerraformApply permission set, one-hour session) |
 | `whoami` | `aws sts get-caller-identity` | AWS identity | The account the selected profile resolves to |
-| `doctor` | — | Workstation | SSO session per profile, the three `-apply` profiles, `session-manager-plugin`, Docker and the mysql image, `jq`, open tunnels |
+| `doctor` | — | Workstation | SSO session per profile, the two `-apply` profiles, `session-manager-plugin`, Docker and the mysql image, `jq`, open tunnels |
 
 ```bash
 .claude/skills/ops/bin/ops sql "SELECT COUNT(*) FROM planner_catalog"
 .claude/skills/ops/bin/ops sql -f query.sql --site seoul
 .claude/skills/ops/bin/ops logs '{app="backend"} |= "ERROR"' --since 24h
 .claude/skills/ops/bin/ops logs --day 2026-07-23 '{app="backend", cluster="seoul"}'
-.claude/skills/ops/bin/ops --env staging tf plan secrets
 ```
 
 ## Restart the replica's replication
 
-`! .claude/skills/ops/bin/ops replica restart` (add `--env staging` for staging; it runs as the env's `-apply` profile). It reads
+`! .claude/skills/ops/bin/ops replica restart` (it runs as the env's `-apply` profile). It reads
 `SHOW REPLICA STATUS` on the Seoul replica as the master user (`admin`, password from
 `danteplanner/rds/master-password`) and:
 
@@ -132,12 +131,12 @@ primary. No ops command does either.
 4. `.claude/skills/ops/bin/ops tf plan secrets`, then the printed `! … ops tf apply <plan file>` — the
    secret names are enrolled in `secret_names`, so apply attaches the Seoul replica to each container.
 
-Workstation prerequisites: AWS CLI with the `prod` and `staging` SSO profiles, and for
-`tf apply` and `replica restart` the `prod-apply`, `staging-apply` and `mgmt-apply` profiles under
+Workstation prerequisites: AWS CLI with the `prod` SSO profile, and for
+`tf apply` and `replica restart` the `prod-apply` and `mgmt-apply` profiles under
 their own `[sso-session danteplanner-apply]` (ops prints the lines when one is missing),
 `session-manager-plugin`, `docker`, `jq`; `ops doctor` reports each one.
 
-The everyday `prod` and `staging` profiles hold the Operator set: read-only, plus the state lock, the
+The everyday `prod` profile holds the Operator set: read-only, plus the state lock, the
 database tunnel, commands to the control plane and the read bundles. A write run by hand goes
 through the env's `-apply` profile (`AWS_PROFILE=prod-apply …`): the secret writers under
 `scripts/ops/provision`, `scripts/ops/rds-bootstrap-readonly-user.sh` (it reads the master

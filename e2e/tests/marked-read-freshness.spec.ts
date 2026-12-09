@@ -1,12 +1,11 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, request as playwrightRequest } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { authHeaders, createAuthenticatedApi } from '../src/auth'
 import { holdsThroughout } from '../src/consistency'
 import { plannerPayload } from '../src/plannerContent'
 import { closeSeedPool, createUser, deleteUser, type SeededUser } from '../src/seed'
-import { OREGON_API, SEOUL_API } from '../src/staging'
-import { edgeContext } from '../src/edge'
+import { OREGON_API, SEOUL_API } from '../src/endpoints'
 
 // A by-id read the stale replica would answer is decided against the freshness markers its write
 // raised, so a just-written planner is read from the primary and a stale replica hit cannot
@@ -55,7 +54,7 @@ test('a by-id read of a just-created planner is answered from the primary', asyn
   try {
     await writePlanner(fixture)
 
-    owner = await edgeContext({
+    owner = await playwrightRequest.newContext({
       baseURL: SEOUL_API,
       extraHTTPHeaders: authHeaders(fixture.user.id),
     })
@@ -78,7 +77,7 @@ test('a just-published planner is readable by id anonymously from the replica re
     await writePlanner(fixture)
     await publishPlanner(fixture)
 
-    anonymous = await edgeContext({ baseURL: SEOUL_API })
+    anonymous = await playwrightRequest.newContext({ baseURL: SEOUL_API })
     await holdsThroughout(async (attempt) => {
       const read = await anonymous!.get(`/api/planner/md/published/${fixture.plannerId}`)
       expect(read.status(), `probe ${attempt}: ${await read.text()}`).toBe(200)
@@ -107,12 +106,12 @@ test(
       for (const host of [SEOUL_API, OREGON_API]) {
         owners.push([
           host,
-          await edgeContext({
+          await playwrightRequest.newContext({
             baseURL: host,
             extraHTTPHeaders: authHeaders(fixture.user.id),
           }),
         ])
-        visitors.push([host, await edgeContext({ baseURL: host })])
+        visitors.push([host, await playwrightRequest.newContext({ baseURL: host })])
       }
 
       await holdsThroughout(async (attempt) => {

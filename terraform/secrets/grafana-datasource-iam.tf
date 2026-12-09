@@ -5,38 +5,23 @@
 # Policy statements follow Grafana's documented CloudWatch datasource set:
 # metrics + resource discovery + Performance Insights, plus the Logs statements
 # that back log-widget queries (RDS slowquery export).
-# Gated because it is a production monitoring concern, not an application secret: an
-# environment with no Grafana datasource has nothing here to adopt, and an unconditional
-# import fails the plan outright on a non-existent object. for_each rather than count,
-# because an import block accepts only the former.
-locals {
-  grafana_datasource_user = toset(
-    var.manage_grafana_datasource_user ? ["grafana-cloudwatch-readonly"] : []
-  )
-}
-
 import {
-  for_each = local.grafana_datasource_user
-  to       = aws_iam_user.grafana_cloudwatch_readonly[each.key]
-  id       = each.key
+  to = aws_iam_user.grafana_cloudwatch_readonly
+  id = "grafana-cloudwatch-readonly"
 }
 
 resource "aws_iam_user" "grafana_cloudwatch_readonly" {
-  for_each = local.grafana_datasource_user
-  name     = each.key
+  name = "grafana-cloudwatch-readonly"
 }
 
 import {
-  for_each = local.grafana_datasource_user
-  to       = aws_iam_user_policy.grafana_cloudwatch_readonly[each.key]
-  id       = "${each.key}:grafana-cloudwatch-metrics-readonly"
+  to = aws_iam_user_policy.grafana_cloudwatch_readonly
+  id = "grafana-cloudwatch-readonly:grafana-cloudwatch-metrics-readonly"
 }
 
 resource "aws_iam_user_policy" "grafana_cloudwatch_readonly" {
-  for_each = local.grafana_datasource_user
-
   name = "grafana-cloudwatch-metrics-readonly"
-  user = aws_iam_user.grafana_cloudwatch_readonly[each.key].name
+  user = aws_iam_user.grafana_cloudwatch_readonly.name
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -87,4 +72,14 @@ resource "aws_iam_user_policy" "grafana_cloudwatch_readonly" {
       },
     ]
   })
+}
+
+moved {
+  from = aws_iam_user.grafana_cloudwatch_readonly["grafana-cloudwatch-readonly"]
+  to   = aws_iam_user.grafana_cloudwatch_readonly
+}
+
+moved {
+  from = aws_iam_user_policy.grafana_cloudwatch_readonly["grafana-cloudwatch-readonly"]
+  to   = aws_iam_user_policy.grafana_cloudwatch_readonly
 }

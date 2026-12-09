@@ -12,7 +12,7 @@
 #
 # What it still cannot reproduce: the Cloudflare edge, genuine geo steering (the edge derives
 # region from the connection), secret and image delivery, and the failure modes that only come
-# from actual distance. Those stay with the ephemeral 1:1.
+# from actual distance. Those are first exercised by the production deploy.
 services:
   # The primary. gtid flags come from docker-compose.oauth-gtid.yml; these add the binlog
   # identity a replication source needs.
@@ -143,14 +143,14 @@ services:
       REDIS_RATELIMIT_HOST: redis-ratelimit
       REDIS_SSELOCAL_HOST: redis-auth
       REDIS_AUTHLOCAL_HOST: redis-auth
-      GOOGLE_OAUTH_CLIENT_ID: staging-stub
+      GOOGLE_OAUTH_CLIENT_ID: oauth-stub
       GOOGLE_OAUTH_CLIENT_SECRET: ${STUB_CLIENT_SECRET}
       GOOGLE_OAUTH_REDIRECT_URI: http://localhost/api/auth/google/callback
       GOOGLE_OAUTH_AUTHORIZE_URL: http://localhost:3000/auth
       GOOGLE_OAUTH_TOKEN_URL: http://oauth-stub:3000/token
       GOOGLE_OAUTH_USER_INFO_URL: http://oauth-stub:3000/userinfo
       GOOGLE_OAUTH_JWKS_URI: http://oauth-stub:3000/jwks
-      GOOGLE_OAUTH_ISSUER: https://idp-staging.dante-planner.com
+      GOOGLE_OAUTH_ISSUER: https://idp-stub.dante-planner.com
     ports:
       - "8081:8080"
     networks:

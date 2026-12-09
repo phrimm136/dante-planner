@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, request as playwrightRequest } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -12,8 +12,7 @@ import {
   REPLICA_CONTAINER,
 } from '../src/replication'
 import { closeSeedPool, createUser, deleteUser } from '../src/seed'
-import { OREGON_API, SAFETY_WINDOW_MS, SEOUL_API } from '../src/staging'
-import { edgeContext } from '../src/edge'
+import { OREGON_API, SAFETY_WINDOW_MS, SEOUL_API } from '../src/endpoints'
 
 // The freshness markers, proven rather than presumed: natural local lag is a few milliseconds, so
 // marked-read-freshness.spec.ts can go green without a marker ever making a read skip the replica.
@@ -68,8 +67,11 @@ test('marked scopes are answered from the primary while replication is frozen', 
       const published = await api.post(`/api/planner/md/${plannerId}/publish`)
       expect(published.status(), await published.text()).toBe(200)
 
-      owner = await edgeContext({ baseURL: SEOUL_API, extraHTTPHeaders: authHeaders(user.id) })
-      anonymous = await edgeContext({ baseURL: SEOUL_API })
+      owner = await playwrightRequest.newContext({
+        baseURL: SEOUL_API,
+        extraHTTPHeaders: authHeaders(user.id),
+      })
+      anonymous = await playwrightRequest.newContext({ baseURL: SEOUL_API })
 
       const probes = await holdsThroughout(async (attempt) => {
         expect(

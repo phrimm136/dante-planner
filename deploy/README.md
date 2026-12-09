@@ -178,10 +178,7 @@ registry host.
 Standard in `warn`, `audit` and `enforce` mode, in every region; the API server refuses a pod that
 breaks the profile. The k3s API server in this repo has no audit log configured, so the `audit` label
 records nothing today. deploy-test's pss stage checks every pod the chart runs in `danteplanner`
-against the profile. The staging rehearsal manifests in
-`staging-e2e/` are applied into Oregon's `danteplanner` by a script, outside the chart; deploy-test's
-pss stage checks their pods against `restricted` too, and its NetworkPolicy check reads them with
-Oregon's render, so each staging pod needs an allow in `staging-e2e/network-policy.yaml`.
+against the profile.
 
 `node-exporter` needs `hostNetwork`, `hostPID` and `hostPath` volumes to read node metrics, so it
 does not run in `danteplanner`. `chart/templates/privileged-exporter-namespace.yaml` puts it in its own

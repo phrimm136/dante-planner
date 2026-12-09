@@ -6,10 +6,10 @@ description: Read production (Mimir metrics, Loki logs, read-only SQL, the RDS t
 # ops
 
 Every repeated workstation read of production and every terraform plan runs as
-`ops <command> [args] [--env prod|staging|mgmt]` (ADR 512). `--env` sets `AWS_PROFILE` for the
-wrapped script (`prod`, `staging` or `mgmt`, the profiles in `~/.aws/config`; default `prod`), and the
+`ops <command> [args] [--env prod|mgmt]` (ADR 512). `--env` sets `AWS_PROFILE` for the
+wrapped script (`prod` or `mgmt`, the profiles in `~/.aws/config`; default `prod`), and the
 CLI checks that profile's SSO session before it runs anything. `tf apply` and `replica restart` run
-instead as that env's `<profile>-apply` profile (`prod-apply`, `staging-apply`, `mgmt-apply`: the
+instead as that env's `<profile>-apply` profile (`prod-apply`, `mgmt-apply`: the
 `TerraformApply` permission set behind its own `[sso-session danteplanner-apply]`) and check its
 session; when the profile is not in `~/.aws/config` they refuse with nothing run and print the lines
 to add (the sso-session with the start URL and region of `danteplanner`, and each missing profile with

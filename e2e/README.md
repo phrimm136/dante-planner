@@ -5,7 +5,7 @@ Playwright driving a running stack over HTTP. Three projects, split by what they
 | Project | `.claude/skills/checks/bin/checks --full REASON e2e run …` | Needs |
 |---|---|---|
 | `contract` | `--project contract` | the request fixture only, against the API host |
-| `infra` | `--project infra` | the request fixture, plus Toxiproxy and both regions |
+| `infra` | `--project infra` | the request fixture, both regions and the replica container |
 | `chromium` | (the default) | a browser, and an SPA build behind nginx |
 
 ---
@@ -38,7 +38,7 @@ E2E_IDP_URL=http://localhost:3000 \
 E2E_DB_HOST=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' limbusplanner-mysql-1) \
 E2E_DB_USER=$(docker exec limbusplanner-mysql-1 printenv MYSQL_USER) \
 E2E_DB_PASSWORD=$(docker exec limbusplanner-mysql-1 printenv MYSQL_PASSWORD) \
-E2E_STAGING_KEY_FILE=../backend/src/test/resources/test-keys/private_key.pem \
+E2E_KEY_FILE=../backend/src/test/resources/test-keys/private_key.pem \
 .claude/skills/checks/bin/checks --full 'the rig is up and the change touches every page' e2e run
 ```
 
@@ -50,11 +50,10 @@ Three of those are not guessable, and each fails in a way that names something o
   involved.
 - **`E2E_DB_USER` / `E2E_DB_PASSWORD` are the compose application credentials**, the
   `MYSQL_USER` / `MYSQL_PASSWORD` pair in the repo-root `.env`. `seed.ts` throws by hand when
-  either is missing, with a message about `rds-tunnel.sh` that a local run has nothing to do with.
-- **`E2E_STAGING_KEY_FILE` must point at the test keypair.** `docker-compose.local.yml` mounts
+  either is missing.
+- **`E2E_KEY_FILE` must point at the test keypair.** `docker-compose.local.yml` mounts
   `backend/src/test/resources/test-keys` into the backend, so that private key is what the local
-  stack verifies against. Unset, `auth.ts` shells out to AWS Secrets Manager under a profile a
-  local checkout has no reason to hold, and the suite fails at `aws` rather than at the token.
+  stack verifies against. Unset, `auth.ts` throws before minting the first token.
 
 ## What a local run cannot cover
 

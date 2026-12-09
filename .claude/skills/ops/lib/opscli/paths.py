@@ -27,7 +27,7 @@ DEFAULT_SERIES_WINDOW = "24h"
 CP_OVERRIDE_ENV = "CP_INSTANCE_ID"
 STS_ARGV = ("aws", "sts", "get-caller-identity", "--output", "json")
 
-ENV_PROFILES = {"prod": "prod", "staging": "staging", "mgmt": "mgmt"}
+ENV_PROFILES = {"prod": "prod", "mgmt": "mgmt"}
 APPLY_SUFFIX = "-apply"
 APPLY_PROFILES = {env_name: f"{profile_name}{APPLY_SUFFIX}" for env_name, profile_name in ENV_PROFILES.items()}
 APPLY_ROLE = "TerraformApply"

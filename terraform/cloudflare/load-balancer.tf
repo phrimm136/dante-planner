@@ -2,8 +2,6 @@
 # detaching it takes the API off the public internet; no other front door stands behind it.
 
 resource "cloudflare_load_balancer_monitor" "through_tunnel" {
-  count = var.enable_load_balancer ? 1 : 0
-
   account_id  = var.account_id
   description = "${var.name_prefix} regional readiness, probed through the tunnel"
 
@@ -24,7 +22,6 @@ resource "cloudflare_load_balancer_monitor" "through_tunnel" {
 locals {
   write_pool_order = [
     for region in var.default_pool_order : cloudflare_load_balancer_pool.region[region].id
-    if var.enable_load_balancer
   ]
   writes = "not http.request.method in {\"GET\" \"HEAD\" \"OPTIONS\"}"
   write_condition = {
@@ -34,11 +31,11 @@ locals {
 }
 
 resource "cloudflare_load_balancer_pool" "region" {
-  for_each = { for region, config in local.regions : region => config if var.enable_load_balancer }
+  for_each = local.regions
 
   account_id      = var.account_id
   name            = "${var.name_prefix}-${each.key}"
-  monitor         = cloudflare_load_balancer_monitor.through_tunnel[0].id
+  monitor         = cloudflare_load_balancer_monitor.through_tunnel.id
   enabled         = true
   minimum_origins = 1
 
@@ -54,8 +51,6 @@ resource "cloudflare_load_balancer_pool" "region" {
 }
 
 resource "cloudflare_load_balancer" "api" {
-  count = var.enable_load_balancer ? 1 : 0
-
   zone_id = var.zone_id
   name    = var.api_hostname
   enabled = true
@@ -90,4 +85,14 @@ resource "cloudflare_load_balancer" "api" {
       region_pools = { for code, _ in var.steering_region_pools : code => local.write_pool_order }
     }
   }]
+}
+
+moved {
+  from = cloudflare_load_balancer_monitor.through_tunnel[0]
+  to   = cloudflare_load_balancer_monitor.through_tunnel
+}
+
+moved {
+  from = cloudflare_load_balancer.api[0]
+  to   = cloudflare_load_balancer.api
 }

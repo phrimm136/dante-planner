@@ -20,8 +20,6 @@ GATEWAY_API_FILES="gateway.networking.k8s.io_backendtlspolicies gateway.networki
   gateway.networking.k8s.io_listenersets gateway.networking.k8s.io_referencegrants gateway.networking.k8s.io_tcproutes
   gateway.networking.k8s.io_tlsroutes gateway.networking.k8s.io_udproutes gateway.networking.k8s.io_vap_safeupgrades"
 EDGE_HOST=traefik-edge.danteplanner.svc.cluster.local
-# The staging rehearsal applies deploy/staging-e2e into this region's danteplanner, beside the chart.
-STAGING_E2E_REGION=oregon
 NETPOL_SETTLE_READS=35
 ACCEPT_LANGUAGE='ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7,ja;q=0.6,zh-CN;q=0.5,zh;q=0.4,de;q=0.3,fr;q=0.2,es;q=0.1,it;q=0.05'
 PROBE_ATTEMPTS=30
@@ -251,18 +249,16 @@ PY
     echo "$exporters" >&2
     fail charts "the exporters no longer render what their metrics depend on (listed above): the scrape annotations and the app label that name the series and logs, the args of node-exporter and mysqld-exporter, the mysqld-exporter endpoint, credentials, my.cnf and CA, the args, address and password of the Redis exporters, or the Secret and CA ConfigMap that mysqld-exporter reads from a region render. Helm ignores a value that a chart raise renamed: set the new name in the Application under deploy/chart/templates"
   fi
-  awk 'FNR == 1 { print "---" } 1' "$work/$STAGING_E2E_REGION.yaml" "$deploy_dir"/staging-e2e/*.yaml \
-    >"$work/$STAGING_E2E_REGION-staging-e2e.yaml"
-  if ! netpol=$(python3 "$repo/.github/scripts/rendered-netpol.py" --regions "${renders[@]}" "$work/$STAGING_E2E_REGION-staging-e2e.yaml" --charts "$work"/charts/chart-*.yaml 2>&1); then
+  if ! netpol=$(python3 "$repo/.github/scripts/rendered-netpol.py" --regions "${renders[@]}" --charts "$work"/charts/chart-*.yaml 2>&1); then
     echo "$netpol" >&2
-    fail charts "the NetworkPolicies no longer cover the pods (listed above), $STAGING_E2E_REGION's also with deploy/staging-e2e applied: each pod in danteplanner is admitted by an allow or listed as taking no ingress, and every selector and port names a rendered pod"
+    fail charts "the NetworkPolicies no longer cover the pods (listed above): each pod in danteplanner is admitted by an allow or listed as taking no ingress, and every selector and port names a rendered pod"
   fi
   gateway_tags=$(gateway_api_tags "${renders[0]}")
   [ "$(printf '%s\n' "$gateway_tags" | awk '{ print $2 }' | sort -u | wc -l)" -eq 1 ] \
     || fail charts "the Gateway API versions disagree: $(printf '%s\n' "$gateway_tags" | paste -sd ',' - | sed 's/,/, /g'); the Application gateway-api-crds, GATEWAY_API_CRDS in .github/scripts/deploy-test.sh and the SOURCES of .github/deploy-test/vendor-schemas.py name one tag (rerun vendor-schemas.py after a raise)"
   # The schema set holds none for CustomResourceDefinition.
   summary=$(validate charts -skip CustomResourceDefinition "${files[@]}")
-  pass charts "$(printf '%s\n' "$report" | paste -sd ',' - | sed 's/,/, /g'); every custom kind in use has its CRD; the exporters keep their contract; the NetworkPolicies cover every pod, the staging-e2e ones included; Gateway API $(printf '%s\n' "$gateway_tags" | awk 'NR == 1 { print $2 }') everywhere; $summary"
+  pass charts "$(printf '%s\n' "$report" | paste -sd ',' - | sed 's/,/, /g'); every custom kind in use has its CRD; the exporters keep their contract; the NetworkPolicies cover every pod; Gateway API $(printf '%s\n' "$gateway_tags" | awk 'NR == 1 { print $2 }') everywhere; $summary"
 }
 
 gateway_api_tags() {
@@ -285,7 +281,7 @@ pss() {
   local out region renders=()
   mkdir -p "$work/pss"
   for region in "${regions[@]}"; do renders+=("$work/$region.yaml"); done
-  python3 - "$work/pss/pods.yaml" "${renders[@]}" "$deploy_dir"/staging-e2e/*.yaml <<'PY' || fail pss "could not collect the pod templates of the region renders and deploy/staging-e2e"
+  python3 - "$work/pss/pods.yaml" "${renders[@]}" <<'PY' || fail pss "could not collect the pod templates of the region renders"
 import pathlib
 import sys
 
@@ -308,9 +304,9 @@ PY
   if ! out=$(docker run --rm -v "$harness:/harness:ro" -v "$work/pss:/pss:ro" "$KYVERNO_IMAGE" \
     apply /harness/pss-restricted.yaml --resource /pss/pods.yaml --remove-color 2>&1); then
     echo "$out" >&2
-    fail pss "a pod that runs in danteplanner, or one of deploy/staging-e2e, violates the restricted Pod Security Standard (listed above); the namespace refuses it"
+    fail pss "a pod that runs in danteplanner violates the restricted Pod Security Standard (listed above); the namespace refuses it"
   fi
-  pass pss "$(printf '%s\n' "$out" | awk '/^pass:/ { sub(/ +$/, ""); print; exit }') at restricted, for every pod in danteplanner and every staging-e2e pod ($KYVERNO_IMAGE)"
+  pass pss "$(printf '%s\n' "$out" | awk '/^pass:/ { sub(/ +$/, ""); print; exit }') at restricted, for every pod in danteplanner ($KYVERNO_IMAGE)"
 }
 
 schema() {

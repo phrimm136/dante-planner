@@ -100,7 +100,7 @@ script → `secrets` values → pods.
 
 **`rds` adopts an existing `danteplanner/rds/master-password` by name.** It imports the container
 through a lookup, so in a fresh account, where nothing creates it, the `rds` plan fails. This edge
-goes when the import and the lookup are removed after both environments have taken the import.
+goes when the import and the lookup are removed after production has taken the import.
 
 **The organization trail's destination is built by a different stack, in a different account.**
 `organization` computes the bucket name from the account it vended rather than reading it, so a
@@ -127,9 +127,6 @@ account-bound value. `ops tf plan <stack>` passes the file of the env it plans u
 stack declares `aws_account_id`, the selected profile's `sso_account_id`. For such a stack it refuses
 `-var-file`, and `-var` for a variable the settings file assigns or for `aws_account_id`, so each
 variable has one source; a `-var` for any other variable, a per-run value, passes.
-
-Staging's `gitops_target_revision` is not tracked: the staging rehearsal takes it as a dispatch
-input, defaulting to the ref it runs from.
 
 Every other `*.tfvars` is gitignored. Each other stack ships a tracked `environment.tfvars.example`
 or `account.tfvars.example`; the auto-loaded name `terraform.tfvars` is not used anywhere.

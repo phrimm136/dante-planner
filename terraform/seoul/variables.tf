@@ -63,12 +63,6 @@ variable "aws_account_id" {
   }
 }
 
-variable "backend_ecr_account_id" {
-  description = "Account owning the backend ECR registry. Empty = the account this stack is applied into."
-  type        = string
-  default     = ""
-}
-
 
 # Mirrors terraform/oregon so both regions expose the same knobs. Values stay per-region
 # where the topology is deliberately asymmetric; the point is that a divergence must now be

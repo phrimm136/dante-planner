@@ -6,7 +6,7 @@ epic: none · pr: none
   REJECTED: ignoring both attributes and replacing by hand with `-replace` — a boot-script fix then plans clean, applies clean and reaches no node, with nothing that says so, and the replacement leaves no reviewed change behind.
   REJECTED: replacing an instance whenever its boot script changes — both control planes already differ from the code, so every region apply would carry their replacement.
   REJECTED: pinning the image id in a variable — the bump still replaces both instances in the apply that carries it, and an image id differs per region.
-  REJECTED: `prevent_destroy` on the pet instances — the lifecycle block takes no variable, and the same module is torn down at the end of every staging rehearsal.
+  REJECTED: `prevent_destroy` on the pet instances — the lifecycle block takes no variable, so it would also block the fleet stacks' destroy-and-rebuild, which carries no data the stack cannot rebuild.
   INVARIANT: a plan of a region stack replaces a pet instance only for a raised generation number, one instance per number — the lifecycle block on each instance; creating the generation resources replaces nothing and raising one number replaces one resource, both observed in a plan.
   INVARIANT: a pet that runs an older boot script than the code holds is named in every plan — the `check` block beside the generation resources warns per instance; a warning does not stop an apply.
   NON-GOAL: a warning for an older image — every pin bump would warn until each pet's number is raised; an instance's launch time is the record.

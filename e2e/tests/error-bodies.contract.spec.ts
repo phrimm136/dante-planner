@@ -5,7 +5,6 @@ import { ProblemSchema } from '@/lib/problem'
 import { authHeaders } from '../src/auth'
 import { dropPlanner, seedPublishedPlanner } from '../src/plannerFixture'
 import { closeSeedPool, createUser, deleteUser } from '../src/seed'
-import { ACCESS_HEADERS } from '../src/staging'
 
 // Every error body the client can meet is parsed with the schema the client itself parses it
 // with, so a filter or advice that answers in some other shape fails here rather than in a
@@ -79,7 +78,7 @@ test('the stream open past the window is refused as a rate limit', async ({ requ
   const streamPath = `/api/planner/${owner.plannerId}/comments/events`
   // One bucket per client, and an absent device cookie is minted fresh per request: a fixed one
   // spends a bucket of this test's own.
-  const headers = { ...ACCESS_HEADERS, ...STREAM_HEADERS, Cookie: `deviceId=${randomUUID()}` }
+  const headers = { ...STREAM_HEADERS, Cookie: `deviceId=${randomUUID()}` }
   const aborter = new AbortController()
 
   try {

@@ -48,7 +48,6 @@ principle without a corresponding entry is an untested claim rather than a settl
 | File | Operation |
 |---|---|
 | `runbooks/backend-image-rollback.md` | Reverting a bad backend release through the deploy pipeline |
-| `runbooks/cloudflare-state-per-env.md` | Moving the prod Cloudflare state into the prod bucket's default workspace |
 | `runbooks/environment-setup.md` | Standing up a working environment from scratch |
 | `runbooks/etcd-snapshot-repair.md` | Turning on the etcd snapshot schedule of a running control plane |
 | `runbooks/prod-account-rewire.md` | Preparing the vended prod account to receive production |
@@ -56,7 +55,6 @@ principle without a corresponding entry is an untested claim rather than a settl
 | `runbooks/redis-auth-password-rollout.md` | Shipping an auth Redis change without cutting its clients off |
 | `runbooks/schema-decomposition-migration.md` | The stop-the-world schema window |
 | `runbooks/secrets-consolidation.md` | Moving the secrets to one bundle per credential set, and retiring the old containers |
-| `runbooks/staging-e2e-park-report.md` | Where the staging end-to-end loop was parked, and what resuming it needs |
 
 ## Legacy
 
