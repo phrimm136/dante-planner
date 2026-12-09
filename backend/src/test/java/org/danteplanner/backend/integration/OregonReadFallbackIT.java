@@ -11,17 +11,16 @@ import io.micrometer.core.instrument.Timer;
 import jakarta.servlet.http.Cookie;
 import java.io.IOException;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.LockSupport;
 import org.danteplanner.backend.auth.token.JwtTokenService;
 import org.danteplanner.backend.config.TestConfig;
 import org.danteplanner.backend.planner.dto.UpsertPlannerRequest;
+import org.danteplanner.backend.shared.config.ReadSourceHealthProbe;
 import org.danteplanner.backend.shared.config.ReadSourceProperties;
 import org.danteplanner.backend.shared.config.ReadSourceSelector;
 import org.danteplanner.backend.shared.config.ReadSourcesConfig;
 import org.danteplanner.backend.shared.freshness.FreshnessReadGuard;
 import org.danteplanner.backend.support.AuthCookies;
-import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.ProbeRounds;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
@@ -64,8 +63,7 @@ class OregonReadFallbackIT {
 
     private static final int BREAKER_WINDOW = 2;
 
-    private static final long RELAPSE_WINDOW_MS = 6_000L;
-    private static final long READ_INTERVAL_MS = 250L;
+    private static final int READS_AFTER_THE_REOPENING = 4;
 
     private static final String BREAKER_STATE_GAUGE = "resilience4j.circuitbreaker.state";
 
@@ -86,6 +84,9 @@ class OregonReadFallbackIT {
 
     @Autowired
     private ReadSourceSelector readSourceSelector;
+
+    @Autowired
+    private ReadSourceHealthProbe readSourceHealthProbe;
 
     private CircuitBreaker primaryReadBreaker;
 
@@ -249,15 +250,24 @@ class OregonReadFallbackIT {
             awaitBreaker(CircuitBreaker.State.CLOSED);
 
             cutThePrimary();
-            long relapseEnd = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RELAPSE_WINDOW_MS);
-            while (System.nanoTime() < relapseEnd) {
-                mockMvc.perform(get("/api/planner/md/" + plannerId).cookie(session.auth(), session.device()))
-                        .andExpect(status().isOk());
-                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(READ_INTERVAL_MS));
+            ProbeRounds.run(readSourceHealthProbe, ReadSourceProperties.PROBE_FAILURE_THRESHOLD - 1);
+            assertThat(primaryReadBreaker.getState()).isEqualTo(CircuitBreaker.State.CLOSED);
+            ProbeRounds.run(readSourceHealthProbe, 1);
+            assertThat(primaryReadBreaker.getState())
+                    .as("the probe round reaching the failure threshold reopens the breaker")
+                    .isEqualTo(CircuitBreaker.State.OPEN);
+            for (int read = 0; read < READS_AFTER_THE_REOPENING; read++) {
+                ProbeRounds.run(readSourceHealthProbe, 1);
+                readStaysUp(session, plannerId);
             }
         } finally {
             restoreThePrimary();
         }
+    }
+
+    private void readStaysUp(Session session, UUID plannerId) throws Exception {
+        mockMvc.perform(get("/api/planner/md/" + plannerId).cookie(session.auth(), session.device()))
+                .andExpect(status().isOk());
     }
 
     private void writePrimaryOnlyTitle(Session session, UUID plannerId) throws Exception {
@@ -278,7 +288,8 @@ class OregonReadFallbackIT {
     }
 
     private void awaitBreaker(CircuitBreaker.State expected) {
-        Hang.until(() -> primaryReadBreaker.getState() == expected, "the probe moving the breaker to " + expected);
+        ProbeRounds.until(readSourceHealthProbe, () -> primaryReadBreaker.getState() == expected,
+                "the probe moving the breaker to " + expected);
     }
 
     private String readTitle(Session session, UUID plannerId) throws Exception {

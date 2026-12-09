@@ -6,7 +6,8 @@ import java.util.stream.Collectors;
 
 import org.danteplanner.backend.shared.redis.RedisRole;
 import org.danteplanner.backend.shared.redis.RedisRoleHealth;
-import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.shared.redis.RedisRoleProbe;
+import org.danteplanner.backend.support.ProbeRounds;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -17,8 +18,8 @@ final class MarkerSourceBreakers {
     private MarkerSourceBreakers() {
     }
 
-    static void awaitOpen(RedisRoleHealth health) {
-        Hang.until(() -> allAvailable(health, false),
+    static void awaitOpen(RedisRoleProbe probe, RedisRoleHealth health) {
+        ProbeRounds.until(probe, () -> allAvailable(health, false),
                 "the Redis role probe opening both marker-source role breakers during the auth Redis cut");
     }
 

@@ -1,0 +1,158 @@
+id: support-reads-back-where-it-wrote
+valid:
+  - |
+    class StoredRows {
+      static Row save(PlatformTransactionManager transactions, RowRepository repository, JdbcOperations jdbc) {
+        jdbc.update("INSERT INTO rows (id) VALUES (1)");
+        return new TransactionTemplate(transactions).execute(status -> repository.findById(1L).orElseThrow());
+      }
+    }
+  - |
+    class StoredRows {
+      static void touch(PlatformTransactionManager transactions, RowRepository repository, JdbcTemplate jdbc) {
+        TransactionTemplate readWrite = new TransactionTemplate(transactions);
+        readWrite.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        jdbc.batchUpdate("UPDATE rows SET seen = 1");
+        readWrite.executeWithoutResult(status -> repository.findAllByIdIn(List.of(1L)));
+      }
+    }
+  - |
+    class StoredRows {
+      static long save(JdbcOperations jdbc) {
+        jdbc.update("INSERT INTO rows (id) VALUES (1)");
+        return jdbc.queryForObject("SELECT COUNT(*) FROM rows", Long.class);
+      }
+    }
+  - |
+    class StoredRows {
+      static Row read(RowRepository repository) {
+        return repository.findById(1L).orElseThrow();
+      }
+    }
+  - |
+    class StoredRows {
+      static Row save(RowCache cache, RowRepository repository) {
+        cache.update(1L);
+        return repository.findById(1L).orElseThrow();
+      }
+    }
+  - |
+    class StoredRows {
+      static long save(JdbcOperations jdbc, List<Long> ids) {
+        jdbc.update("INSERT INTO rows (id) VALUES (1)");
+        return ids.stream().findFirst().orElseThrow();
+      }
+    }
+  - |
+    class StoredRows {
+      static Option<UserSummary> save(JdbcOperations jdbc, FakeUsers users) {
+        jdbc.update("INSERT INTO users (id) VALUES (1)");
+        return users.findActiveById(1L);
+      }
+    }
+invalid:
+  - |
+    class StoredRows {
+      static Row save(RowRepository repository, JdbcOperations jdbc) {
+        jdbc.update("INSERT INTO rows (id) VALUES (1)");
+        return repository.findById(1L).orElseThrow();
+      }
+    }
+  - |
+    class StoredRows {
+      private JdbcTemplate primaryJdbcTemplate;
+
+      Row save(RowRepository repository) {
+        primaryJdbcTemplate.update("INSERT INTO rows (id) VALUES (1)");
+        return repository.findById(1L).orElseThrow();
+      }
+    }
+  - |
+    class StoredRows {
+      private final NamedParameterJdbcTemplate rows;
+      private final RowRepository repository;
+
+      Row save() {
+        rows.batchUpdate("INSERT INTO rows (id) VALUES (:id)", batch);
+        return repository.getReferenceById(1L);
+      }
+    }
+  - |
+    class StoredRows {
+      static Optional<Row> save(RowRepository repository, JdbcTemplate jdbc) {
+        jdbc.update("INSERT INTO rows (id) VALUES (1)");
+        return Optional.of(1L).flatMap(id -> repository.findById(id));
+      }
+    }
+  - |
+    class StoredRows {
+      static Row save(RowRepository repository, JdbcOperations primaryJdbcTemplate) {
+        Row row = repository.findByName("a").orElseThrow();
+        primaryJdbcTemplate.update("UPDATE rows SET seen = 1 WHERE id = ?", row.id());
+        return row;
+      }
+    }
+  - |
+    class StoredRows {
+      static Row save(PlatformTransactionManager tm, RowRepository repository, JdbcOperations jdbc) {
+        TransactionTemplate t = new TransactionTemplate(tm);
+        t.setReadOnly(true);
+        jdbc.update("INSERT INTO rows (id) VALUES (1)");
+        return t.execute(s -> repository.findById(1L).orElseThrow());
+      }
+    }
+  - |
+    class StoredRows {
+      static Row save(PlatformTransactionManager tm, RowRepository repository, JdbcOperations jdbc) {
+        TransactionTemplate t = new TransactionTemplate(tm);
+        t.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
+        jdbc.update("INSERT INTO rows (id) VALUES (1)");
+        return t.execute(s -> repository.findById(1L).orElseThrow());
+      }
+    }
+  - |
+    class StoredRows {
+      static Row save(TransactionTemplate transactions, RowRepository repository, JdbcOperations jdbc) {
+        jdbc.update("INSERT INTO rows (id) VALUES (1)");
+        return transactions.execute(s -> repository.findById(1L).orElseThrow());
+      }
+    }
+  - |
+    class StoredRows {
+      static Row save(PlatformTransactionManager tm, RowRepository repository, JdbcOperations jdbc) {
+        jdbc.update("INSERT INTO rows (id) VALUES (1)");
+        return new TransactionTemplate(tm, readOnlyDefinition).execute(s -> repository.findById(1L).orElseThrow());
+      }
+    }
+  - |
+    class StoredRows {
+      static void save(Executor executor, RowRepository repository, JdbcOperations jdbc) {
+        jdbc.update("INSERT INTO rows (id) VALUES (1)");
+        executor.execute(() -> repository.findById(1L).orElseThrow());
+      }
+    }
+  - |
+    class StoredRows {
+      static Row save(DataSource dataSource, RowRepository repository) {
+        new JdbcTemplate(dataSource).update("INSERT INTO rows (id) VALUES (1)");
+        return repository.findById(1L).orElseThrow();
+      }
+    }
+  - |
+    class StoredRows {
+      static Row save(DataSource dataSource, RowRepository repository) {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("INSERT INTO rows (id) VALUES (1)");
+        return repository.findById(1L).orElseThrow();
+      }
+    }
+  - |
+    class StoredRows {
+      private final RowRepository repository;
+      private final JdbcTemplate jdbc;
+
+      Row save() {
+        jdbc.update("INSERT INTO rows (id) VALUES (1)");
+        return this.repository.findById(1L).orElseThrow();
+      }
+    }

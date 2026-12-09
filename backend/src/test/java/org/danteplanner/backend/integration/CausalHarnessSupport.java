@@ -28,8 +28,10 @@ import org.testcontainers.toxiproxy.ToxiproxyContainer;
 
 import org.danteplanner.backend.shared.redis.RedisRole;
 import org.danteplanner.backend.shared.redis.RedisRoleHealth;
+import org.danteplanner.backend.shared.redis.RedisRoleProbe;
 import org.danteplanner.backend.support.Hang;
 import org.danteplanner.backend.support.PlannerSeeds;
+import org.danteplanner.backend.support.ProbeRounds;
 
 
 /**
@@ -191,6 +193,9 @@ abstract class CausalHarnessSupport {
     @Autowired
     private RedisRoleHealth roleHealth;
 
+    @Autowired
+    protected RedisRoleProbe redisRoleProbe;
+
     protected ReplicationControl replicationControl;
 
     protected ToxiproxyControl toxiproxyControl;
@@ -224,7 +229,7 @@ abstract class CausalHarnessSupport {
         toxiproxyControl.restoreOregonPrimary();
         releaseAuthRedisReplicaAcks();
         healAuthLocal();
-        Hang.until(() -> HARNESS_ROLES.stream().allMatch(roleHealth::isAvailable),
+        ProbeRounds.until(redisRoleProbe, () -> HARNESS_ROLES.stream().allMatch(roleHealth::isAvailable),
                 "this context's probe closing the breakers of the Redis roles the harness serves");
     }
 

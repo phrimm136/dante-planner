@@ -103,7 +103,7 @@ class RestrictionRaceIT extends ExclusiveDatabaseSupport {
         User author = TestDataFactory.createTestUser(userRepository, "restriction-race-author@example.com");
         reader = TestDataFactory.createTestUser(userRepository, "restriction-race-reader@example.com");
         planner = TestDataFactory.createTestPlanner(plannerSeeds, author, true);
-        comment = StoredComments.save(commentRepository, jdbc,
+        comment = StoredComments.save(transactionManager, commentRepository, jdbc,
                 new PlannerComment(planner.id(), author.getId(), null, 0), "a comment to engage with");
     }
 

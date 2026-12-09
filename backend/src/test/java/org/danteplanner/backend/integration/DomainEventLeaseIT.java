@@ -150,7 +150,7 @@ class DomainEventLeaseIT extends ExclusiveDatabaseSupport {
     }
 
     private PlannerComment liveComment() {
-        return StoredComments.save(commentRepository, jdbcTemplate,
+        return StoredComments.save(transactionManager, commentRepository, jdbcTemplate,
                 new PlannerComment(planner.id(), commenter.getId(), null, 0), "A leased comment");
     }
 

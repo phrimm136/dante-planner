@@ -9,6 +9,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import org.danteplanner.backend.comment.entity.PlannerComment;
 import org.danteplanner.backend.comment.repository.PlannerCommentRepository;
@@ -21,8 +23,8 @@ public final class StoredComments {
     private StoredComments() {
     }
 
-    public static PlannerComment save(PlannerCommentRepository repository, JdbcOperations jdbc,
-            PlannerComment comment, String content) {
+    public static PlannerComment save(PlatformTransactionManager transactions, PlannerCommentRepository repository,
+            JdbcOperations jdbc, PlannerComment comment, String content) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement statement = connection.prepareStatement(INSERT, Statement.RETURN_GENERATED_KEYS);
@@ -40,7 +42,7 @@ public final class StoredComments {
         long id = Objects.requireNonNull(keys.getKey()).longValue();
         jdbc.update("INSERT INTO planner_comment_content (comment_id, content) VALUES (?, ?)", id, content);
         jdbc.update("INSERT INTO planner_comment_stats (comment_id) VALUES (?)", id);
-        return repository.findById(id).orElseThrow();
+        return new TransactionTemplate(transactions).execute(status -> repository.findById(id).orElseThrow());
     }
 
     public static void split(JdbcOperations jdbc, Long commentId) {

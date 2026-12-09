@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
@@ -82,6 +83,9 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
 
     @Autowired
     private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Autowired
     private MockMvc mockMvc;
@@ -237,7 +241,7 @@ class RestrictedModeratorAuthorityIT extends SharedMySqlContainerSupport {
 
     @Test
     void deleteComment_WhenActorBanned_Returns403AndCommentSurvives() throws Exception {
-        PlannerComment comment = StoredComments.save(plannerCommentRepository, new JdbcTemplate(dataSource), new PlannerComment(
+        PlannerComment comment = StoredComments.save(transactionManager, plannerCommentRepository, new JdbcTemplate(dataSource), new PlannerComment(
                 planner.id(), owner.getId(), null, 0), "A comment to be moderated");
         ban(moderator);
 

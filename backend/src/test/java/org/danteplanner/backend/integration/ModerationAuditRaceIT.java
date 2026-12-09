@@ -68,7 +68,7 @@ class ModerationAuditRaceIT extends ExclusiveDatabaseSupport {
         author = TestDataFactory.createTestUser(userRepository, "audit-race-author@example.com");
         moderator = TestDataFactory.createModerator(userRepository, "audit-race-moderator@example.com");
         StoredPlanner planner = TestDataFactory.createTestPlanner(plannerSeeds, author, true);
-        comment = StoredComments.save(commentRepository, jdbc,
+        comment = StoredComments.save(transactionManager, commentRepository, jdbc,
                 new PlannerComment(planner.id(), author.getId(), null, 0), "a comment both will delete");
     }
 

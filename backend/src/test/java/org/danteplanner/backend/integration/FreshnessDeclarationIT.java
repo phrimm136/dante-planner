@@ -872,7 +872,7 @@ class FreshnessDeclarationIT extends ReplicaRoutingHarnessSupport {
     }
 
     private PlannerComment insertComment(UUID plannerId, Long authorId) {
-        return StoredComments.save(commentRepository, primaryJdbcTemplate,
+        return StoredComments.save(transactionManager, commentRepository, primaryJdbcTemplate,
                 new PlannerComment(plannerId, authorId, null, 0), "freshness dispatch");
     }
 

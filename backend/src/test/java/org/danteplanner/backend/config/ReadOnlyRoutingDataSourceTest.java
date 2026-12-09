@@ -273,7 +273,9 @@ class ReadOnlyRoutingDataSourceTest {
         TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
         ReadSourceSelector.skip(seoul.sources().getFirst());
 
-        assertThat(routing.getConnection()).isSameAs(primaryReadConnection);
+        routing.getConnection().close();
+
+        verify(primaryReadConnection).close();
         verify(primary, never()).getConnection();
         verify(replicaPool, never()).getConnection();
         assertThat(ChosenReadSource.source().map(ReadSourceSelector.Source::name)).isEqualTo(new Option.Some<>(ReadSourceProperties.PRIMARY));
@@ -285,7 +287,9 @@ class ReadOnlyRoutingDataSourceTest {
         ReadOnlyRoutingDataSource routing = routing(capturing(primary), oregonSelector());
         TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
 
-        assertThat(routing.getConnection()).isSameAs(primaryConnection);
+        routing.getConnection().close();
+
+        verify(primaryConnection).close();
         assertThat(ChosenReadSource.source().map(ReadSourceSelector.Source::name)).isEqualTo(new Option.Some<>(ReadSourceProperties.PRIMARY));
     }
 

@@ -24,8 +24,8 @@ import org.danteplanner.backend.shared.redis.RedisRoleHealth;
 import org.danteplanner.backend.shared.redis.RedisRoleProbe;
 import org.danteplanner.backend.shared.redis.RoleOutages;
 import org.danteplanner.backend.support.Elapsed;
-import org.danteplanner.backend.support.Hang;
 import org.danteplanner.backend.support.LogCapture;
+import org.danteplanner.backend.support.ProbeRounds;
 import org.danteplanner.backend.support.RedisEndpoints;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,10 +36,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import(TestConfig.class)
 class RedisRoleOutageIT extends CausalHarnessSupport {
 
-    private static final String PROBE_THREAD = "redis-role-probe-1";
-
-    private static final Duration OPEN_BOUND = RedisRoleProbe.PROBE_INTERVAL.plus(RedisRoleProbe.PROBE_TIMEOUT)
-            .multipliedBy(RedisRoleProbe.FAILURE_THRESHOLD);
+    private static final Duration OPEN_BOUND =
+            RedisRoleProbe.PROBE_TIMEOUT.multipliedBy(RedisRoleProbe.FAILURE_THRESHOLD);
 
     @Autowired
     private RedisRoleHealth roleHealth;
@@ -50,20 +48,23 @@ class RedisRoleOutageIT extends CausalHarnessSupport {
     @Test
     void authLocalRole_WhenItsRouteBlackholesThenHeals_OpensWithinTheProbeBoundClosesAgainAndLeavesAuthClosed()
             throws IOException {
-        Hang.until(() -> roleHealth.isAvailable(RedisRole.AUTH_LOCAL) && roleHealth.isAvailable(RedisRole.AUTH),
+        ProbeRounds.until(redisRoleProbe,
+                () -> roleHealth.isAvailable(RedisRole.AUTH_LOCAL) && roleHealth.isAvailable(RedisRole.AUTH),
                 "auth and auth-local answering their probes before the cut");
         List<CircuitBreaker.StateTransition> authTransitions = RoleOutages.transitionsFrom(roleHealth, RedisRole.AUTH);
-        try (LogCapture capture = LogCapture.onThread(PROBE_THREAD, RedisRoleProbe.class)) {
+        try (LogCapture capture = LogCapture.onThisThread(RedisRoleProbe.class)) {
             Elapsed sinceCut = Elapsed.start();
             blackholeAuthLocal();
             try {
-                Hang.until(() -> !roleHealth.isAvailable(RedisRole.AUTH_LOCAL), "the probe opening redis-auth-local");
+                ProbeRounds.run(redisRoleProbe, RedisRoleProbe.FAILURE_THRESHOLD);
                 sinceCut.isWithin(OPEN_BOUND);
+                assertThat(roleHealth.isAvailable(RedisRole.AUTH_LOCAL)).isFalse();
                 assertThat(roleHealth.isAvailable(RedisRole.AUTH)).isTrue();
             } finally {
                 healAuthLocal();
             }
-            Hang.until(() -> roleHealth.isAvailable(RedisRole.AUTH_LOCAL), "the probe closing redis-auth-local");
+            ProbeRounds.until(redisRoleProbe, () -> roleHealth.isAvailable(RedisRole.AUTH_LOCAL),
+                    "the probe closing redis-auth-local");
 
             assertThat(transitionsOf(capture.events(), RedisRole.AUTH_LOCAL)).isNotEmpty();
             assertThat(authTransitions).isEmpty();
