@@ -35,19 +35,8 @@ variable "security_accounts" {
   }
 }
 
-variable "nonprod_accounts" {
-  description = "Account name to root email for the non-production unit. Unlike the security accounts these sit under the workloads hierarchy, so they inherit its guardrails."
-  type        = map(string)
-  default     = {}
-
-  validation {
-    condition     = alltrue([for e in values(var.nonprod_accounts) : can(regex("^[^@]+@[^@]+\\.[^@]+$", e))])
-    error_message = "each nonprod_accounts value must be an email address."
-  }
-}
-
 variable "prod_accounts" {
-  description = "Account name to root email for the production unit. Sits under the workloads hierarchy like the non-production accounts, so it inherits the same guardrails."
+  description = "Account name to root email for the production unit. Sits under the workloads hierarchy, so it inherits its guardrails."
   type        = map(string)
   default     = {}
 

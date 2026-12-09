@@ -2,9 +2,9 @@
 # it. Runs the OAuth stub IdP beside the app, enables GTID session tracking so a
 # write's GTID can be captured, and wires the single-region routing flags. The
 # backend trusts the repo test keypair through docker-compose.local.yml's /app/keys mount, and the
-# suites sign with the same pair (E2E_STAGING_KEY_FILE). The authorize URL is
+# suites sign with the same pair (E2E_KEY_FILE). The authorize URL is
 # browser-facing (host port), while the token/userinfo URLs are container-facing (service
-# DNS) — the same split staging uses.
+# DNS).
 services:
   mysql:
     ports:
@@ -18,14 +18,14 @@ services:
 
   backend:
     environment:
-      GOOGLE_OAUTH_CLIENT_ID: staging-stub
+      GOOGLE_OAUTH_CLIENT_ID: oauth-stub
       GOOGLE_OAUTH_CLIENT_SECRET: ${STUB_CLIENT_SECRET}
       GOOGLE_OAUTH_REDIRECT_URI: http://localhost/api/auth/google/callback
       GOOGLE_OAUTH_AUTHORIZE_URL: http://localhost:3000/auth
       GOOGLE_OAUTH_TOKEN_URL: http://oauth-stub:3000/token
       GOOGLE_OAUTH_USER_INFO_URL: http://oauth-stub:3000/userinfo
       GOOGLE_OAUTH_JWKS_URI: http://oauth-stub:3000/jwks
-      GOOGLE_OAUTH_ISSUER: https://idp-staging.dante-planner.com
+      GOOGLE_OAUTH_ISSUER: https://idp-stub.dante-planner.com
       # Single-region stand-in for Seoul: the stamp filter registers on this flag alone, and the
       # "replica" is the same server, which is enough to exercise capture.
       #
@@ -52,7 +52,7 @@ services:
       - ./e2e/stub:/app:ro
       - ./backend/src/test/resources/test-keys:/keys:ro
     environment:
-      CLIENT_ID: staging-stub
+      CLIENT_ID: oauth-stub
       CLIENT_SECRET: ${STUB_CLIENT_SECRET}
       ID_TOKEN_KEY_FILE: /keys/private_key.pem
     ports:

@@ -6,7 +6,7 @@ import { producesRequest } from '../src/gestures'
 import { seedLocalPlanner } from '../src/localPlanner'
 import { browserPlannerPayload } from '../src/plannerContent'
 import { closeSeedPool, createUser, deleteUser, type SeededUser } from '../src/seed'
-import { OREGON_API } from '../src/staging'
+import { OREGON_API } from '../src/endpoints'
 
 // The 409 the client is built around, driven end to end: a manual save presenting a version the
 // server has moved past opens ConflictResolutionDialog, and each choice must land on the wire

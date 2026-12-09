@@ -11,8 +11,6 @@ RDS_SEOUL_INSTANCE="danteplanner-mysql-seoul"
 RDS_MASTER_USER="admin"
 
 SECRET_RDS_MASTER_PASSWORD="danteplanner/rds/master-password"
-SECRET_STAGING_E2E_ENDPOINTS="danteplanner/staging/e2e-endpoints"
-SECRET_JWT_BUNDLE="danteplanner/jwt/material"
 SECRET_GRAFANA_BUNDLE="danteplanner/grafana/cloud"
 SECRET_MYSQLD_EXPORTER_BUNDLE="danteplanner/mysqld-exporter/dsn"
 SECRET_RDS_READONLY_BUNDLE="danteplanner/rds/readonly"

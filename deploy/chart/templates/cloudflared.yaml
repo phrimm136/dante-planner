@@ -79,8 +79,8 @@ spec:
           volumeMounts:
             # origin_ca_pool_path in terraform/cloudflare: the CA cloudflared verifies traefik-edge
             # against. NOT the Authenticated Origin Pull CA, which Traefik trusts in the opposite
-            # direction. The pool holds the origin-tls leaf itself (a Cloudflare Origin Certificate in
-            # prod, self-signed in staging): Go trusts a certificate found in the pool as a chain of one.
+            # direction. The pool holds the origin-tls leaf itself (a Cloudflare Origin
+            # Certificate): Go trusts a certificate found in the pool as a chain of one.
             - name: origin-ca
               mountPath: /etc/cloudflared
               readOnly: true

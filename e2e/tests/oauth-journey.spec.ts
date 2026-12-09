@@ -10,14 +10,14 @@ import {
   startFlow,
 } from '../src/oauth'
 import { closeSeedPool, deleteUser, findUserByEmail } from '../src/seed'
-import { APP_URL, SEOUL_API } from '../src/staging'
+import { APP_URL, SEOUL_API } from '../src/endpoints'
 
 // Login end to end against the stub IdP, then the refusals that only exist at HTTP level: a
 // browser cannot present a tampered state, a spent code, or a code minted under another
 // transaction, but an attacker can.
 //
 // Every callback here spends one token of the AUTH rate-limit bucket, which is keyed by client IP
-// and holds five per minute by default — staging raises rate-limit.auth.capacity for this suite.
+// and holds five per minute by default.
 
 test.describe.configure({ mode: 'default' })
 

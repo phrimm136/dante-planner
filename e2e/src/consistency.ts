@@ -3,7 +3,7 @@ import {
   LIVENESS_POLL_INTERVAL_MS,
   SAFETY_PROBE_INTERVAL_MS,
   SAFETY_WINDOW_MS,
-} from './staging'
+} from './endpoints'
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))

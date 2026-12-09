@@ -1,0 +1,15 @@
+# 606 production-is-the-first-environment
+epic: none · pr: none · supersedes: 035 @staging @hostnames, 035 @staging @hostnames @secrecy, 035 @staging @oauth, 035 @staging @spa, 035 @staging @drift, 035 @staging @stub, 035 @staging @availability, 036 @staging @environment, 036 @staging @blast-radius, 037 @deploy @edge, 037 @ops @rehearsal, 037 @testing @regions, 597 @cloudflare @bots, 597 @cloudflare @staging
+
+## Decisions
+- @environments @verification — No staging environment exists: there is no standing staging edge, no staging rehearsal and no staging account in use, and a change is first tried in production. Verification before production is PR Gate on the local two-region rig (the contract and app suites against the compose stack and its stub issuer, and the infra suite holding the replica's applier to prove a marked read skips the replica), and the production deploy is the first run on the real edge and in AWS. No lane used the staging environment: the deploy pipeline's edge gate and the infrastructure lane's edge suites were both disabled, and the dispatch-only rehearsal never ran. Re-check [manual]: `gh run list -w staging-rehearsal.yml` in the history of the deleted workflow lists no run, and no workflow under `.github/workflows` names an `environment: staging`.
+  REJECTED: a standing staging edge, reached by CI through Super Bot Fight Mode and a skip rule for Access service tokens — a second set of hostnames, Access applications, a service token and a zone-wide bot setting to keep up for a lane that never ran green.
+  REJECTED: a dispatch-only 1:1 rehearsal of production in its own account — it never ran, and the AWS-only changes it would have covered, a control-plane or data-node replacement, are instead made to keep the old node until the new one is proven, so the rollback is the old node itself.
+  INVARIANT: no workflow assumes a staging environment — unenforced.
+  Re-check [absent]: `rg -n 'environment: staging' .github/workflows`
+  NON-GOAL: testing geo steering — a client's region is derived by the edge from its connection, and the local rig has no edge.
+- @environments @oauth — The local rig's suites authenticate with the repository's test RS256 keypair and exercise the OAuth path against a stub issuer in the compose stack, leaving the real integration to the production deploy. Google's login page cannot be driven reliably by automated browsers, and Google will not produce the tampered-state and replayed-code cases on demand. Corollary of the sibling decision: the rig is the only place the suites run.
+- @environments @stub — The stub issuer mints unsigned id_tokens, which is sound only because the backend decodes claims from the token it received over its own connection to the issuer, and which means signature-verification regressions are invisible to these suites. Corollary of the oauth decision.
+
+## Takeaway
+- takeaway: an environment that no lane runs is not a safety net but upkeep; when the risky changes can carry their own rollback, try them where they matter and keep the old path until the new one is proven.

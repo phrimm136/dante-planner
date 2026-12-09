@@ -8,7 +8,6 @@
     "stack:down": "docker compose --project-directory .. -f ../docker-compose.yml -f ../docker-compose.local.yml -f ../docker-compose.e2e.yml -p limbusplanner down",
     "stack:logs": "docker compose --project-directory .. -p limbusplanner logs --tail=100 backend",
     "stack:up:rig": "bash ../scripts/ops/local-multiregion-up.sh",
-    "stack:up:edge": "docker compose --project-directory .. -f ../docker-compose.yml -f ../docker-compose.local.yml -f ../docker-compose.e2e.yml -f ../docker-compose.oauth-gtid.yml -f ../docker-compose.edge.yml -p limbusplanner up -d --build",
     "typecheck": "tsc --noEmit",
     "fmt": "oxfmt -c ../frontend/.oxfmtrc.json src tests global-setup.ts playwright.config.ts",
     "fmt:check": "oxfmt -c ../frontend/.oxfmtrc.json --check src tests global-setup.ts playwright.config.ts",

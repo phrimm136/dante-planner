@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, request as playwrightRequest } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
 import { RECOMMENDED_THRESHOLD } from '@/lib/constants'
 import { ProblemSchema } from '@/lib/problem'
@@ -9,10 +9,9 @@ import {
 import { NotificationInboxResponseSchema } from '@/shared/notifications/schemas/NotificationSchemas'
 import { createAuthenticatedApi } from '../src/auth'
 import { becomesTrue } from '../src/consistency'
-import { edgeContext } from '../src/edge'
 import { dropPlanner, seedPublishedPlanner, type PlannerFixture } from '../src/plannerFixture'
 import { closeSeedPool, createUser, deleteUser, type SeededUser } from '../src/seed'
-import { LIVENESS_DEADLINE_MS, SEOUL_API } from '../src/staging'
+import { LIVENESS_DEADLINE_MS, SEOUL_API } from '../src/endpoints'
 
 test.describe.configure({ timeout: 2 * LIVENESS_DEADLINE_MS + 30_000 })
 
@@ -51,7 +50,7 @@ test('the vote that crosses the threshold puts the planner on the recommended li
   try {
     owner = await seedPublishedPlanner(baseURL!, 'recommended-owner')
     const plannerId = owner.plannerId
-    reader = await edgeContext({ baseURL: SEOUL_API })
+    reader = await playwrightRequest.newContext({ baseURL: SEOUL_API })
     for (let i = 0; i < RECOMMENDED_THRESHOLD; i++) {
       const user = await createUser(`recommended-voter${i}`)
       voterUsers.push(user)

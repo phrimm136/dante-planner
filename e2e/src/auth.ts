@@ -1,73 +1,19 @@
-import { execFileSync } from 'node:child_process'
 import { createSign } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { ACCESS_HEADERS, APP_URL } from './staging'
+import { APP_URL } from './endpoints'
 import { request as playwrightRequest } from '@playwright/test'
 import type { BrowserContext, APIRequestContext } from '@playwright/test'
-
-// The deployed fleet verifies against the public half of this pair, sourced from the same bundle
-// (deploy/chart/templates/external-secret.yaml). Fetching it needs an AWS session the runner already holds.
-const JWT_SECRET_ID = process.env.E2E_JWT_SECRET_ID ?? 'danteplanner/jwt/material'
-const PRIVATE_KEY_PROPERTY = 'rs256_private_key'
-const AWS_PROFILE = process.env.E2E_AWS_PROFILE ?? 'staging-apply'
-const AWS_REGION = process.env.E2E_AWS_REGION ?? 'us-west-2'
 
 let cachedPrivateKey: string | undefined
 
 function privateKey(): string {
   if (cachedPrivateKey) return cachedPrivateKey
-
-  // A local run against compose has no reason to reach AWS, and expired SSO credentials must
-  // not be the thing that stops it; the file path is the escape hatch for that case only —
-  // against staging the key stays in Secrets Manager.
-  const keyFile = process.env.E2E_STAGING_KEY_FILE
-  if (keyFile) {
-    cachedPrivateKey = readFileSync(keyFile, 'utf8')
-    return cachedPrivateKey
+  const keyFile = process.env.E2E_KEY_FILE
+  if (!keyFile) {
+    throw new Error('E2E_KEY_FILE must name the private key the backend under test trusts')
   }
-
-  const secret = execFileSync(
-    'aws',
-    [
-      'secretsmanager',
-      'get-secret-value',
-      '--secret-id',
-      JWT_SECRET_ID,
-      '--profile',
-      AWS_PROFILE,
-      '--region',
-      AWS_REGION,
-      '--query',
-      'SecretString',
-      '--output',
-      'text',
-    ],
-    { encoding: 'utf8' },
-  )
-
-  let bundle: unknown
-  try {
-    bundle = JSON.parse(secret)
-  } catch {
-    throw new Error(`${JWT_SECRET_ID} is not a JSON bundle`)
-  }
-  const stored =
-    typeof bundle === 'object' && bundle !== null
-      ? (bundle as Record<string, unknown>)[PRIVATE_KEY_PROPERTY]
-      : undefined
-  if (typeof stored !== 'string') {
-    throw new Error(`${JWT_SECRET_ID} has no string '${PRIVATE_KEY_PROPERTY}' key`)
-  }
-
-  // A PEM stored with escaped newlines reads back as literal backslash-n, which createSign rejects
-  // with an opaque error rather than a parse failure.
-  const pem = stored.replace(/\\n/g, '\n')
-  if (!pem.includes('PRIVATE KEY')) {
-    throw new Error(`${JWT_SECRET_ID}.${PRIVATE_KEY_PROPERTY} is not a PEM private key`)
-  }
-
-  cachedPrivateKey = pem
-  return pem
+  cachedPrivateKey = readFileSync(keyFile, 'utf8')
+  return cachedPrivateKey
 }
 
 export const ACCESS_TOKEN_COOKIE = 'accessToken'
@@ -135,7 +81,7 @@ export async function createAuthenticatedApi(
   extraCookies = '',
 ): Promise<APIRequestContext> {
   // Callers pass the page's base, but /api lives on its own hostname wherever the SPA and
-  // API are split (staging, prod).
+  // API are split.
   // Only the SPA base is substituted: a caller naming a region-pinned API host means it.
   const apiBase =
     baseURL === process.env.E2E_BASE_URL ? (process.env.E2E_API_URL ?? baseURL) : baseURL
@@ -147,7 +93,6 @@ export async function createAuthenticatedApi(
   return playwrightRequest.newContext({
     baseURL: apiBase,
     extraHTTPHeaders: {
-      ...ACCESS_HEADERS,
       ...authHeaders(userId, role),
       Cookie: `${ACCESS_TOKEN_COOKIE}=${mintAccessToken(userId, role)}${cookieSuffix}`,
       Origin: APP_URL,

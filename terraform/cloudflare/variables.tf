@@ -1,7 +1,6 @@
 variable "cloudflare_api_token" {
   description = <<-EOT
-    Scoped API token: Tunnel edit, Load Balancer edit, DNS edit, Zone WAF edit, Bot Management
-    edit (the last two for security.tf, in the state that owns the zone). Custody in an untracked
+    Scoped API token: Tunnel edit, Load Balancer edit, DNS edit. Custody in an untracked
     the stack's var-file (see terraform/.gitignore) — never a default here.
   EOT
   type        = string
@@ -32,16 +31,6 @@ variable "api_hostname" {
   EOT
   type        = string
   default     = "api.dante-planner.com"
-}
-
-variable "compose_origin" {
-  description = <<-EOT
-    An origin that is not a fleet: every tunnel forwards here instead of to the traefik-edge Service
-    (regions.tf). Set only for the docker-compose edge test (docker-compose.edge.yml), whose
-    cloudflared runs in the compose network beside nginx; a fleet leaves it null.
-  EOT
-  type        = string
-  default     = null
 }
 
 variable "origin_server_name" {
@@ -88,52 +77,6 @@ variable "monitor_retries" {
   default     = 2
 }
 
-variable "enable_access" {
-  description = <<-EOT
-    Put Cloudflare Access in front of access_protected_hostnames. Mandatory for any environment
-    whose IdP is the stub: it authenticates whoever asks, so an unguarded hostname is an open
-    session factory. Left false for production, which fronts a real IdP and real users.
-  EOT
-  type        = bool
-  default     = false
-}
-
-variable "access_protected_hostnames" {
-  description = "Hostnames Access guards. Keep every non-production hostname here, the IdP's included."
-  type        = list(string)
-  default     = []
-}
-
-variable "access_allowed_email" {
-  description = "The operator address allowed to reach the guarded hostnames in a browser."
-  type        = string
-  default     = ""
-}
-
-variable "enable_load_balancer" {
-  description = <<-EOT
-    Create the monitor, the pools, and the load balancer. When false, api_hostname is served by
-    a plain proxied record pointing at the first default_pool_order region's tunnel — every
-    hostname still enters through a tunnel, but without the paid front door or its failover.
-  EOT
-  type        = bool
-  default     = true
-}
-
-variable "extra_ingress" {
-  description = <<-EOT
-    Region -> additional hostnames appended to that region's tunnel ingress ahead of the
-    catch-all. Each hostname also gets a proxied DNS record at that region's tunnel, which is
-    what makes it a deterministic region pin. A pin forwards to the region's own origin
-    (regions.tf); routing is carried by the per-entry Host header while SNI stays
-    origin_server_name, so the origin certificate never needs to name these hosts.
-  EOT
-  type = map(list(object({
-    hostname = string
-  })))
-  default = {}
-}
-
 variable "steering_region_pools" {
   description = <<-EOT
     Cloudflare region code -> ordered pool preference. The first entry serves; the rest are the
@@ -158,17 +101,6 @@ variable "default_pool_order" {
   default     = ["oregon", "seoul"]
 }
 
-variable "e2e_endpoints" {
-  description = <<-EOT
-    Environment-variable name -> URL, handed to the suites through Secrets Manager. Declared as a
-    variable so the deployed hostnames live only in an untracked tfvars: this repository is public
-    and the environment authenticates through a stub IdP, so naming a host in a committed file
-    publishes the way in.
-  EOT
-  type        = map(string)
-  default     = {}
-}
-
 variable "write_forwarding" {
   description = "Stage of the non-GET routing rule: off, probe (x-write-probe: 1 only), or all."
   type        = string
@@ -177,27 +109,4 @@ variable "write_forwarding" {
     condition     = contains(["off", "probe", "all"], var.write_forwarding)
     error_message = "write_forwarding must be off, probe, or all."
   }
-}
-
-variable "own_zone_security" {
-  description = <<-EOT
-    Whether this state holds the zone-level security settings in security.tf (Super Bot Fight
-    Mode and the custom-firewall entrypoint). The prod and staging states point at one zone, so
-    exactly one of them may set this; a second owner overwrites the first on every apply. The
-    entrypoint resource owns every rule in the phase, so rules added in the dashboard are deleted
-    by the next apply.
-  EOT
-  type        = bool
-  default     = false
-}
-
-variable "bot_skip_hostnames" {
-  description = <<-EOT
-    Staging hostnames whose requests carrying an Access service-token header skip Super Bot Fight
-    Mode, so the suites on a runner reach the origin. Declared as a variable for the reason
-    e2e_endpoints gives: a hostname named in a committed file publishes the way in. Empty creates
-    no custom-firewall rule.
-  EOT
-  type        = set(string)
-  default     = []
 }

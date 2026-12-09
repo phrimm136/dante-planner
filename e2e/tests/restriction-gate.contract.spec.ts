@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { createAuthenticatedApi } from '../src/auth'
 import { plannerPayload } from '../src/plannerContent'
 import { closeSeedPool, createUser, deleteUser, sql } from '../src/seed'
-import { OREGON_API } from '../src/staging'
+import { OREGON_API } from '../src/endpoints'
 
 // The upsert restriction gate: a banned or timed-out user writing to their
 // published planner is refused 403 before validation runs, so the restriction wins over any 409

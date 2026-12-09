@@ -50,8 +50,8 @@
   third-party code, and `build-push` holds `id-token: write`, the production environment,
   `STATIC_DEPLOY_KEY` and an AWS role. `build-jar` only reads a Gradle cache, the one PR Gate's
   `test-backend` saves on a push to `main`: GitHub documents cache access on the default branch as
-  read-only for a `workflow_run` run. Every other backend image build (staging-rehearsal,
-  window-schema-decomposition, PR Gate `build-backend`, local `stack:up`) passes no `JAR_STAGE`,
+  read-only for a `workflow_run` run. Every other backend image build (window-schema-decomposition,
+  PR Gate `build-backend`, local `stack:up`) passes no `JAR_STAGE`,
   so it compiles from source.
   PR Gate's e2e job also only reads that cache, by the same key: a cache key saves once, so a
   second writer that runs only bootJar would store a cache without the test dependencies that

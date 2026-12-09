@@ -649,16 +649,16 @@ jobs:
             '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' limbusplanner-mysql-1)" \
             >> "$GITHUB_ENV"
 
-      - name: Run contract and app suites
+      - name: Run contract, app and infra suites
         if: ${{ !cancelled() && steps.rig.outcome == 'success' && steps.e2e-install.outcome == 'success' }}
         env:
-          # Suites sign with the same test keypair the override mounts into the backend;
-          # without this, auth.ts falls back to Secrets Manager via a CLI profile no runner has.
-          E2E_STAGING_KEY_FILE: ${{ github.workspace }}/backend/src/test/resources/test-keys/private_key.pem
+          # Suites sign with the same test keypair the override mounts into the backend.
+          E2E_KEY_FILE: ${{ github.workspace }}/backend/src/test/resources/test-keys/private_key.pem
         run: |
           yarn --cwd e2e playwright install chromium
           yarn --cwd e2e test:contract
           yarn --cwd e2e test:app
+          yarn --cwd e2e test:infra
 
       - name: Dump backend logs
         if: failure()

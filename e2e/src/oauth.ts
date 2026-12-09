@@ -1,6 +1,6 @@
 import { request as playwrightRequest } from '@playwright/test'
 import { setCookieHeaders, setCookieValue } from './cookies'
-import { API_URL, IDP_URL } from './staging'
+import { API_URL, IDP_URL } from './endpoints'
 
 export const OAUTH_TX_COOKIE = 'oauth_tx'
 export const LOGIN_ERROR_PATH = '/?login=error'

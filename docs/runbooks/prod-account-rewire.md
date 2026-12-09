@@ -114,11 +114,11 @@ disappearing — means the copied state and the live resources disagree. Stop an
 ## 7. Deferred to cutover (checklist, not steps)
 
 - GitHub secrets: `AWS_PROVISIONER_ROLE_ARN` and `AWS_ACCOUNT_ID` flip to the prod account's
-  values when the fleets move; the staging role is untouched.
+  values when the fleets move.
 - ECR: repositories and the cross-region replication re-create in prod; `deploy-fleet.yml`
   resolves registries from the account secret, so the workflow itself does not change.
-- RDS: snapshot-share-and-restore into prod, rehearsed first (the staging rehearsal workflow
-  is the drill ground; its rollback is the management copy this runbook preserved).
+- RDS: snapshot-share-and-restore into prod; its rollback is the management copy this runbook
+  preserved.
 - Fleets: fresh `oregon`/`seoul` applies against `backend.prod.hcl`; ESO follows the fleet
   and reads the secrets copied in step 4.
 - Identity Center: the everyday profile holds the read-only Operator set, and writes run through
@@ -135,9 +135,8 @@ that reason expires the moment the migration is accepted.
 
 ## Role ARNs
 
-The provisioning role is `danteplanner-provisioner` in the staging account and
-`prod-provisioner` in prod (`terraform/iam-bootstrap` sets it per account tfvars file). The
-management account has none: it runs no fleet. An ARN naming a role
+The provisioning role is `prod-provisioner` in prod (`terraform/iam-bootstrap` sets it per account
+tfvars file). The management account has none: it runs no fleet. An ARN naming a role
 that does not exist fails `sts:AssumeRoleWithWebIdentity` with no CloudTrail record in any
 account, so run `aws iam get-role --role-name <name>` in the target account before putting an ARN
 into a secret or `~/.aws/config`.

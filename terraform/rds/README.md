@@ -7,7 +7,7 @@ It does **not** load data and does **not** run the cutover — those are operato
 ## Prereqs
 - A dedicated least-privilege **provisioning identity** assumed via STS (kept in private ops notes,
   not this repo). Confirm with `aws sts get-caller-identity` before applying.
-- The settings of each environment are tracked in `envs/<env>.tfvars` (`prod`, `staging`); change
+- The settings of each environment are tracked in `envs/<env>.tfvars` (`prod`); change
   them there, in a reviewed commit. `ops tf plan rds` passes that file and the selected profile's
   `sso_account_id` as `aws_account_id`. It refuses `-var-file`, and `-var` for a variable the file
   sets or for `aws_account_id`; a per-run value such as `-- -var apply_immediately=true` passes.

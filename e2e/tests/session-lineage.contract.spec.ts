@@ -10,7 +10,7 @@ import {
   startFlow,
 } from '../src/oauth'
 import { closeSeedPool, deleteUser, findUserByEmail } from '../src/seed'
-import { APP_URL, SEOUL_API } from '../src/staging'
+import { APP_URL, SEOUL_API } from '../src/endpoints'
 
 // The session after login: a live refresh token resurrects a
 // session and rotates, and logout revokes the whole family — after it, neither the access token

@@ -52,7 +52,7 @@ def stacks_without_s3_backend(repo_root):
                        for tracked_path in tracked_paths
                        if tracked_path.startswith(f"terraform/{stack_name}/") and tracked_path.count("/") == 2
                        and tracked_path.endswith(".tf"))]
-PROFILE_ACCOUNTS = {"prod": "111122223333", "staging": "444455556666", "mgmt": "777788889999"}
+PROFILE_ACCOUNTS = {"prod": "111122223333", "mgmt": "777788889999"}
 UNMAPPED_ID = "999988887777"
 FAKE_CONFIG_TEXT = "".join(f"[profile {profile_name}]\nsso_session = s\nsso_account_id = {account_id}\n\n"
                            for profile_name, account_id in PROFILE_ACCOUNTS.items())
@@ -192,8 +192,8 @@ class RepoCase(unittest.TestCase):
 
 class ParseTest(unittest.TestCase):
     def test_env_is_taken_anywhere_before_double_dash(self):
-        self.assertEqual(ops_cli.parse_request(["sql", "SELECT 1", "--env", "staging"]).env_name, "staging")
-        self.assertEqual(ops_cli.parse_request(["--env=staging", "logs", "q"]).env_name, "staging")
+        self.assertEqual(ops_cli.parse_request(["sql", "SELECT 1", "--env", "mgmt"]).env_name, "mgmt")
+        self.assertEqual(ops_cli.parse_request(["--env=mgmt", "logs", "q"]).env_name, "mgmt")
         self.assertEqual(ops_cli.parse_request(["logs", "q"]).env_name, "")
         self.assertEqual(ops_cli.parse_request(["--env", "mgmt", "whoami"]).env_name, "mgmt")
 
@@ -203,7 +203,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(parsed_request.command_words, ("tf", "plan", "rds", "--", "--env", "x", "-var-file=a.tfvars"))
 
     def test_unknown_env_names_the_valid_ones(self):
-        with self.assertRaisesRegex(ops_cli.OpsError, "use one of prod, staging, mgmt"):
+        with self.assertRaisesRegex(ops_cli.OpsError, "use one of prod, mgmt"):
             ops_cli.parse_request(["--env", "log-archive", "whoami"])
 
     def test_help_flag_is_seen(self):
@@ -353,13 +353,13 @@ class RunTest(RepoCase):
         self.assertIn("# ops: exit 3", log_text)
         self.assertIn(f"log {log_path}", err_text)
 
-    def test_staging_selection_reaches_the_script(self):
+    def test_a_named_env_reaches_the_script(self):
         fake_effects = FakeEffects()
-        self.run_main(["sql", "SELECT 1", "--env", "staging"], fake_effects)
+        self.run_main(["sql", "SELECT 1", "--env", "mgmt"], fake_effects)
         command_argv, child_env, _, _ = fake_effects.stream_calls[0]
         self.assertEqual(command_argv, self.script_argv(ops_cli.SQL_SCRIPT, "SELECT 1"))
-        self.assertEqual(child_env["AWS_PROFILE"], "staging")
-        self.assertIn(["aws", "sts", "get-caller-identity", "--output", "json", "--profile", "staging"],
+        self.assertEqual(child_env["AWS_PROFILE"], "mgmt")
+        self.assertIn(["aws", "sts", "get-caller-identity", "--output", "json", "--profile", "mgmt"],
                       [capture_argv for capture_argv, _ in fake_effects.capture_calls])
 
     def test_sql_without_docker_says_to_start_it(self):
@@ -414,9 +414,9 @@ class RunTest(RepoCase):
             self.run_main(["logs", "q"], fake_effects)
 
     def test_whoami_prints_the_identity(self):
-        exit_code, out_text, _ = self.run_main(["whoami", "--env", "staging"], FakeEffects())
+        exit_code, out_text, _ = self.run_main(["whoami", "--env", "mgmt"], FakeEffects())
         self.assertEqual(exit_code, 0)
-        self.assertIn("profile staging: account <account:staging> as caller-x", out_text)
+        self.assertIn("profile mgmt: account <account:mgmt> as caller-x", out_text)
         self.assertTrue((self.log_dir / f"ops-whoami-{STAMP_TEXT}.log").is_file())
 
     def test_whoami_hides_the_account(self):
@@ -434,12 +434,12 @@ class RunTest(RepoCase):
 
     def test_streamed_script_output_is_redacted_on_stdout_and_in_the_log(self):
         stream_text = (f"owner {PROFILE_ACCOUNTS['prod']} role arn:aws:iam::{UNMAPPED_ID}:role/q "
-                       f"bucket arn:aws:s3:::x-{PROFILE_ACCOUNTS['staging']}\n")
+                       f"bucket arn:aws:s3:::x-{PROFILE_ACCOUNTS['mgmt']}\n")
         _, out_text, err_text = self.run_main(["metrics", "up"], FakeEffects(stream_text=stream_text))
         log_text = (self.log_dir / f"ops-metrics-{STAMP_TEXT}.log").read_text()
         for checked_text in (out_text, log_text):
             self.assertIn("owner <account:prod> role arn:aws:iam::<account>:role/q bucket "
-                          "arn:aws:s3:::x-<account:staging>", checked_text)
+                          "arn:aws:s3:::x-<account:mgmt>", checked_text)
         self.assert_no_ids(out_text, err_text, log_text)
 
     def test_the_plan_text_in_the_log_is_redacted(self):
@@ -896,10 +896,10 @@ class PlanTest(RepoCase):
     def test_an_uninitialized_stack_names_the_init_command_before_terraform(self):
         fake_effects = FakeEffects()
         (self.repo_root / "terraform" / "rds" / ".terraform").rmdir()
-        for env_words, backend_name in (((), "backend.prod.hcl"), (("--env", "staging"), "backend.staging.hcl")):
+        for env_words, backend_name in (((), "backend.prod.hcl"), (("--env", "mgmt"), "backend.management.hcl")):
             with self.assertRaises(ops_cli.OpsError) as raised_error:
                 self.run_main(["tf", "plan", "rds", *env_words], fake_effects)
-            profile_name = "staging" if env_words else "prod"
+            profile_name = "mgmt" if env_words else "prod"
             self.assertIn(f"AWS_PROFILE={profile_name} {self.repo_root / ops_cli.TERRAFORM_RUNNER} "
                           f"-chdir={self.repo_root / 'terraform' / 'rds'} init "
                           f"-backend-config={self.repo_root / 'terraform' / backend_name}",
@@ -967,7 +967,7 @@ class PlanTest(RepoCase):
 
     def test_a_management_stack_refuses_another_env(self):
         with self.assertRaisesRegex(ops_cli.OpsError, "plan it with --env mgmt or without --env"):
-            self.run_main(["tf", "plan", "registry", "--env", "staging"], FakeEffects())
+            self.run_main(["tf", "plan", "registry", "--env", "prod"], FakeEffects())
 
     def test_a_stack_whose_account_has_no_profile_is_planned_directly(self):
         fake_effects = FakeEffects()
@@ -995,13 +995,13 @@ class PlanTest(RepoCase):
     def test_a_per_account_stack_needs_an_env_and_lists_the_envs_it_can_take(self):
         (self.repo_root / "terraform" / "state-backend" / ops_cli.ACCOUNT_VARS_EXAMPLE).write_text("")
         (self.repo_root / "terraform" / "state-backend" / ".terraform").mkdir()
-        for backend_name in ("backend.staging.hcl", "backend.management.hcl"):
+        for backend_name in ("backend.prod.hcl", "backend.management.hcl"):
             (self.repo_root / "terraform" / backend_name).write_text("bucket = \"x\"\n")
         fake_effects = FakeEffects()
         with self.assertRaises(ops_cli.OpsError) as raised_error:
             self.run_main(["tf", "plan", "state-backend"], fake_effects)
         self.assertIn("terraform/state-backend is applied once per account, so it takes no default profile; "
-                      "name the account: --env staging (backend.staging.hcl), --env mgmt (backend.management.hcl)",
+                      "name the account: --env prod (backend.prod.hcl), --env mgmt (backend.management.hcl)",
                       str(raised_error.exception))
         self.assertEqual((fake_effects.stream_calls, fake_effects.capture_calls), ([], []))
 
@@ -1009,9 +1009,9 @@ class PlanTest(RepoCase):
         (self.repo_root / "terraform" / "state-backend" / ops_cli.ACCOUNT_VARS_EXAMPLE).write_text("")
         (self.repo_root / "terraform" / "state-backend" / ".terraform").mkdir()
         fake_effects = FakeEffects(show_text=(FIXTURE_DIR / "terraform-show-no-changes.json").read_text())
-        exit_code, _, _ = self.run_main(["--env", "staging", "tf", "plan", "state-backend"], fake_effects)
+        exit_code, _, _ = self.run_main(["--env", "prod", "tf", "plan", "state-backend"], fake_effects)
         self.assertEqual(exit_code, 0)
-        self.assertEqual(fake_effects.stream_calls[0][1]["AWS_PROFILE"], "staging")
+        self.assertEqual(fake_effects.stream_calls[0][1]["AWS_PROFILE"], "prod")
 
     def test_a_per_account_stack_names_the_mgmt_backend_file_in_its_init_command(self):
         (self.repo_root / "terraform" / "state-backend" / ops_cli.ACCOUNT_VARS_EXAMPLE).write_text("")
@@ -1139,13 +1139,13 @@ class MovedStackTest(RepoCase):
         self.assertEqual(show_argv, list(self.script_argv(ops_cli.TERRAFORM_RUNNER, "-chdir=terraform/rds", "show",
                                                           "-json", str(plan_path))))
 
-    def test_staging_takes_its_own_settings_file_and_account(self):
-        (self.rds_dir / "envs" / "staging.tfvars").write_text('engine_version = "8.4.11"\n')
-        fake_effects, _, plan_path, out_text, log_text = self.moved_plan(["--env", "staging", "tf", "plan", "rds"])
+    def test_another_env_takes_its_own_settings_file_and_account(self):
+        (self.rds_dir / "envs" / "mgmt.tfvars").write_text('engine_version = "8.4.11"\n')
+        fake_effects, _, plan_path, out_text, log_text = self.moved_plan(["--env", "mgmt", "tf", "plan", "rds"])
         self.assertEqual(fake_effects.stream_calls[0][0][-4:], (
-            f"-out={plan_path}", "-var-file=envs/staging.tfvars", "-var", "aws_account_id=444455556666"))
-        self.assertEqual(fake_effects.stream_calls[0][1]["AWS_PROFILE"], "staging")
-        self.assertIn("-var-file=envs/staging.tfvars -var aws_account_id=<account:staging>", log_text)
+            f"-out={plan_path}", "-var-file=envs/mgmt.tfvars", "-var", "aws_account_id=777788889999"))
+        self.assertEqual(fake_effects.stream_calls[0][1]["AWS_PROFILE"], "mgmt")
+        self.assertIn("-var-file=envs/mgmt.tfvars -var aws_account_id=<account:mgmt>", log_text)
         self.assert_no_ids(out_text, log_text)
 
     def test_other_terraform_arguments_follow_the_inputs(self):
@@ -1211,20 +1211,20 @@ class MovedStackTest(RepoCase):
                          {"create_vpc", "tags", "policy", "subnet_ids", "multi_az", "sql_mode"})
 
     def test_a_missing_settings_file_is_named(self):
-        self.assert_refused(["--env", "staging", "tf", "plan", "rds"],
-                            "terraform/rds/envs/staging.tfvars is missing.*--env staging.*create it")
+        self.assert_refused(["--env", "mgmt", "tf", "plan", "rds"],
+                            "terraform/rds/envs/mgmt.tfvars is missing.*--env mgmt.*create it")
 
     def test_an_empty_envs_directory_fails_every_plan(self):
         (self.rds_dir / "envs" / "prod.tfvars").unlink()
         self.assert_refused(["tf", "plan", "rds"], "terraform/rds/envs/prod.tfvars is missing")
 
     def test_a_profile_without_an_account_id_is_named_with_the_config_file(self):
-        (self.rds_dir / "envs" / "staging.tfvars").write_text('engine_version = "8.4.11"\n')
-        config_file = self.repo_root / "aws-config-no-staging-id"
-        config_file.write_text(FAKE_CONFIG_TEXT.replace(f"sso_account_id = {PROFILE_ACCOUNTS['staging']}\n", ""))
+        (self.rds_dir / "envs" / "mgmt.tfvars").write_text('engine_version = "8.4.11"\n')
+        config_file = self.repo_root / "aws-config-no-mgmt-id"
+        config_file.write_text(FAKE_CONFIG_TEXT.replace(f"sso_account_id = {PROFILE_ACCOUNTS['mgmt']}\n", ""))
         with unittest.mock.patch.dict(os.environ, {"AWS_CONFIG_FILE": str(config_file)}):
-            self.assert_refused(["--env", "staging", "tf", "plan", "rds"],
-                                f"profile 'staging' has no sso_account_id in {re.escape(str(config_file))}")
+            self.assert_refused(["--env", "mgmt", "tf", "plan", "rds"],
+                                f"profile 'mgmt' has no sso_account_id in {re.escape(str(config_file))}")
 
     def test_a_fixed_account_stack_reads_the_settings_of_its_own_env(self):
         registry_dir = self.repo_root / "terraform" / "registry"
@@ -1564,8 +1564,8 @@ class ApplyTest(SeoulCase):
     def test_apply_refuses_an_env_that_disagrees_with_the_verdict(self):
         _, plan_path = self.cleared_plan()
         fake_effects = FakeEffects()
-        with self.assertRaisesRegex(ops_cli.OpsError, "made with --env prod.*drop --env staging"):
-            self.run_main(["--env", "staging", "tf", "apply", str(plan_path)], fake_effects)
+        with self.assertRaisesRegex(ops_cli.OpsError, "made with --env prod.*drop --env mgmt"):
+            self.run_main(["--env", "mgmt", "tf", "apply", str(plan_path)], fake_effects)
         self.assertEqual(fake_effects.stream_calls, [])
         self.run_main(["tf", "apply", str(plan_path), "--env", "prod"], fake_effects)
         self.assertEqual(fake_effects.stream_calls[0][1]["AWS_PROFILE"], "prod-apply")
@@ -1595,7 +1595,7 @@ class ApplyTest(SeoulCase):
             "sso_region = us-west-2",
             "sso_registration_scopes = sso:account:access",
             "",
-            *[profile_line for env_name in ("prod", "staging", "mgmt") for profile_line in (
+            *[profile_line for env_name in ("prod", "mgmt") for profile_line in (
                 f"[profile {env_name}-apply]",
                 "sso_session = danteplanner-apply",
                 f"sso_account_id = <the sso_account_id of [profile {env_name}]>",
@@ -1616,7 +1616,7 @@ class ApplyTest(SeoulCase):
             self.run_main(["tf", "apply", str(plan_path)], FakeEffects())
         refusal_text = str(raised_error.exception)
         self.assertIn("[profile prod-apply]\n", refusal_text)
-        for absent_text in ("[sso-session danteplanner-apply]", "[profile staging-apply]", "[profile mgmt-apply]"):
+        for absent_text in ("[sso-session danteplanner-apply]", "[profile mgmt-apply]"):
             self.assertNotIn(absent_text, refusal_text)
 
     def test_apply_names_the_apply_login_when_its_session_expired(self):
@@ -2094,9 +2094,9 @@ class ReplicaRestartTest(RepoCase):
 
     def test_the_next_command_keeps_the_env(self):
         replica_effects = ReplicaEffects(("stopped",), start_runs=((1, START_REFUSAL),))
-        _, out_text, _ = self.restart_run(replica_effects, "--env", "staging")
-        self.assertIn(f"  run next:    ! {CLI_TEXT} --env staging replica restart", out_text)
-        self.assertTrue(all(call_row[1]["AWS_PROFILE"] == "staging-apply"
+        _, out_text, _ = self.restart_run(replica_effects, "--env", "mgmt")
+        self.assertIn(f"  run next:    ! {CLI_TEXT} --env mgmt replica restart", out_text)
+        self.assertTrue(all(call_row[1]["AWS_PROFILE"] == "mgmt-apply"
                             for call_row in replica_effects.stream_calls))
 
     def test_may_already_be_running_counts_only_when_the_status_runs(self):
@@ -2167,17 +2167,17 @@ class ReplicaRestartTest(RepoCase):
 
     def test_a_missing_apply_profile_refuses_before_any_script(self):
         (self.repo_root / "aws-config").write_text(FAKE_CONFIG_TEXT.replace(
-            "[profile staging-apply]", "[profile staging-apply-old]"))
+            "[profile mgmt-apply]", "[profile mgmt-apply-old]"))
         replica_effects = ReplicaEffects(("running",))
-        with self.assertRaisesRegex(ops_cli.OpsError, r"profile 'staging-apply' is not in (.|\n)*"
-                                                      r"\[profile staging-apply\]\nsso_session = danteplanner-apply"):
-            self.restart_run(replica_effects, "--env", "staging")
+        with self.assertRaisesRegex(ops_cli.OpsError, r"profile 'mgmt-apply' is not in (.|\n)*"
+                                                      r"\[profile mgmt-apply\]\nsso_session = danteplanner-apply"):
+            self.restart_run(replica_effects, "--env", "mgmt")
         self.assertEqual((replica_effects.script_calls, replica_effects.capture_calls), ([], []))
 
     def test_an_account_without_a_seoul_replica_ends_at_the_tunnel(self):
         tunnel_error = "cannot resolve danteplanner-mysql-seoul in ap-northeast-2\n"
         replica_effects = ReplicaEffects(("running",), tunnel_start=(1, tunnel_error))
-        exit_code, out_text, err_text = self.restart_run(replica_effects, "--env", "staging")
+        exit_code, out_text, err_text = self.restart_run(replica_effects, "--env", "mgmt")
         self.assertEqual(exit_code, 1)
         self.assertEqual(replica_effects.script_calls, [(REPLICA_NAME, "check"), (TUNNEL_NAME, "start", "seoul")])
         self.assertIn(tunnel_error, err_text)
@@ -2595,17 +2595,6 @@ class ShellLayerTest(unittest.TestCase):
     def tool_calls(self, tool_name):
         return [call_line for call_line in self.call_log.read_text().splitlines() if call_line.startswith(tool_name)]
 
-    def test_the_staging_user_script_passes_the_master_password_by_name_only(self):
-        self.hold_port(OREGON_HOST)
-        users_run = self.run_script("scripts/ops/provision/staging-e2e-db-users.sh", endpoint_host=OREGON_HOST)
-        self.assertEqual(users_run.returncode, 0, users_run.stderr)
-        self.assertIn("database users provisioned", users_run.stdout)
-        docker_calls = self.tool_calls("docker")
-        self.assertEqual(len(docker_calls), 1)
-        self.assertIn("-e MYSQL_PWD mysql:8.4.11@sha256:", docker_calls[0])
-        self.assertTrue(docker_calls[0].endswith("| MYSQL_PWD set"), docker_calls[0])
-        self.assertNotIn(FAKE_SECRET, self.call_log.read_text())
-
     def test_tunnel_status_tells_the_site_its_tunnel_reaches(self):
         self.assertEqual(self.run_script(ops_cli.TUNNEL_SCRIPT, "status", "seoul").returncode, 1)
         self.hold_port(OREGON_HOST)
@@ -2659,7 +2648,8 @@ class ShellLayerTest(unittest.TestCase):
 
 class DoctorTest(RepoCase):
     def test_doctor_reports_each_item_and_the_next_action(self):
-        fake_effects = FakeEffects(session_rows={"prod": (255, EXPIRED_STDERR)}, docker_up=False, process_list=[
+        fake_effects = FakeEffects(session_rows={"prod": (255, EXPIRED_STDERR)}, docker_up=False, identity_accounts={
+            **PROFILE_ACCOUNTS, "mgmt-apply": PROFILE_ACCOUNTS["mgmt"]}, process_list=[
             (4242, plugin_argv("3306", "danteplanner-mysql.abc123.us-west-2.rds.amazonaws.com", "us-west-2")),
             (4241, ("aws", "ssm", "start-session", "--region", "us-west-2")),
         ])
@@ -2668,7 +2658,8 @@ class DoctorTest(RepoCase):
         self.assertEqual(exit_code, 1)
         self.assertIn("sso      EXPIRED prod (profile prod): the SSO session for profile 'prod' has expired; run: "
                       "aws sso login --sso-session danteplanner", out_lines)
-        self.assertIn("sso      ok staging (profile staging): account <account:staging> as caller-x", out_lines)
+        self.assertIn("sso      ok mgmt (profile mgmt): account <account:mgmt> as caller-x", out_lines)
+        self.assertIn("apply    ok mgmt (profile mgmt-apply): account <account:mgmt> as caller-x", out_lines)
         self.assert_no_ids(out_text)
         self.assertTrue(any(one_line.startswith("docker   UNREACHABLE") and "start Docker" in one_line
                             for one_line in out_lines))
@@ -2679,15 +2670,13 @@ class DoctorTest(RepoCase):
     def test_doctor_counts_a_missing_apply_profile_and_not_an_expired_one(self):
         (self.repo_root / "aws-config").write_text(FAKE_CONFIG_TEXT.replace(
             "[profile mgmt-apply]", "[profile mgmt-apply-old]"))
-        fake_effects = FakeEffects(session_rows={"prod-apply": (255, EXPIRED_STDERR)}, identity_accounts={
-            **PROFILE_ACCOUNTS, "staging-apply": PROFILE_ACCOUNTS["staging"]})
+        fake_effects = FakeEffects(session_rows={"prod-apply": (255, EXPIRED_STDERR)})
         exit_code, out_text, _ = self.run_main(["doctor"], fake_effects)
         out_lines = out_text.splitlines()
         self.assertEqual(exit_code, 1)
         self.assertIn("apply    expired prod (profile prod-apply), needed only by tf apply and replica restart: the "
                       "SSO session for profile 'prod-apply' has expired; run: aws sso login --sso-session "
                       "danteplanner-apply", out_lines)
-        self.assertIn("apply    ok staging (profile staging-apply): account <account:staging> as caller-x", out_lines)
         self.assertIn(f"apply    MISSING mgmt (profile mgmt-apply): not in {self.repo_root / 'aws-config'}; tf apply "
                       "and replica restart need it; add the lines below", out_lines)
         self.assertIn("         [profile mgmt-apply]", out_lines)
@@ -2853,12 +2842,12 @@ HOOK_CASES = (
     ("scripts/ops/terraform-run.sh -chdir=terraform/rds plan -var-file prod.tfvars", f"{CLI_TEXT} tf plan rds"),
     ("scripts/ops/terraform-run.sh -chdir=terraform/oregon plan -var-file=prod.tfvars -refresh=false",
      f"{CLI_TEXT} tf plan oregon -- -refresh=false"),
-    ("AWS_PROFILE=staging scripts/ops/terraform-run.sh -chdir=terraform/secrets plan -var-file=staging.tfvars",
-     f"{CLI_TEXT} --env staging tf plan secrets"),
+    ("AWS_PROFILE=mgmt scripts/ops/terraform-run.sh -chdir=terraform/secrets plan -var-file=mgmt.tfvars",
+     f"{CLI_TEXT} --env mgmt tf plan secrets"),
     ("scripts/ops/terraform-run.sh -chdir=terraform/cloudflare plan -var-file=prod.tfvars -refresh=false",
      f"{CLI_TEXT} tf plan cloudflare -- -var-file=prod.tfvars -refresh=false"),
-    ("AWS_PROFILE=staging scripts/ops/terraform-run.sh -chdir=terraform/cloudflare plan -var-file=staging.tfvars",
-     f"{CLI_TEXT} --env staging tf plan cloudflare -- -var-file=staging.tfvars"),
+    ("AWS_PROFILE=mgmt scripts/ops/terraform-run.sh -chdir=terraform/cloudflare plan -var-file=mgmt.tfvars",
+     f"{CLI_TEXT} --env mgmt tf plan cloudflare -- -var-file=mgmt.tfvars"),
     ("scripts/ops/access/metrics-query.sh 'rate(x[5m])' 6h 1m",
      f"{CLI_TEXT} metrics 'rate(x[5m])' --since 6h --step 1m"),
     ("scripts/ops/access/logs-query.sh --day 2026-07-23 '{app=\"backend\"}' 9",
@@ -2868,7 +2857,7 @@ HOOK_CASES = (
     ("AWS_PROFILE=prod scripts/ops/access/db-observability-check.sh", f"{CLI_TEXT} verify db"),
     ("scripts/ops/fleet-verify.sh", f"{CLI_TEXT} verify fleet"),
     ("scripts/ops/fleet-verify.sh oregon", f"{CLI_TEXT} verify fleet"),
-    ("AWS_PROFILE=staging scripts/ops/fleet-verify.sh seoul", f"{CLI_TEXT} --env staging verify fleet --site seoul"),
+    ("AWS_PROFILE=mgmt scripts/ops/fleet-verify.sh seoul", f"{CLI_TEXT} --env mgmt verify fleet --site seoul"),
     ("bash scripts/ops/access/rds-tunnel.sh status", f"{CLI_TEXT} tunnel status"),
     ("bash -c 'scripts/ops/access/rds-tunnel.sh stop'", f"{CLI_TEXT} tunnel stop"),
     ("echo $(scripts/ops/access/rds-query.sh 'SELECT 1') > out.txt", f"{CLI_TEXT} sql 'SELECT 1'"),
@@ -2885,13 +2874,13 @@ HOOK_CASES = (
     ("scripts/ops/terraform-run.sh -chdir=terraform/log-archive plan", None),
     ("scripts/ops/terraform-run.sh -chdir=terraform/state-backend plan",
      f"{CLI_TEXT} --env '<env>' tf plan state-backend"),
-    ("AWS_PROFILE=staging scripts/ops/terraform-run.sh -chdir=terraform/iam-bootstrap plan",
-     f"{CLI_TEXT} --env staging tf plan iam-bootstrap"),
+    ("AWS_PROFILE=mgmt scripts/ops/terraform-run.sh -chdir=terraform/iam-bootstrap plan",
+     f"{CLI_TEXT} --env mgmt tf plan iam-bootstrap"),
     ("AWS_PROFILE=prod scripts/ops/terraform-run.sh -chdir=terraform/iam-bootstrap plan",
      f"{CLI_TEXT} --env prod tf plan iam-bootstrap"),
     ("AWS_PROFILE=prod-provisioner scripts/ops/access/rds-query.sh 'SELECT 1'", None),
     ("AWS_PROFILE=prod-provisioner scripts/ops/terraform-run.sh -chdir=terraform/rds plan", None),
-    ("AWS_PROFILE=staging scripts/ops/access/rds-query.sh 'SELECT 1'", f"{CLI_TEXT} --env staging sql 'SELECT 1'"),
+    ("AWS_PROFILE=mgmt scripts/ops/access/rds-query.sh 'SELECT 1'", f"{CLI_TEXT} --env mgmt sql 'SELECT 1'"),
     ("scripts/ops/terraform-run.sh -chdir=terraform/rds plan --out=x.plan", f"{CLI_TEXT} tf plan rds"),
     ("echo `scripts/ops/access/rds-query.sh 'SELECT 1'`", f"{CLI_TEXT} sql 'SELECT 1'"),
     ("source scripts/ops/access/rds-tunnel.sh start", f"{CLI_TEXT} tunnel start"),
@@ -2914,7 +2903,6 @@ HOOK_CASES = (
     ("scripts/ops/fleet-verify.sh --kubeconfig seoul", None),
     ("rg -n 'access/rds-query.sh' docs", None),
     ("cat scripts/ops/access/rds-query.sh", None),
-    ("scripts/ops/access/staging-env.sh", None),
     ("scripts/ops/access/fleet-nodes.sh", f"{CLI_TEXT} nodes"),
     ("AWS_PROFILE=prod bash scripts/ops/access/fleet-nodes.sh seoul", f"{CLI_TEXT} nodes --site seoul"),
     ("scripts/ops/access/boot-log.sh i-0abc seoul", f"{CLI_TEXT} bootlog i-0abc --site seoul"),
@@ -2931,8 +2919,8 @@ USER_ONLY_CASES = (
     ("./.claude/skills/ops/bin/ops tf apply x.plan", "! ./.claude/skills/ops/bin/ops tf apply x.plan"),
     (".claude/skills/ops/bin/ops --env prod tf apply x.plan",
      "! .claude/skills/ops/bin/ops --env prod tf apply x.plan"),
-    (".claude/skills/ops/bin/ops --env=staging tf apply x.plan",
-     "! .claude/skills/ops/bin/ops --env=staging tf apply x.plan"),
+    (".claude/skills/ops/bin/ops --env=mgmt tf apply x.plan",
+     "! .claude/skills/ops/bin/ops --env=mgmt tf apply x.plan"),
     (".claude/skills/ops/bin/ops tf apply x.plan --env prod",
      "! .claude/skills/ops/bin/ops tf apply x.plan --env prod"),
     (f"bash -c '{ABS_CLI} tf apply x.plan'", f"! {ABS_CLI} tf apply x.plan"),
@@ -2966,14 +2954,14 @@ REPLICA_SCRIPT_CASES = (
     ("echo $(scripts/ops/access/rds-replica-restart.sh start)", REPLICA_USER_TEXT),
     (f"timeout 600 {CLI_TEXT} replica restart", f"! timeout 600 {CLI_TEXT} replica restart"),
     (f"sh -c '{CLI_TEXT} replica restart'", f"! {CLI_TEXT} replica restart"),
-    (f"sh -c '{CLI_TEXT} --env staging replica restart'", f"! {CLI_TEXT} --env staging replica restart"),
+    (f"sh -c '{CLI_TEXT} --env mgmt replica restart'", f"! {CLI_TEXT} --env mgmt replica restart"),
 )
 REPLICA_READ_TEXT = f"{CLI_TEXT} sql 'SHOW REPLICA STATUS\\G' --site seoul"
 REPLICA_READ_CASES = (
     ("scripts/ops/access/rds-replica-restart.sh status", REPLICA_READ_TEXT),
     ("bash scripts/ops/access/rds-replica-restart.sh check", REPLICA_READ_TEXT),
-    ("env AWS_PROFILE=staging scripts/ops/access/rds-replica-restart.sh status",
-     f"{CLI_TEXT} --env staging sql 'SHOW REPLICA STATUS\\G' --site seoul"),
+    ("env AWS_PROFILE=mgmt scripts/ops/access/rds-replica-restart.sh status",
+     f"{CLI_TEXT} --env mgmt sql 'SHOW REPLICA STATUS\\G' --site seoul"),
 )
 
 
@@ -3308,7 +3296,7 @@ class SeriesRunTest(RepoCase):
         self.write_rules(prometheus_rule("both-sites", "sum by (cluster) (rate(aaa_total[5m])) > 0")
                          + prometheus_rule("seoul-pinned", "max(ccc_up{cluster=\"seoul\"}) == 0"))
         fake_effects = self.presence_effects()
-        exit_code, out_text, _ = self.run_main(["--env", "staging", "verify", "rules", "--since", "2d"], fake_effects)
+        exit_code, out_text, _ = self.run_main(["--env", "mgmt", "verify", "rules", "--since", "2d"], fake_effects)
         self.assertEqual(out_text.splitlines(), [
             "ok                      both-sites",
             "ok                      seoul-pinned",
@@ -3318,7 +3306,7 @@ class SeriesRunTest(RepoCase):
         self.assertEqual(exit_code, 0)
         command_argv, child_env, _, _ = fake_effects.stream_calls[0]
         self.assertIn("last_over_time(ccc_up[2d])", command_argv[1])
-        self.assertEqual(child_env["AWS_PROFILE"], "staging")
+        self.assertEqual(child_env["AWS_PROFILE"], "mgmt")
 
     def test_a_metric_absent_until_an_event_is_ok_and_named(self):
         self.write_rules(prometheus_rule("both-sites", "sum by (cluster) (rate(aaa_total[5m])) > 0")

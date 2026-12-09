@@ -13,7 +13,7 @@ epic: none · pr: none
   REJECTED: excluding the batch path in the rule's condition — a path list is an exception every new endpoint can forget.
 - @writes @routing @geo — ADR 091's region map remains the read path's steering; the rule is layered on it for writes only and names no region of its own.
 - @writes @routing @views — A corollary for ADR 116: its `POST .../viewcount` is forwarded, so the view flush runs beside the primary instead of costing the secondary region a WAN transaction per detail read.
-- @writes @routing @rollout — The rule lives in the Cloudflare Terraform stack. It is enabled first scoped to a probe header, then for every write once the batch GET release is live, and removing it is the rollback. Staging has no load balancer, so the header-scoped rule on production is the canary.
+- @writes @routing @rollout — The rule lives in the Cloudflare Terraform stack. It is enabled first scoped to a probe header, then for every write once the batch GET release is live, and removing it is the rollback. The header-scoped rule on production is the canary.
 
 ## Takeaway
 - takeaway: latency is distance times sequential trips; when the trips cannot fall much below five, moving the work next to its data beats trimming the work, and the right routing signal is the one the request already carries.
