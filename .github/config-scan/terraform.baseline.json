@@ -152,14 +152,14 @@
           "check_ids": [
             "CKV_AWS_273"
           ],
-          "resource": "aws_iam_user.grafana_cloudwatch_readonly[\"grafana-cloudwatch-readonly\"]"
+          "resource": "aws_iam_user.grafana_cloudwatch_readonly"
         },
         {
           "check_ids": [
             "CKV_AWS_355",
             "CKV_AWS_40"
           ],
-          "resource": "aws_iam_user_policy.grafana_cloudwatch_readonly[\"grafana-cloudwatch-readonly\"]"
+          "resource": "aws_iam_user_policy.grafana_cloudwatch_readonly"
         }
       ]
     },
@@ -218,7 +218,7 @@
             "CKV2_AWS_57",
             "CKV_AWS_149"
           ],
-          "resource": "aws_secretsmanager_secret.origin_tls[\"danteplanner/origin-tls\"]"
+          "resource": "aws_secretsmanager_secret.origin_tls"
         }
       ]
     },
