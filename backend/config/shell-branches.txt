@@ -136,6 +136,9 @@ org.danteplanner.backend.planner.service.ViewCountFlushService.applyBatch(java.u
 org.danteplanner.backend.shared.config.DeviceIdResolver.resolve(jakarta.servlet.http.HttpServletRequest, jakarta.servlet.http.HttpServletResponse) # 1
 org.danteplanner.backend.shared.config.JwtProperties.loadPrivateKey(java.lang.String) # 1
 org.danteplanner.backend.shared.config.JwtProperties.loadPublicKey(java.lang.String) # 1
+org.danteplanner.backend.shared.config.ReadConnectionLoss.invoke(java.lang.Object, java.lang.reflect.Method, [Ljava.lang.Object;) # 1
+org.danteplanner.backend.shared.config.ReadConnectionLoss.isLost(java.sql.SQLException) # 1
+org.danteplanner.backend.shared.config.ReadOnlyRoutingDataSource.acquire(org.danteplanner.backend.shared.config.ReadOnlyRoutingDataSource$Acquisition) # 1
 org.danteplanner.backend.shared.config.ReadOnlyRoutingDataSource.determineCurrentLookupKey() # 2
 org.danteplanner.backend.shared.config.ReadSourceHealthProbe$SourceProbe.probe() # 3
 org.danteplanner.backend.shared.config.ReadSourceSelector.acquire(org.danteplanner.backend.shared.config.ReadSourceSelector$ConnectionSource) # 1

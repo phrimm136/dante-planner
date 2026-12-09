@@ -32,6 +32,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -89,6 +90,9 @@ class PlannerQueryCountIT extends ExclusiveDatabaseSupport {
 
     @Autowired
     private PlannerSeeds plannerSeeds;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Autowired
     private PlannerVoteRepository plannerVoteRepository;
@@ -304,7 +308,7 @@ class PlannerQueryCountIT extends ExclusiveDatabaseSupport {
             seededIds.add(planner.id());
 
             plannerSeeds.persist(new PlannerVote(viewerId, planner.id(), VoteType.UP));
-            StoredComments.save(plannerCommentRepository, new JdbcTemplate(dataSource), new PlannerComment(planner.id(), viewerId, null, 0), "context comment");
+            StoredComments.save(transactionManager, plannerCommentRepository, new JdbcTemplate(dataSource), new PlannerComment(planner.id(), viewerId, null, 0), "context comment");
         }
 
         if (crossRecommendedThreshold) {

@@ -192,7 +192,8 @@ epic: none · pr: none @tests @concurrency @deletion @naming @rejections @logs @
   `catchThrowableOfType` call, and no thrown-exception chain stops at type or cause-type checks after
   `succeedsWithin` or `failsWithin` — the ast-grep rules `no-swallowed-exception-in-tests`,
   `no-catch-throwable-of-type` and `no-bare-assert-throws`.
-- @tests @schedules — Integration contexts register no wall-clock cron that the test profiles can
+## Superseded
+- @tests @schedules → 607 — Integration contexts register no wall-clock cron that the test profiles can
   turn off, and every production schedule is pinned by a test that resolves the value the build ships
   and computes its next fire times from a fixed clock. ShedLock grants every lock in test contexts,
   so a run crossing 03:00 or 04:00 fired the user purge and the drift sweep in every context at once

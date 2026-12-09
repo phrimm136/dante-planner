@@ -66,6 +66,7 @@ import org.danteplanner.backend.shared.util.CookieConstants;
 import org.danteplanner.backend.support.Hang;
 import org.danteplanner.backend.support.OriginMockMvcSupport;
 import org.danteplanner.backend.support.PlannerSeeds;
+import org.danteplanner.backend.support.ProbeRounds;
 import org.danteplanner.backend.support.RedisEndpoints;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
@@ -167,7 +168,8 @@ class RedisRoleRequestPathIT extends ReplicaRoutingHarnessSupport {
 
         blackholeAuthLocal();
         try {
-            Hang.until(() -> !roleHealth.isAvailable(RedisRole.AUTH_LOCAL), "the probe opening redis-auth-local");
+            ProbeRounds.until(redisRoleProbe, () -> !roleHealth.isAvailable(RedisRole.AUTH_LOCAL),
+                    "the probe opening redis-auth-local");
             assertThat(roleHealth.isAvailable(RedisRole.AUTH)).isTrue();
             double blacklistBefore = counter(BLACKLIST_SKIPPED);
 
@@ -195,7 +197,8 @@ class RedisRoleRequestPathIT extends ReplicaRoutingHarnessSupport {
 
         blackholeAuthLocal();
         try {
-            Hang.until(() -> !roleHealth.isAvailable(RedisRole.AUTH_LOCAL), "the probe opening redis-auth-local");
+            ProbeRounds.until(redisRoleProbe, () -> !roleHealth.isAvailable(RedisRole.AUTH_LOCAL),
+                    "the probe opening redis-auth-local");
             authLocalRedisConnectionFactory.resetConnection();
 
             List<CompletableFuture<Sample>> requests = IntStream.range(0, CONCURRENT_REQUESTS)
@@ -218,7 +221,8 @@ class RedisRoleRequestPathIT extends ReplicaRoutingHarnessSupport {
         awaitAvailable(RedisRole.AUTH_LOCAL);
         blackholeAuthLocal();
         try {
-            Hang.until(() -> !roleHealth.isAvailable(RedisRole.AUTH_LOCAL), "the probe opening redis-auth-local");
+            ProbeRounds.until(redisRoleProbe, () -> !roleHealth.isAvailable(RedisRole.AUTH_LOCAL),
+                    "the probe opening redis-auth-local");
         } finally {
             healAuthLocal();
         }
@@ -273,10 +277,8 @@ class RedisRoleRequestPathIT extends ReplicaRoutingHarnessSupport {
                 thaw(RATE_LIMIT_REDIS);
             }
 
-            Hang.until(() -> {
-                probe.probe();
-                return health.isAvailable(RedisRole.RATE_LIMIT);
-            }, "the runtime probe connecting the rate-limit store and closing its breaker");
+            ProbeRounds.until(probe, () -> health.isAvailable(RedisRole.RATE_LIMIT),
+                    "the runtime probe connecting the rate-limit store and closing its breaker");
 
             assertThat(store.builder()).isNotNull();
             fixtureMvc(store, health, meters).perform(get(FIXTURE_PATH)).andExpect(status().isOk());
@@ -299,7 +301,7 @@ class RedisRoleRequestPathIT extends ReplicaRoutingHarnessSupport {
         blackholeAuthLocal();
         freeze(AUTH_REDIS);
         try {
-            Hang.until(() -> !roleHealth.isAvailable(RedisRole.AUTH_LOCAL)
+            ProbeRounds.until(redisRoleProbe, () -> !roleHealth.isAvailable(RedisRole.AUTH_LOCAL)
                     && !roleHealth.isAvailable(RedisRole.AUTH), "the probe opening both auth role breakers");
 
             double blacklistBefore = counter(BLACKLIST_SKIPPED);
@@ -335,7 +337,8 @@ class RedisRoleRequestPathIT extends ReplicaRoutingHarnessSupport {
 
         freeze(AUTH_REDIS);
         try {
-            Hang.until(() -> !roleHealth.isAvailable(RedisRole.AUTH), "the probe opening redis-auth");
+            ProbeRounds.until(redisRoleProbe, () -> !roleHealth.isAvailable(RedisRole.AUTH),
+                    "the probe opening redis-auth");
 
             double authGateBefore = gateSkipped(AUTH_GATE);
             HttpResponse<String> logout = logout(token);
@@ -357,7 +360,8 @@ class RedisRoleRequestPathIT extends ReplicaRoutingHarnessSupport {
 
         freeze(RATE_LIMIT_REDIS);
         try {
-            Hang.until(() -> !roleHealth.isAvailable(RedisRole.RATE_LIMIT), "the probe opening redis-rate-limit");
+            ProbeRounds.until(redisRoleProbe, () -> !roleHealth.isAvailable(RedisRole.RATE_LIMIT),
+                    "the probe opening redis-rate-limit");
 
             double skippedBefore = chargeSkipped(RateLimitPolicy.PUBLIC_READ);
             double gateBefore = gateSkipped(RATE_LIMIT_GATE);
@@ -425,7 +429,7 @@ class RedisRoleRequestPathIT extends ReplicaRoutingHarnessSupport {
     }
 
     private void awaitAvailable(RedisRole... roles) {
-        Hang.until(() -> List.of(roles).stream().allMatch(roleHealth::isAvailable),
+        ProbeRounds.until(redisRoleProbe, () -> List.of(roles).stream().allMatch(roleHealth::isAvailable),
                 "the probe closing " + List.of(roles));
     }
 

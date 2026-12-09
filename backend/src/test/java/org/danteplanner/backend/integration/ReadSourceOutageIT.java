@@ -5,8 +5,6 @@ import java.io.UncheckedIOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -15,7 +13,6 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -49,10 +46,11 @@ import org.danteplanner.backend.auth.token.JwtTokenService;
 import org.danteplanner.backend.config.TestConfig;
 import org.danteplanner.backend.planner.dto.UpsertPlannerRequest;
 import org.danteplanner.backend.planner.entity.PlannerStatus;
+import org.danteplanner.backend.shared.config.ReadSourceHealthProbe;
 import org.danteplanner.backend.shared.config.ReadSourceSelector;
 import org.danteplanner.backend.shared.config.ReadSourcesConfig;
 import org.danteplanner.backend.support.AuthCookies;
-import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.ProbeRounds;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.support.UpsertRequests;
 import org.danteplanner.backend.user.entity.User;
@@ -238,9 +236,6 @@ class ReadSourceOutageIT extends ReplicaRoutingHarnessSupport {
             throws Exception {
         Session session = newSession("read-source-behind-closed-");
         UUID plannerId = UUID.randomUUID();
-        CountDownLatch probeHeld = new CountDownLatch(1);
-        CountDownLatch releaseProbe = new CountDownLatch(1);
-
         try {
             assertThat(upsert(oregon().mockMvc(), session, plannerId, REPLICATED_TITLE, false).getResponse()
                     .getStatus()).isEqualTo(201);
@@ -251,17 +246,13 @@ class ReadSourceOutageIT extends ReplicaRoutingHarnessSupport {
             assertThat(replicaTitle(plannerId))
                     .as("the stopped replica must hold the title from before the save").isEqualTo(REPLICATED_TITLE);
 
-            CompletableFuture<Void> heldProbe = holdOregonProbe(probeHeld, releaseProbe);
             cutOregonPrimaryWithoutProbe();
             MvcResult read = perform(oregon().mockMvc(),
                     get(plannerPath(plannerId)).cookie(session.auth(), session.device()));
-            releaseProbe.countDown();
-            Hang.get(heldProbe, "the held Oregon probe thread returning after its release");
 
             assertThat(observed(read)).as("Oregon author read while the closed-breaker primary is cut")
                     .isEqualTo(unavailable(READ_UNAVAILABLE));
         } finally {
-            releaseProbe.countDown();
             restoreOregonPrimary();
             resumeReplication();
         }
@@ -333,17 +324,11 @@ class ReadSourceOutageIT extends ReplicaRoutingHarnessSupport {
         assertThat(anyBreakerOpen(oregon().meterRegistry()))
                 .as("no Oregon breaker may be open before the cut").isFalse();
         toxiproxyControl.cutOregonPrimary();
-        Hang.until(() -> anyBreakerOpen(oregon().meterRegistry()), "the Oregon probe opening a breaker after the cut");
-    }
-
-    private static CompletableFuture<Void> holdOregonProbe(CountDownLatch held, CountDownLatch release) {
-        ApplicationContext context = oregon().mockMvc().getDispatcherServlet().getWebApplicationContext();
-        CompletableFuture<Void> hold = CompletableFuture.runAsync(() -> {
-            held.countDown();
-            Hang.await(release, "the test releasing the held Oregon probe thread");
-        }, context.getBean(ReadSourcesConfig.PROBE_SCHEDULER, ThreadPoolTaskScheduler.class));
-        Hang.await(held, "the Oregon probe thread being held");
-        return hold;
+        // Disabling the proxy kills every pooled socket, and Hikari lends an entry used in the last 500 ms unvalidated.
+        oregon().mockMvc().getDispatcherServlet().getWebApplicationContext()
+                .getBean("primaryPool", HikariDataSource.class).getHikariPoolMXBean().softEvictConnections();
+        ProbeRounds.until(oregon().probe(), () -> anyBreakerOpen(oregon().meterRegistry()),
+                "the Oregon probe opening a breaker after the cut");
     }
 
     private void cutOregonPrimaryWithoutProbe() throws IOException {
@@ -431,7 +416,8 @@ class ReadSourceOutageIT extends ReplicaRoutingHarnessSupport {
         ApplicationContext context = target.getDispatcherServlet().getWebApplicationContext();
         ReadSourceSelector selector = context.getBean(ReadSourceSelector.class);
         HikariDataSource primaryPool = context.getBean("primaryPool", HikariDataSource.class);
-        Hang.until(() -> allBreakersClosed(selector) && lendsAConnection(primaryPool),
+        ProbeRounds.until(context.getBean(ReadSourceHealthProbe.class),
+                () -> allBreakersClosed(selector) && lendsAConnection(primaryPool),
                 "every " + region + " read-source breaker closing and the primary pool lending a connection");
     }
 

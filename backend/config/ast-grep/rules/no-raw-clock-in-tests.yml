@@ -16,7 +16,6 @@ ignores:
   - src/test/java/org/danteplanner/backend/integration/DegradationIT.java
   - src/test/java/org/danteplanner/backend/integration/HarnessMarkerReplicationIT.java
   - src/test/java/org/danteplanner/backend/integration/MySQLIT.java
-  - src/test/java/org/danteplanner/backend/integration/OregonReadFallbackIT.java
   - src/test/java/org/danteplanner/backend/integration/PlannerOwnershipRowIT.java
   - src/test/java/org/danteplanner/backend/integration/RedisConnectionRecoveryIT.java
   - src/test/java/org/danteplanner/backend/integration/ReplicationProxyIT.java

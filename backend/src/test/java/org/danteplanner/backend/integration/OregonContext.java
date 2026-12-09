@@ -17,6 +17,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 
 import org.danteplanner.backend.BackendApplication;
 import org.danteplanner.backend.config.TestConfig;
+import org.danteplanner.backend.shared.config.ReadSourceHealthProbe;
 
 final class OregonContext implements AutoCloseable {
 
@@ -48,6 +49,10 @@ final class OregonContext implements AutoCloseable {
 
     MockMvc mockMvc() {
         return mockMvc;
+    }
+
+    ReadSourceHealthProbe probe() {
+        return context.getBean(ReadSourceHealthProbe.class);
     }
 
     MeterRegistry meterRegistry() {

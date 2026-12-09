@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.test.context.ActiveProfiles;
 
 import org.junit.jupiter.api.DynamicTest;
@@ -54,6 +55,9 @@ class ModerationAuditMatrixIT extends SharedMySqlContainerSupport {
 
     @Autowired
     private UserModerationService userModerationService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Autowired
     private PlannerModerationService plannerModerationService;
@@ -121,7 +125,7 @@ class ModerationAuditMatrixIT extends SharedMySqlContainerSupport {
         User moderator = TestDataFactory.createModerator(userRepository, "audit-matrix-mod@example.com");
         User member = TestDataFactory.createTestUser(userRepository, "audit-matrix-member@example.com");
         UUID plannerId = TestDataFactory.createTestPlanner(plannerSeeds, member, true).id();
-        PlannerComment comment = StoredComments.save(commentRepository, jdbcTemplate, new PlannerComment(plannerId, member.getId(), null, 0), "text");
+        PlannerComment comment = StoredComments.save(transactionManager, commentRepository, jdbcTemplate, new PlannerComment(plannerId, member.getId(), null, 0), "text");
         return new Scene(actor, moderator, member, plannerId, comment.getPublicId());
     }
 
