@@ -38,8 +38,10 @@ SELECTOR_CASES = (
     ("sum without (pod) (rate(aaa_total[5m:1m] offset 1h)) * on (cluster) group_left (region) bbb_info",
      (("aaa_total", ()), ("bbb_info", ()))),
     ("label_replace(up, \"dst\", \"$1 or src\", \"src\", \"(.*)\") > 1e3", (("up", ()),)),
-    ("sum by (uri) (avg_over_time(uri:http_server_requests_seconds_count:rate5m[$__range])) * $__range_s > 0",
-     (("uri:http_server_requests_seconds_count:rate5m", ()),)),
+    ("sum by (uri) (increase(http_server_requests_seconds_count{uri!~\".*/events|.*/subscribe|/api/sse/.*|UNKNOWN\"}"
+     "[$__range])) > 0",
+     (("http_server_requests_seconds_count", (("uri", "!~", ".*/events|.*/subscribe|/api/sse/.*|UNKNOWN"),)),)),
+    ("sum(avg_over_time(job:requests:rate5m[$__range])) * $__range_s > 0", (("job:requests:rate5m", ()),)),
     ("sum(increase(logback_events_total{level=~\"warn|error\"}[${__interval}])) by (cluster, level)",
      (("logback_events_total", (("level", "=~", "warn|error"),)),)),
     ('up{path="a\\"b"}', (("up", (("path", "=", 'a"b'),)),)),

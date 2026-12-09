@@ -1,9 +1,8 @@
 import importlib.util
 import re
 import unittest
+from unittest import mock
 from pathlib import Path
-
-import yaml
 
 SCRIPT_PATH = Path(__file__).resolve().parents[1] / "check-remote-write-keep-list.py"
 SCRIPT_SPEC = importlib.util.spec_from_file_location("keep_list", SCRIPT_PATH)
@@ -11,16 +10,6 @@ keep_list = importlib.util.module_from_spec(SCRIPT_SPEC)
 SCRIPT_SPEC.loader.exec_module(keep_list)
 rules_module = keep_list.rules_loader()
 DROP_RULES = [("uri", re.compile("http_server_requests_seconds_bucket"), re.compile("/actuator/.*"))]
-
-
-def config_text_keeping(keep_pattern):
-    prometheus_yml = yaml.safe_dump({"remote_write": [{"url": "https://example.invalid/push", "write_relabel_configs": [
-        {"source_labels": ["__name__"], "action": "keep", "regex": keep_pattern}]}]})
-    rules_yml = yaml.safe_dump({"groups": [{"name": "g", "rules": [{
-        "record": "uri:http_server_requests_seconds_bucket:rate5m",
-        "expr": "sum by (uri, le) (rate(http_server_requests_seconds_bucket[5m]))"}]}]})
-    return yaml.safe_dump({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "c"},
-                           "data": {"prometheus.yml": prometheus_yml, "rules.yml": rules_yml}}, sort_keys=False)
 
 
 class DroppedSelectionTest(unittest.TestCase):
@@ -67,27 +56,15 @@ class ScrapeKeepTest(unittest.TestCase):
         keep_pattern = keep_list.keep_regex_from_config(config_text).pattern
         self.assertEqual(keep_list.scrape_keep_problems(keep_list.config_doc_from_config(config_text), keep_pattern), [])
 
-    def test_a_name_a_recording_rule_reads_and_the_keep_leaves_out_is_reported(self):
-        self.assertEqual(keep_list.unstored_names(config_text_keeping("up|uri:.+"), rules_module),
-                         ["http_server_requests_seconds_bucket"])
-        self.assertEqual(keep_list.unstored_names(
-            config_text_keeping("up|uri:.+|http_server_requests_seconds_bucket"), rules_module), [])
-
-    def test_the_committed_recording_rules_read_only_stored_names(self):
-        self.assertEqual(keep_list.unstored_names(keep_list.PROMETHEUS_CONFIG.read_text(), rules_module), [])
-
-    def test_a_name_the_keep_admits_and_a_name_drop_removes_is_not_shipped(self):
-        keep_regex = re.compile("up|http_server_requests_seconds_(bucket|count)")
-        name_drops = [re.compile("http_server_requests_seconds_bucket")]
-        self.assertTrue(keep_list.shipped("http_server_requests_seconds_count", keep_regex, name_drops))
-        self.assertFalse(keep_list.shipped("http_server_requests_seconds_bucket", keep_regex, name_drops))
-        self.assertFalse(keep_list.shipped("jvm_threads_live_threads", keep_regex, name_drops))
-
-    def test_a_name_only_drop_rule_is_read_apart_from_the_label_drops(self):
+    def test_the_committed_config_ships_the_latency_buckets(self):
         config_text = keep_list.PROMETHEUS_CONFIG.read_text()
-        self.assertEqual([r.pattern for r in keep_list.name_drop_regexes_from_config(config_text)],
-                         ["http_server_requests_seconds_bucket"])
-        self.assertTrue(all(label != "__name__" for label, _, _ in keep_list.drop_rules_from_config(config_text)))
+        self.assertTrue(keep_list.keep_regex_from_config(config_text).fullmatch("http_server_requests_seconds_bucket"))
+
+    def test_a_name_only_drop_rule_is_refused(self):
+        relabel = [{"action": "drop", "source_labels": ["__name__"], "regex": "x"}]
+        with mock.patch.object(keep_list, "relabel_configs_from_config", return_value=relabel):
+            with self.assertRaisesRegex(SystemExit, r"is not on \[__name__, <label>\]"):
+                keep_list.drop_rules_from_config("")
 
 if __name__ == "__main__":
     unittest.main()

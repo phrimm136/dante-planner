@@ -268,7 +268,7 @@
   {
    "id": 7,
    "type": "timeseries",
-   "title": "TSDB head series (cardinality budget)",
+   "title": "Active series (cardinality budget)",
    "datasource": {
     "type": "prometheus",
     "uid": "${DS_PROM}"
@@ -282,7 +282,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "prometheus_tsdb_head_series",
+     "expr": "prometheus_agent_active_series",
      "legendFormat": "{{cluster}}"
     }
    ]
@@ -369,43 +369,43 @@
      "refId": "A",
      "instant": true,
      "format": "table",
-     "expr": "histogram_quantile(0.50, avg_over_time(uri:http_server_requests_seconds_bucket:rate5m{cluster=\"oregon\"}[$__range])) > 0"
+     "expr": "histogram_quantile(0.50, sum by (uri, le) (increase(http_server_requests_seconds_bucket{cluster=\"oregon\", uri!~\".*/events|.*/subscribe|/api/sse/.*|UNKNOWN\"}[$__range]))) > 0"
     },
     {
      "refId": "B",
      "instant": true,
      "format": "table",
-     "expr": "histogram_quantile(0.50, avg_over_time(uri:http_server_requests_seconds_bucket:rate5m{cluster=\"seoul\"}[$__range])) > 0"
+     "expr": "histogram_quantile(0.50, sum by (uri, le) (increase(http_server_requests_seconds_bucket{cluster=\"seoul\", uri!~\".*/events|.*/subscribe|/api/sse/.*|UNKNOWN\"}[$__range]))) > 0"
     },
     {
      "refId": "C",
      "instant": true,
      "format": "table",
-     "expr": "histogram_quantile(0.90, avg_over_time(uri:http_server_requests_seconds_bucket:rate5m{cluster=\"oregon\"}[$__range])) > 0"
+     "expr": "histogram_quantile(0.90, sum by (uri, le) (increase(http_server_requests_seconds_bucket{cluster=\"oregon\", uri!~\".*/events|.*/subscribe|/api/sse/.*|UNKNOWN\"}[$__range]))) > 0"
     },
     {
      "refId": "D",
      "instant": true,
      "format": "table",
-     "expr": "histogram_quantile(0.90, avg_over_time(uri:http_server_requests_seconds_bucket:rate5m{cluster=\"seoul\"}[$__range])) > 0"
+     "expr": "histogram_quantile(0.90, sum by (uri, le) (increase(http_server_requests_seconds_bucket{cluster=\"seoul\", uri!~\".*/events|.*/subscribe|/api/sse/.*|UNKNOWN\"}[$__range]))) > 0"
     },
     {
      "refId": "E",
      "instant": true,
      "format": "table",
-     "expr": "histogram_quantile(0.99, avg_over_time(uri:http_server_requests_seconds_bucket:rate5m{cluster=\"oregon\"}[$__range])) > 0"
+     "expr": "histogram_quantile(0.99, sum by (uri, le) (increase(http_server_requests_seconds_bucket{cluster=\"oregon\", uri!~\".*/events|.*/subscribe|/api/sse/.*|UNKNOWN\"}[$__range]))) > 0"
     },
     {
      "refId": "F",
      "instant": true,
      "format": "table",
-     "expr": "histogram_quantile(0.99, avg_over_time(uri:http_server_requests_seconds_bucket:rate5m{cluster=\"seoul\"}[$__range])) > 0"
+     "expr": "histogram_quantile(0.99, sum by (uri, le) (increase(http_server_requests_seconds_bucket{cluster=\"seoul\", uri!~\".*/events|.*/subscribe|/api/sse/.*|UNKNOWN\"}[$__range]))) > 0"
     },
     {
      "refId": "G",
      "instant": true,
      "format": "table",
-     "expr": "sum by (uri) (avg_over_time(uri:http_server_requests_seconds_count:rate5m[$__range])) * $__range_s > 0"
+     "expr": "sum by (uri) (increase(http_server_requests_seconds_count{uri!~\".*/events|.*/subscribe|/api/sse/.*|UNKNOWN\"}[$__range])) > 0"
     }
    ],
    "transformations": [

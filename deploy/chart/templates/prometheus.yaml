@@ -36,26 +36,11 @@ metadata:
   name: prometheus-config
   namespace: danteplanner
 data:
-  rules.yml: |
-    groups:
-      - name: remote-write-aggregations
-        interval: 60s
-        rules:
-          # Pod- and method/status-merged latency histogram per endpoint: the raw
-          # per-pod buckets stay local-only; only these aggregates are shipped
-          # (remote_write keep-list admits the uri: prefix). SSE endpoints hold
-          # connections open for their lifetime and are excluded as non-latency.
-          - record: uri:http_server_requests_seconds_bucket:rate5m
-            expr: sum by (uri, le) (rate(http_server_requests_seconds_bucket{uri!~".*/events|.*/subscribe|/api/sse/.*|UNKNOWN"}[5m]))
-          - record: uri:http_server_requests_seconds_count:rate5m
-            expr: sum by (uri) (rate(http_server_requests_seconds_count{uri!~".*/events|.*/subscribe|/api/sse/.*|UNKNOWN"}[5m]))
   prometheus.yml: |
     global:
       scrape_interval: 60s
       external_labels:
         cluster: ${CLUSTER_NAME}
-    rule_files:
-      - /etc/config/rules.yml
     remote_write:
       - url: https://prometheus-prod-56-prod-us-east-2.grafana.net/api/prom/push
         basic_auth:
@@ -64,18 +49,15 @@ data:
         # Ship only the series the Grafana-managed alerts and the fleet dashboard
         # query — the free-plan active-series budget cannot absorb full-fidelity
         # apiserver/argocd/micrometer output. Every scrape job applies the same
-        # keep rule (the kept_names alias), so the local TSDB holds only these
+        # keep rule (the kept_names alias), so the agent's WAL holds only these
         # names; any metric a new cloud alert or panel needs must be added here.
-        # The raw latency buckets are kept for the recording rules and dropped
-        # before shipping.
+        # The latency histograms carry ten SLO buckets per series and are shipped
+        # raw; quantiles are computed at query time.
         write_relabel_configs:
           - &kept_names
             source_labels: [__name__]
             action: keep
-            regex: up|uri:.+|node_memory_MemAvailable_bytes|node_memory_MemTotal_bytes|node_pressure_.+|node_load1|node_cpu_seconds_total|node_filesystem_(avail|size)_bytes|node_disk_written_bytes_total|node_network_(receive|transmit)_bytes_total|prometheus_tsdb_head_series|prometheus_remote_storage_samples_total|prometheus_remote_storage_samples_failed_total|kube_.+|http_server_requests_seconds_(bucket|count|sum|max)|logback_events_total|hikaricp_connections(|_active|_idle|_pending|_max|_min|_timeout_total|_creation_seconds_(count|sum|max)|_acquire_seconds_(count|sum|max)|_usage_seconds_(count|sum|max))|jvm_memory_used_bytes|jvm_memory_committed_bytes|jvm_memory_max_bytes|jvm_buffer_memory_used_bytes|jvm_buffer_count_buffers|jvm_gc_pause_seconds_(sum|count)|jvm_threads_states_threads|jvm_threads_live_threads|blacklist_check_skipped_total|redis_role_skipped_total|rate_limit_charge_skipped_total|rate_limit_refused_subjects|sse_connections|views_record_failed_total|sse_publish_dropped_total|jwt_rotation_outcome_total|resilience4j_circuitbreaker_state|resilience4j_circuitbreaker_calls_seconds_(count|sum|max)|resilience4j_circuitbreaker_not_permitted_calls_total|resilience4j_circuitbreaker_failure_rate|resilience4j_circuitbreaker_buffered_calls|datasource_read_source_breaker_transitions_total|gtid_capture_total|restriction_undecided_total|freshness_marker_(raise_abandoned|raise_failures|undeclared|wait_timeouts)_total|mysql_up|mysql_global_status_slow_queries|mysql_global_status_threads_running|mysql_global_status_created_tmp_disk_tables|mysql_global_status_created_tmp_tables|mysql_global_status_sort_merge_passes|mysql_global_status_select_full_join|mysql_global_status_select_scan|mysql_global_status_handlers_total|mysql_perf_schema_events_statements_(seconds|rows_examined|rows_sent)_total|mysql_perf_schema_table_io_waits_seconds_total|redis_up|redis_memory_used_bytes|redis_memory_max_bytes|redis_mem_fragmentation_ratio|redis_keyspace_(hits|misses)_total|redis_connected_clients|redis_blocked_clients|redis_db_keys_expiring|redis_master_repl_offset|redis_master_link_up|redis_connected_slaves|argocd_app_info|externalsecret_status_condition|etcd_disk_wal_fsync_duration_seconds_(sum|count)|etcd_disk_backend_commit_duration_seconds_(sum|count)|etcd_server_has_leader|apiserver_current_inflight_requests|coredns_dns_requests_total|coredns_dns_response_rcode_count_total|container_memory_working_set_bytes|container_memory_rss|container_memory_cache|container_cpu_usage_seconds_total
-          - source_labels: [__name__]
-            action: drop
-            regex: http_server_requests_seconds_bucket
+            regex: up|node_memory_MemAvailable_bytes|node_memory_MemTotal_bytes|node_pressure_.+|node_load1|node_cpu_seconds_total|node_filesystem_(avail|size)_bytes|node_disk_written_bytes_total|node_network_(receive|transmit)_bytes_total|prometheus_agent_active_series|prometheus_remote_storage_samples_total|prometheus_remote_storage_samples_failed_total|kube_.+|http_server_requests_seconds_(bucket|count|sum|max)|logback_events_total|hikaricp_connections(|_active|_idle|_pending|_max|_min|_timeout_total|_creation_seconds_(count|sum|max)|_acquire_seconds_(count|sum|max)|_usage_seconds_(count|sum|max))|jvm_memory_used_bytes|jvm_memory_committed_bytes|jvm_memory_max_bytes|jvm_buffer_memory_used_bytes|jvm_buffer_count_buffers|jvm_gc_pause_seconds_(sum|count)|jvm_threads_states_threads|jvm_threads_live_threads|blacklist_check_skipped_total|redis_role_skipped_total|rate_limit_charge_skipped_total|rate_limit_refused_subjects|sse_connections|views_record_failed_total|sse_publish_dropped_total|jwt_rotation_outcome_total|resilience4j_circuitbreaker_state|resilience4j_circuitbreaker_calls_seconds_(count|sum|max)|resilience4j_circuitbreaker_not_permitted_calls_total|resilience4j_circuitbreaker_failure_rate|resilience4j_circuitbreaker_buffered_calls|datasource_read_source_breaker_transitions_total|read_schema_change_retries_total|gtid_capture_total|restriction_undecided_total|freshness_marker_(raise_abandoned|raise_failures|undeclared|wait_timeouts)_total|mysql_up|mysql_global_status_slow_queries|mysql_global_status_threads_running|mysql_global_status_created_tmp_disk_tables|mysql_global_status_created_tmp_tables|mysql_global_status_sort_merge_passes|mysql_global_status_select_full_join|mysql_global_status_select_scan|mysql_global_status_handlers_total|mysql_perf_schema_events_statements_(seconds|rows_examined|rows_sent)_total|mysql_perf_schema_table_io_waits_seconds_total|redis_up|redis_memory_used_bytes|redis_memory_max_bytes|redis_mem_fragmentation_ratio|redis_keyspace_(hits|misses)_total|redis_connected_clients|redis_blocked_clients|redis_db_keys_expiring|redis_master_repl_offset|redis_master_link_up|redis_connected_slaves|argocd_app_info|externalsecret_status_condition|etcd_disk_wal_fsync_duration_seconds_(sum|count)|etcd_disk_backend_commit_duration_seconds_(sum|count)|etcd_server_has_leader|apiserver_current_inflight_requests|coredns_dns_requests_total|coredns_dns_response_rcode_count_total|container_memory_working_set_bytes|container_memory_rss|container_memory_cache|container_cpu_usage_seconds_total
           - source_labels: [__name__, mode]
             action: drop
             regex: node_cpu_seconds_total;(nice|system|idle|iowait|irq|softirq|steal)
@@ -193,7 +175,11 @@ spec:
         server:
           fullnameOverride: prometheus
           configMapOverrideName: config
-          retention: 7d
+          defaultFlagsOverride:
+            - --agent
+            - --config.file=/etc/config/prometheus.yml
+            - --storage.agent.path=/prometheus
+            - --web.enable-lifecycle
           env:
             - name: CLUSTER_NAME
               valueFrom:

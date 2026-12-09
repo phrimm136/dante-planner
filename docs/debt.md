@@ -1683,10 +1683,6 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   The re-check guards only the assumption that the pools set no probe regions; the entry goes
   after an `ops metrics` read shows the rate gone.
   re-check: `.claude/skills/debt-ledger/bin/debt absent terraform/cloudflare/load-balancer.tf 'check_regions'`
-- `read_schema_change_retries_total` (ADR 601) is not on the list of app metrics production keeps
-  (the keep regex in `deploy/chart/templates/prometheus.yaml`), so a deploy's retried reads are
-  counted in the pod and dropped before Mimir. Worth doing with the next change to that list.
-  re-check: `.claude/skills/debt-ledger/bin/debt absent deploy/chart/templates/prometheus.yaml 'read_schema_change_retries'`
 - A pod's worst-case close is longer than the grace period it is given: graceful web shutdown
   (30 s), the SSE fan-out wait (until the handlers return: a settings read is several round trips
   of up to 15 s each, ADR 582 @fan-out), the scheduler's lifecycle phase (30 s)
@@ -1714,6 +1710,15 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   the static stages locally needs a copy of the script with the behavior line removed. Worth doing
   at the next change to the harness: a stage argument.
   re-check: `.claude/skills/debt-ledger/bin/debt absent .github/scripts/deploy-test.sh -e '--stage' -e 'DEPLOY_TEST_STAGES'`
+
+## 2026-12-09 Prometheus agent (adr/605)
+
+- **Prometheus keeps the server-mode memory request and limit (384Mi / 512Mi).** Prometheus 3 sets
+  its Go memory limit from the container limit, so the limit decides how far the heap grows, and
+  the data node runs about 100 MiB above the eviction line at its peak. Worth doing once the agent
+  has run a day in both regions: set the request and limit from the 24-hour peak of
+  `container_memory_working_set_bytes{container="prometheus-server"}`.
+  re-check: `rg -q 'memory: 384Mi' deploy/chart/templates/prometheus.yaml`
 
 ## 2026-12-06 cross-origin write check (shared/security)
 

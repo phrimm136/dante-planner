@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fail when a Grafana alert rule or fleet-dashboard panel queries a metric the
 remote_write keep regex in deploy/chart/templates/prometheus.yaml does not admit, or selects
-only series its label drop rules remove; when a scrape job's __name__ keep rule is not the
-remote_write one; and when a local recording rule reads a name the scrape jobs do not store."""
+only series its label drop rules remove; and when a scrape job's __name__ keep rule is not the
+remote_write one."""
 
 import importlib.machinery
 import importlib.util
@@ -26,38 +26,18 @@ JQ_STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 REGEX_METACHARACTERS = set(".^$*+?()[]{}\\")
 
 
-def config_entries_from_config(config_text):
-    config_maps = [
-        {entry_name: yaml.safe_load(entry_text) for entry_name, entry_text in config_data.items()}
+def config_doc_from_config(config_text):
+    holding_remote_write = [
+        entry_doc
         for manifest_text in re.split(r"^---\s*$", config_text, flags=re.MULTILINE)
         if re.search(r"^kind: ConfigMap$", manifest_text, re.MULTILINE)
-        for config_data in [yaml.safe_load(manifest_text).get("data", {})]
-    ]
-    holding_remote_write = [
-        config_entries
-        for config_entries in config_maps
-        if any(isinstance(entry_doc, dict) and "remote_write" in entry_doc for entry_doc in config_entries.values())
+        for entry_text in (yaml.safe_load(manifest_text).get("data") or {}).values()
+        for entry_doc in [yaml.safe_load(entry_text)]
+        if isinstance(entry_doc, dict) and "remote_write" in entry_doc
     ]
     if len(holding_remote_write) != 1:
-        sys.exit(f"expected one ConfigMap holding remote_write in {PROMETHEUS_CONFIG}, found {len(holding_remote_write)}")
+        sys.exit(f"expected one ConfigMap entry holding remote_write in {PROMETHEUS_CONFIG}, found {len(holding_remote_write)}")
     return holding_remote_write[0]
-
-
-def config_doc_from_config(config_text):
-    return next(
-        entry_doc
-        for entry_doc in config_entries_from_config(config_text).values()
-        if isinstance(entry_doc, dict) and "remote_write" in entry_doc
-    )
-
-
-def recording_exprs_from_config(config_text):
-    rules_doc = config_entries_from_config(config_text).get("rules.yml") or {}
-    return [
-        rule_entry["expr"]
-        for rule_group in rules_doc.get("groups") or []
-        for rule_entry in rule_group.get("rules") or []
-    ]
 
 
 def name_keep_regexes(relabel_configs):
@@ -95,38 +75,12 @@ def keep_regex_from_config(config_text):
     return re.compile(keep_regexes[0])
 
 
-def name_drop_regexes_from_config(config_text):
-    return [
-        re.compile(str(relabel_config.get("regex", "(.*)")))
-        for relabel_config in relabel_configs_from_config(config_text)
-        if relabel_config.get("action") == "drop" and relabel_config.get("source_labels") == ["__name__"]
-    ]
-
-
-def shipped(metric_name, keep_regex, name_drop_regexes):
-    return bool(keep_regex.fullmatch(metric_name)) and not any(
-        drop_regex.fullmatch(metric_name) for drop_regex in name_drop_regexes
-    )
-
-
-def unstored_names(config_text, rules_module):
-    keep_regex = keep_regex_from_config(config_text)
-    return sorted({
-        one_selector.metric_name
-        for promql_expr in recording_exprs_from_config(config_text)
-        for one_selector in expr_selectors(rules_module, promql_expr)
-        if not keep_regex.fullmatch(one_selector.metric_name)
-    })
-
-
 def drop_rules_from_config(config_text):
     drop_rules = []
     for relabel_config in relabel_configs_from_config(config_text):
         if relabel_config.get("action") != "drop":
             continue
         source_labels = relabel_config.get("source_labels") or []
-        if source_labels == ["__name__"]:
-            continue
         drop_regex = str(relabel_config.get("regex", "(.*)"))
         if len(source_labels) != 2 or source_labels[0] != "__name__":
             sys.exit(f"drop rule in {PROMETHEUS_CONFIG} is not on [__name__, <label>]: {relabel_config}")
@@ -221,7 +175,6 @@ def exprs_from_dashboard(dashboard_path):
 def main():
     config_text = PROMETHEUS_CONFIG.read_text()
     keep_regex = keep_regex_from_config(config_text)
-    name_drop_regexes = name_drop_regexes_from_config(config_text)
     drop_rules = drop_rules_from_config(config_text)
     rules_module = rules_loader()
     expr_sources = [(RULES_DIR, exprs_from_rules(rules_module))]
@@ -238,17 +191,14 @@ def main():
                 dropped_hits.setdefault(selection_hit, set()).add(source_path.relative_to(REPO_ROOT))
             for metric_name in {one_selector.metric_name for one_selector in series_selectors}:
                 checked_names.add(metric_name)
-                if not shipped(metric_name, keep_regex, name_drop_regexes):
+                if not keep_regex.fullmatch(metric_name):
                     missing_names.setdefault(metric_name, set()).add(source_path.relative_to(REPO_ROOT))
 
-    not_stored = unstored_names(config_text, rules_module)
     keep_problems = scrape_keep_problems(config_doc_from_config(config_text), keep_regex.pattern)
 
     expr_count = sum(len(source_exprs) for source_path, source_exprs in expr_sources)
     for job_name, keep_problem in keep_problems:
         print(f"SCRAPE KEEP job {job_name} {keep_problem}; give it the kept_names alias")
-    for metric_name in not_stored:
-        print(f"NOT STORED {metric_name}  (rules.yml in {PROMETHEUS_CONFIG.relative_to(REPO_ROOT)})")
     for metric_name in sorted(missing_names):
         source_list = ", ".join(sorted(str(source_path) for source_path in missing_names[metric_name]))
         print(f"NOT KEPT {metric_name}  ({source_list})")
@@ -262,7 +212,7 @@ def main():
         f"{len(missing_names)} not admitted by the remote_write keep regex, "
         f"{len(dropped_hits)} selecting only series its drop rules remove"
     )
-    return 1 if missing_names or dropped_hits or keep_problems or not_stored else 0
+    return 1 if missing_names or dropped_hits or keep_problems else 0
 
 
 if __name__ == "__main__":

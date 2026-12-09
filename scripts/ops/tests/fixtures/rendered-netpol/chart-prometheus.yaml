@@ -84,11 +84,9 @@ spec:
               key: CLUSTER_NAME
               name: cluster-identity
         args:
-        - --storage.tsdb.retention.time=7d
+        - --agent
         - --config.file=/etc/config/prometheus.yml
-        - --storage.tsdb.path=/prometheus
-        - --web.console.libraries=/etc/prometheus/console_libraries
-        - --web.console.templates=/etc/prometheus/consoles
+        - --storage.agent.path=/prometheus
         - --web.enable-lifecycle
         ports:
         - containerPort: 9090
