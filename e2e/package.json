@@ -21,10 +21,10 @@
     "report": "playwright show-report"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
-    "@types/node": "^26.6.7",
-    "mysql2": "^3.24.6",
-    "oxfmt": "0.80.0",
+    "@playwright/test": "1.65.2",
+    "@types/node": "^26.6.11",
+    "mysql2": "^3.26.0",
+    "oxfmt": "0.81.0",
     "typescript": "7.0.2"
   }
 }
