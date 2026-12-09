@@ -86,13 +86,3 @@ resource "cloudflare_load_balancer" "api" {
     }
   }]
 }
-
-moved {
-  from = cloudflare_load_balancer_monitor.through_tunnel[0]
-  to   = cloudflare_load_balancer_monitor.through_tunnel
-}
-
-moved {
-  from = cloudflare_load_balancer.api[0]
-  to   = cloudflare_load_balancer.api
-}

@@ -27,8 +27,3 @@ resource "aws_secretsmanager_secret" "origin_tls" {
     prevent_destroy = true
   }
 }
-
-moved {
-  from = aws_secretsmanager_secret.origin_tls["danteplanner/origin-tls"]
-  to   = aws_secretsmanager_secret.origin_tls
-}

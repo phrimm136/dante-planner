@@ -73,13 +73,3 @@ resource "aws_iam_user_policy" "grafana_cloudwatch_readonly" {
     ]
   })
 }
-
-moved {
-  from = aws_iam_user.grafana_cloudwatch_readonly["grafana-cloudwatch-readonly"]
-  to   = aws_iam_user.grafana_cloudwatch_readonly
-}
-
-moved {
-  from = aws_iam_user_policy.grafana_cloudwatch_readonly["grafana-cloudwatch-readonly"]
-  to   = aws_iam_user_policy.grafana_cloudwatch_readonly
-}
