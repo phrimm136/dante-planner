@@ -1,14 +1,27 @@
-/** Shared spec/i18n fixtures for the EGO detail page tests, mirroring EGO 20102. */
+/** Shared spec/i18n fixtures for the EGO detail page tests. */
 
-import ego20102 from '@static/data/ego/20102.json'
+import { EGODataSchema, EGOI18nSchema } from '../schemas/EGOSchemas'
 
-function skillMap(skills: Record<string, unknown>) {
-  const { awaken: _awaken, erosion: _erosion, ...map } = skills
-  return map
+function egoSkillLevel(level: number, operator: string, defaultValue: number, scale: number) {
+  return {
+    level,
+    defType: 'ATTACK',
+    attributeType: 'CRIMSON',
+    atkType: 'SLASH',
+    defaultValue,
+    targetNum: 3,
+    skillLevelCorrection: 2,
+    coins: [{ scale, operator, grade: 1, color: 'GOLD', special: false }],
+    coinString: 'C',
+  }
 }
 
-export const egoSpec20102 = {
-  updatedDate: 20230227,
+function egoSkill(skillType: string, levels: ReturnType<typeof egoSkillLevel>[]) {
+  return { skillTier: 3, skillType, importanceLevel: 0, mpUsage: 20, isArea: false, levels }
+}
+
+export const egoSpec = EGODataSchema.parse({
+  updatedDate: 20230101,
   egoType: 'TETH',
   season: 1,
   attributeResist: {
@@ -23,18 +36,23 @@ export const egoSpec20102 = {
     BLACK: 2,
   },
   requirements: { CRIMSON: 5, AMBER: 1, SHAMROCK: 1 },
-  skills: skillMap(ego20102.skills),
+  skills: {
+    '2010211': egoSkill('EGO_AWAKEN', [
+      egoSkillLevel(1, 'ADD', 12, 8),
+      egoSkillLevel(4, 'ADD', 14, 12),
+    ]),
+    '2010221': egoSkill('EGO_EROSION', [egoSkillLevel(1, 'SUB', 24, 12)]),
+  },
   maxThreadspin: 5,
   passives: { passiveList: [[], ['2010211'], [], [], ['2010212']] },
-  skillKeywordList: ['Combustion'],
-  battleKeywordList: ['Combustion', 'MatchesPersonality', 'SuperCoin'],
-}
+  battleKeywordList: ['Combustion'],
+})
 
-export const egoI18n20102 = {
-  name: '4th Match Flame',
+export const egoI18n = EGOI18nSchema.parse({
+  name: 'Synthetic EGO',
   skills: {
     '2010211': {
-      name: '4th Match Flame',
+      name: 'Synthetic Awakening',
       descs: [
         { desc: '', coinDescs: ['Inflict 2 Combustion'] },
         {},
@@ -44,7 +62,7 @@ export const egoI18n20102 = {
       ],
     },
     '2010221': {
-      name: '4th Match Flame',
+      name: 'Synthetic Corrosion',
       descs: [
         { desc: 'Targets randomly', coinDescs: ['Inflict 2 Combustion'] },
         {},
@@ -58,7 +76,7 @@ export const egoI18n20102 = {
     '2010211': { name: 'Ember', desc: 'On Clash Win, inflict Combustion' },
     '2010212': { name: 'Ember', desc: 'On Use of a Wrath Skill, Clash Power +1' },
   },
-}
+})
 
 export const egoTranslations: Record<string, string> = {
   'skill.awakening': 'Awakening',
@@ -72,4 +90,49 @@ export const egoTranslations: Record<string, string> = {
   'section.passives': 'Passives',
   'section.ego': 'E.G.O',
   'section.sanity': 'Sanity',
+}
+
+const SYNTHETIC_FONT_ADVANCE_TABLE = {
+  face: 'Synthetic',
+  source: 'synthetic',
+  ascender: 0.8,
+  descender: 0.2,
+  capLine: 0.7,
+  lineHeight: 1.2,
+  normalSpacingOffset: 0,
+  averageAdvance: 0.5,
+  advances: {},
+  inkTop: [],
+  inkBottom: [],
+  fallbacks: [],
+}
+
+const SYNTHETIC_STATIC_DATA: Record<string, unknown> = {
+  'fontAdvances/name/EN': SYNTHETIC_FONT_ADVANCE_TABLE,
+  'keyword/list/spec': {
+    Combustion: {
+      iconId: null,
+      buffType: 'Negative',
+      identities: [],
+      egos: [],
+      egoGifts: [],
+      enemies: [],
+      assistants: [],
+      sinnerEvents: [],
+    },
+  },
+  'keyword/list/i18n/EN': {
+    Combustion: { name: 'Synthetic Combustion', desc: 'Synthetic keyword' },
+  },
+  colorCode: {},
+  'skillTag/EN': {},
+}
+
+export function syntheticImporter(
+  queryKey: readonly unknown[],
+): () => Promise<{ default: unknown }> {
+  const sourceKey = queryKey.join('/')
+  const data = SYNTHETIC_STATIC_DATA[sourceKey]
+  if (data === undefined) throw new Error(`no synthetic static data for ${sourceKey}`)
+  return () => Promise.resolve({ default: data })
 }

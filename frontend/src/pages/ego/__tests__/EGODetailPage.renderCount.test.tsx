@@ -24,10 +24,10 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 vi.mock('@/pages/ego/hooks/useEGODetailData', async () => {
-  const { egoSpec20102, egoI18n20102 } = await import('./egoDetailFixtures')
+  const { egoSpec, egoI18n } = await import('./egoDetailFixtures')
   return {
-    useEGODetailSpec: () => egoSpec20102,
-    useEGODetailI18n: () => egoI18n20102,
+    useEGODetailSpec: () => egoSpec,
+    useEGODetailI18n: () => egoI18n,
   }
 })
 
@@ -122,7 +122,7 @@ beforeEach(() => {
 })
 
 describe('EGODetailPage render isolation', () => {
-  it('renders every 20102 skill at once, awaken before erosion', async () => {
+  it('renders every skill at once, awaken before erosion', async () => {
     await renderSettledDetailPage()
 
     const renderedSkillIds = [...document.querySelectorAll('[data-skill-id]')].map((card) =>

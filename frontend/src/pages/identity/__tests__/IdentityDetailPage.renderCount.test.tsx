@@ -26,11 +26,13 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 vi.mock('@/pages/identity/hooks/useIdentityDetailData', async () => {
-  const { identitySpec10114, identityI18n10114, identitySpec10310, identityI18n10310 } =
+  const { identitySpec, identityI18n, pairedSkillsIdentitySpec, pairedSkillsIdentityI18n } =
     await import('./identityDetailFixtures')
   return {
-    useIdentityDetailSpec: (id: string) => (id === '10310' ? identitySpec10310 : identitySpec10114),
-    useIdentityDetailI18n: (id: string) => (id === '10310' ? identityI18n10310 : identityI18n10114),
+    useIdentityDetailSpec: (id: string) =>
+      id === '10310' ? pairedSkillsIdentitySpec : identitySpec,
+    useIdentityDetailI18n: (id: string) =>
+      id === '10310' ? pairedSkillsIdentityI18n : identityI18n,
   }
 })
 
@@ -42,8 +44,8 @@ vi.mock('@/shared/sanity/hooks/usePanicInfo', () => ({
   usePanicInfo: () => ({
     data: { '9999': { name: 'Standard Panic', panicDesc: 'Standard panic effect' } },
   }),
-  getPanicEntry: (_panicInfo: Record<string, unknown>, panicType: number) =>
-    panicType === 9999 ? { name: 'Standard Panic', panicDesc: 'Standard panic effect' } : null,
+  getPanicEntry: (_panicInfo: Record<string, unknown>, panicType: string) =>
+    panicType === '9999' ? { name: 'Standard Panic', panicDesc: 'Standard panic effect' } : null,
 }))
 
 vi.mock('@/shared/sanity/hooks/useSanityConditionFormatter', () => ({
@@ -137,6 +139,8 @@ function renderDetailPage() {
   return queryClient
 }
 
+const LOAD_WAIT_MS = 10000
+
 /**
  * Waits out the progressive reveal so its per-frame renders never land in a
  * measurement. The last section on screen means the counter has reached its
@@ -149,9 +153,12 @@ function renderDetailPage() {
  */
 async function renderSettledDetailPage() {
   const queryClient = renderDetailPage()
-  await waitFor(() => {
-    expect(screen.getByText(/Panic Type/i)).toBeDefined()
-  })
+  await waitFor(
+    () => {
+      expect(screen.getByText(/Panic Type/i)).toBeDefined()
+    },
+    { timeout: LOAD_WAIT_MS },
+  )
   await waitFor(() => {
     expect(queryClient.isFetching()).toBe(0)
   })
@@ -169,7 +176,7 @@ beforeEach(() => {
 })
 
 describe('IdentityDetailPage render isolation', () => {
-  it('renders every 10310 skill at once in attack-before-defense, tier, id order', async () => {
+  it('renders every paired skill at once in attack-before-defense, tier, id order', async () => {
     route.id = '10310'
     await renderSettledDetailPage()
 

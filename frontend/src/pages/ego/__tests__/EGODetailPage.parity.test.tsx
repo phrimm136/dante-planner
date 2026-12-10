@@ -29,10 +29,10 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 vi.mock('@/pages/ego/hooks/useEGODetailData', async () => {
-  const { egoSpec20102, egoI18n20102 } = await import('./egoDetailFixtures')
+  const { egoSpec, egoI18n } = await import('./egoDetailFixtures')
   return {
-    useEGODetailSpec: () => egoSpec20102,
-    useEGODetailI18n: () => egoI18n20102,
+    useEGODetailSpec: () => egoSpec,
+    useEGODetailI18n: () => egoI18n,
   }
 })
 
@@ -49,24 +49,39 @@ vi.mock('@/components/layout/EntityMetaInfoI18n', () => ({
   ),
 }))
 
+vi.mock('@/shared/assets/assetPaths', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  return Object.fromEntries(
+    Object.entries(actual).map(([name, value]) => [
+      name,
+      typeof value === 'function' && /^get\w+Path$/.test(name)
+        ? (...args: unknown[]) => ['/synthetic', name, ...args.map(String)].join('/')
+        : value,
+    ]),
+  )
+})
+
 vi.mock('@/lib/queryOptions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/queryOptions')>()
+  const { syntheticImporter } = await import('./egoDetailFixtures')
   return {
     ...actual,
     createStaticDataQueryOptions: <T, TKey extends readonly unknown[]>(
       queryKey: TKey,
-      importer: () => Promise<{ default: unknown }>,
+      _importer: () => Promise<{ default: unknown }>,
       schema: z.ZodType<T>,
       context: string,
-    ) =>
-      actual.createStaticDataQueryOptions(
+    ) => {
+      const importer = syntheticImporter(queryKey)
+      return actual.createStaticDataQueryOptions(
         queryKey,
         nameTable.held && queryKey[0] === 'fontAdvances' && queryKey[1] === 'name'
           ? () => heldPastReveal(importer())
           : importer,
         schema,
         context,
-      ),
+      )
+    },
   }
 })
 
