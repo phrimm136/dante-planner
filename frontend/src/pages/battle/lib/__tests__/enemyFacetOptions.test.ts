@@ -1,8 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
-import enemySpec from '@static/data/enemySpecList.json'
-import enFacetNames from '@static/i18n/EN/battleFacetNames.json'
-import krFacetNames from '@static/i18n/KR/battleFacetNames.json'
 import i18n from '@/lib/i18n'
 import { EnemySpecListSchema } from '../../schemas/EnemySchemas'
 import {
@@ -17,94 +14,105 @@ import {
 
 const translate: Translate = (key, options) => i18n.t(key, { ns: 'database', ...options })
 
+const RAILWAY_LINES = { '1': 'Line 1', '1001': 'Line 1' }
+const CHAPTERS = {
+  'walpurgis:3': 'The 3rd Walpurgis Night',
+  'aprilFools:dream2': "A Midspring Night's Dream 2",
+}
+const LUXCAVATIONS = { 'thread:1': 'Thread Luxcavation (Wrath)' }
+
 beforeEach(async () => {
   await i18n.changeLanguage('EN')
 })
 
 describe('enemy facet labels', () => {
   it('labels a rerun line with the rerun template around its line name', () => {
-    expect(railwayLineLabel(1001, enFacetNames.railwayLines, translate)).toBe('Line 1 BokGak')
+    expect(railwayLineLabel(1001, RAILWAY_LINES, translate)).toBe('Line 1 BokGak')
   })
 
   it('labels a regular line by its line name', () => {
-    expect(railwayLineLabel(1, enFacetNames.railwayLines, translate)).toBe('Line 1')
+    expect(railwayLineLabel(1, RAILWAY_LINES, translate)).toBe('Line 1')
   })
 
   it('formats cantos in the game numbering, intervallos, and the tutorial as the prologue', () => {
-    expect(chapterLabel('canto:4', enFacetNames.chapters, translate)).toBe('Canto IV')
-    expect(chapterLabel('canto:10', enFacetNames.chapters, translate)).toBe('Canto X')
-    expect(chapterLabel('intervallo:5.5', enFacetNames.chapters, translate)).toBe('Intervallo 5.5')
-    expect(chapterLabel('tutorial', enFacetNames.chapters, translate)).toBe('Prologue')
+    expect(chapterLabel('canto:4', CHAPTERS, translate)).toBe('Canto IV')
+    expect(chapterLabel('canto:10', CHAPTERS, translate)).toBe('Canto X')
+    expect(chapterLabel('intervallo:5.5', CHAPTERS, translate)).toBe('Intervallo 5.5')
+    expect(chapterLabel('tutorial', CHAPTERS, translate)).toBe('Prologue')
   })
 
   it('reads walpurgis and april fools titles from the facet names', () => {
-    expect(chapterLabel('walpurgis:3', enFacetNames.chapters, translate)).toBe(
-      'The 3rd Walpurgis Night',
+    expect(chapterLabel('walpurgis:3', CHAPTERS, translate)).toBe('The 3rd Walpurgis Night')
+    expect(chapterLabel('aprilFools:dream2', CHAPTERS, translate)).toBe(
+      "A Midspring Night's Dream 2",
     )
-    expect(
-      chapterLabel('aprilFools:fools_2025_entrance_popup_title', enFacetNames.chapters, translate),
-    ).toBe("A Midspring Night's Dream 2")
   })
 
-  it('labels EXP luxcavation from its template and thread dungeons by their attribute', () => {
-    expect(luxcavationLabel('exp', enFacetNames.luxcavations, translate)).toBe('EXP Luxcavation')
-    expect(luxcavationLabel('thread:1', enFacetNames.luxcavations, translate)).toBe(
-      'Thread Luxcavation (Wrath)',
+  it('labels EXP luxcavation from its template and thread dungeons by their facet name', () => {
+    expect(luxcavationLabel('exp', LUXCAVATIONS, translate)).toBe('EXP Luxcavation')
+    expect(luxcavationLabel('thread:1', LUXCAVATIONS, translate)).toBe('Thread Luxcavation (Wrath)')
+    expect(luxcavationLabel('thread:1', { 'thread:1': '끈 채광(분노)' }, translate)).toBe(
+      '끈 채광(분노)',
     )
-    expect(luxcavationLabel('thread:1', krFacetNames.luxcavations, translate)).toBe('끈 채광(분노)')
   })
 })
 
+function rawSpec(fields: Record<string, unknown>) {
+  return {
+    cases: ['story'],
+    chapters: [],
+    themePacks: [],
+    events: [],
+    hidden: false,
+    railwayLines: [],
+    luxcavations: [],
+    spriteId: 'sprite',
+    sprite: { file: 'sprite.webp' },
+    sortKey: { story: [1] },
+    ...fields,
+  }
+}
+
 describe('enemy facet keys', () => {
-  const keys = collectEnemyFacetKeys(Object.values(EnemySpecListSchema.parse(enemySpec)))
+  const keys = collectEnemyFacetKeys(
+    Object.values(
+      EnemySpecListSchema.parse({
+        '1000': rawSpec({
+          chapters: ['aprilFools:dream3', 'canto:10', 'walpurgis:10', 'intervallo:9.5'],
+          railwayLines: [1002, 6],
+          luxcavations: ['thread:7', 'exp'],
+        }),
+        '1001': rawSpec({
+          chapters: ['walpurgis:2', 'canto:2', 'tutorial', 'aprilFools:dream2', 'intervallo:3.5'],
+          railwayLines: [1001, 10, 2],
+          luxcavations: ['thread:2', 'thread:10'],
+        }),
+        '1002': rawSpec({ chapters: ['canto:3', 'canto:2'], railwayLines: [2] }),
+      }),
+    ),
+  )
 
   it('orders the tutorial, then cantos and intervallos by number, then walpurgis, then april fools', () => {
     expect(keys.chapters).toEqual([
       'tutorial',
-      'canto:1',
       'canto:2',
       'canto:3',
       'intervallo:3.5',
-      'canto:4',
-      'intervallo:4.5',
-      'canto:5',
-      'intervallo:5.5',
-      'canto:6',
-      'intervallo:6.5',
-      'canto:7',
-      'intervallo:7.5',
-      'canto:8',
-      'intervallo:8.5',
-      'canto:9',
       'intervallo:9.5',
       'canto:10',
       'walpurgis:2',
-      'walpurgis:3',
-      'walpurgis:4',
-      'walpurgis:5',
-      'walpurgis:6',
-      'walpurgis:8',
       'walpurgis:10',
-      'aprilFools:fools_2025_entrance_popup_title',
-      'aprilFools:fools_2026_entrance_popup_title',
+      'aprilFools:dream2',
+      'aprilFools:dream3',
     ])
   })
 
   it('orders the lines numerically with the reruns last', () => {
-    expect(keys.railwayLines).toEqual([1, 2, 3, 4, 5, 6, 1001, 1002])
+    expect(keys.railwayLines).toEqual([2, 6, 10, 1001, 1002])
   })
 
   it('orders EXP luxcavation before the thread dungeons', () => {
-    expect(keys.luxcavations).toEqual([
-      'exp',
-      'thread:1',
-      'thread:2',
-      'thread:3',
-      'thread:4',
-      'thread:5',
-      'thread:6',
-      'thread:7',
-    ])
+    expect(keys.luxcavations).toEqual(['exp', 'thread:2', 'thread:7', 'thread:10'])
   })
 })
 

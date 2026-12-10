@@ -227,9 +227,9 @@ describe('ImportanceDecoration', () => {
 describe('importanceBannerStyle', () => {
   it('tints only the name plate with the panel color and glows around it', () => {
     const banner = importanceBannerStyle(3, 'player') as Record<string, string>
-    expect(banner['--name-body']).toMatch(/^#87cb00(ff)?$/i)
+    expect(banner['--name-body']).toBe(importanceColorCode.player['3'].passivePanel)
     expect(banner['--importance-panel-glow']).toBe(importanceColorCode.player['3'].passiveGlow)
-    expect(banner['--name-text']).toMatch(/^#f6ff00(ff)?$/i)
+    expect(banner['--name-text']).toBe(importanceColorCode.player['3'].passiveName)
     expect(banner.backgroundColor).toBeUndefined()
     expect(cssBlock('.importance-banner')).not.toContain('background-color')
     expect(cssBlock(".importance-banner [data-slot='name-plate']")).toContain(

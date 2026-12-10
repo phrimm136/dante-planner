@@ -1,54 +1,126 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 
-import assistant400001 from '@static/data/assistant/400001.json'
-import enemy1347 from '@static/data/enemy/1347.json'
-import enemy99001 from '@static/data/enemy/99001.json'
 import i18n from '@/lib/i18n'
 import { SkillIdSchema } from '@/shared/gameData'
 import { renderWithProviders } from '@/test-utils/renderWithProviders'
-import { ASSISTANT_DETAIL, ENEMY_DETAIL } from '../../../hooks/useBattleDetailData'
-import {
-  AssistantDataSchema,
-  EnemyDataSchema,
-  type BattlePhase,
-} from '../../../schemas/BattleDetailSchemas'
+import { ENEMY_DETAIL } from '../../../hooks/useBattleDetailData'
+import { BattlePhaseSchema } from '../../../schemas/BattleDetailSchemas'
 import type { SkillLevelAdders } from '../../../lib/battleGrowth'
 import { BattleSkillCard, type BattleTextSource } from '../BattleSkillCard'
 
-const XICHUN_LEVEL = 60
-const XICHUN_FULL_GROWTH: SkillLevelAdders = { attack: 7, defense: 4 }
-const XICHUN_SOURCE = {
-  config: ASSISTANT_DETAIL,
-  id: '400001',
-  unitId: '400005',
-  phaseId: '400005',
-}
-const DESTROY_LEVEL = 85
-const DESTROY_SOURCE = { config: ENEMY_DETAIL, id: '1347', unitId: '1347', phaseId: '1347' }
-const TUTORIAL_SOURCE = { config: ENEMY_DETAIL, id: '99001', unitId: '99001', phaseId: '99001' }
+const WISDOM = 'ProjectGSTestWisdom'
+const COURAGE = 'ProjectGSTestCourage'
 
-const xichun = AssistantDataSchema.parse(assistant400001).units['400005']?.phases[0]
-const destroyer = EnemyDataSchema.parse(enemy1347).units['1347']?.phases[0]
-const tutorial = EnemyDataSchema.parse(enemy99001).units['99001']?.phases[0]
+vi.mock(import('../../../hooks/useBattleDetailData'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useBattleDetailI18n: () => ({
+    units: {
+      '1000': {
+        phases: {
+          '1000': {
+            skills: {
+              '100001': {
+                name: '적격',
+                descs: [
+                  { name: '적격 1형' },
+                  { name: '적격 2형 - 파(破)' },
+                  { name: '적격 3형' },
+                  { name: '적격 4형' },
+                  { name: '적격 5형 - 진(進)' },
+                ],
+              },
+              '100002': {
+                name: 'Destroy the Sound, Crush Flat the Thought',
+                descs: [{ desc: 'Hit.' }],
+              },
+              '100003': { name: '수회유환', descs: [{ desc: 'Evade.' }] },
+              '100004': { name: 'Acquired Skill', descs: [{ desc: 'Strike.' }] },
+            },
+            conditionNames: { [WISDOM]: 'Zhi (智)', [COURAGE]: 'Yong (勇)' },
+          },
+        },
+      },
+    },
+  }),
+}))
+
+const UNIT_LEVEL = 60
+const FULL_GROWTH: SkillLevelAdders = { attack: 7, defense: 4 }
+const SOURCE: BattleTextSource = {
+  config: ENEMY_DETAIL,
+  id: '1000',
+  unitId: '1000',
+  phaseId: '1000',
+}
+
+function rawSkill(
+  defType: string,
+  skillLevelCorrection: number,
+  fields: Record<string, unknown> = {},
+) {
+  return {
+    skillTier: 1,
+    skillType: 'NORMAL',
+    importanceLevel: 0,
+    mpUsage: 0,
+    isArea: false,
+    levels: [1, 2, 3, 4, 5].map((level) => ({
+      level,
+      defType,
+      attributeType: 'CRIMSON',
+      atkType: defType === 'EVADE' ? 'NONE' : 'SLASH',
+      defaultValue: 4,
+      targetNum: 1,
+      skillLevelCorrection,
+      coins: [],
+      coinString: '',
+    })),
+    ...fields,
+  }
+}
+
+const phase = BattlePhaseSchema.parse({
+  id: 1000,
+  spriteId: '1000',
+  hp: { defaultStat: 100, incrementByLevel: 5 },
+  battleKeywordList: [],
+  skills: {
+    '100001': rawSkill('ATTACK', 0),
+    '100002': rawSkill('ATTACK', 3),
+    '100003': rawSkill('EVADE', 0),
+    '100004': rawSkill('ATTACK', 0, {
+      acquire: [
+        { condition: [{ condition: WISDOM, value: 800 }] },
+        {
+          condition: [
+            { condition: WISDOM, value: 500 },
+            { condition: COURAGE, value: 500 },
+          ],
+        },
+      ],
+    }),
+    '100005': rawSkill('ATTACK', 0),
+  },
+  passives: {},
+  sanity: { hasSanity: false },
+})
 
 beforeEach(async () => {
   await i18n.changeLanguage('KR')
 })
 
 function renderSkill(
-  phase: BattlePhase | undefined,
-  source: BattleTextSource,
   skillId: string,
   tier: number,
   unitLevel: number,
   skillLevelAdders?: SkillLevelAdders,
 ) {
-  const entry = phase?.skills[skillId]
-  if (phase === undefined || entry === undefined) throw new Error(`no skill ${skillId}`)
+  const entry = phase.skills[skillId]
+  if (entry === undefined) throw new Error(`no skill ${skillId}`)
   return renderWithProviders(
     <BattleSkillCard
-      source={source}
+      source={SOURCE}
       imageOwnerId={undefined}
       skillId={SkillIdSchema.parse(skillId)}
       entry={entry}
@@ -66,94 +138,72 @@ function skillLevel(container: HTMLElement): string | null | undefined {
 }
 
 describe('skill level adders', () => {
-  it('reads unit level + 7 on 40000101 and unit level + 10 on 40000103 of assist 400005', () => {
-    const strike = renderSkill(
-      xichun,
-      XICHUN_SOURCE,
-      '40000101',
-      5,
-      XICHUN_LEVEL,
-      XICHUN_FULL_GROWTH,
-    )
-    expect(skillLevel(strike.container)).toBe(String(XICHUN_LEVEL + 7))
+  it('reads unit level + 7 on an attack skill and + 10 on one with correction 3', () => {
+    const strike = renderSkill('100001', 5, UNIT_LEVEL, FULL_GROWTH)
+    expect(skillLevel(strike.container)).toBe(String(UNIT_LEVEL + 7))
     strike.unmount()
-    const spring = renderSkill(
-      xichun,
-      XICHUN_SOURCE,
-      '40000103',
-      5,
-      XICHUN_LEVEL,
-      XICHUN_FULL_GROWTH,
-    )
-    expect(skillLevel(spring.container)).toBe(String(XICHUN_LEVEL + 10))
+    const corrected = renderSkill('100002', 5, UNIT_LEVEL, FULL_GROWTH)
+    expect(skillLevel(corrected.container)).toBe(String(UNIT_LEVEL + 10))
   })
 
-  it('reads unit level + 4 on evade skill 40000104 of assist 400005', () => {
-    const { container } = renderSkill(
-      xichun,
-      XICHUN_SOURCE,
-      '40000104',
-      5,
-      XICHUN_LEVEL,
-      XICHUN_FULL_GROWTH,
-    )
-    expect(skillLevel(container)).toBe(String(XICHUN_LEVEL + 4))
+  it('reads unit level + 4 on an evade skill', () => {
+    const { container } = renderSkill('100003', 5, UNIT_LEVEL, FULL_GROWTH)
+    expect(skillLevel(container)).toBe(String(UNIT_LEVEL + 4))
   })
 
-  it('reads unit level alone on 40000101 with no adders', () => {
-    const { container } = renderSkill(xichun, XICHUN_SOURCE, '40000101', 5, XICHUN_LEVEL)
-    expect(skillLevel(container)).toBe(String(XICHUN_LEVEL))
+  it('reads unit level alone with no adders', () => {
+    const { container } = renderSkill('100001', 5, UNIT_LEVEL)
+    expect(skillLevel(container)).toBe(String(UNIT_LEVEL))
   })
 
-  it('reads unit level + skill level correction on enemy 1347 skill 134707', () => {
-    const { container } = renderSkill(destroyer, DESTROY_SOURCE, '134707', 1, DESTROY_LEVEL)
-    expect(skillLevel(container)).toBe(String(DESTROY_LEVEL + 3))
+  it('reads unit level + skill level correction with no adders', () => {
+    const { container } = renderSkill('100002', 1, UNIT_LEVEL)
+    expect(skillLevel(container)).toBe(String(UNIT_LEVEL + 3))
   })
 })
 
 describe('level names', () => {
   it.each([
-    ['40000101', 2, '적격 2형 - 파(破)'],
-    ['40000101', 5, '적격 5형 - 진(進)'],
-    ['40000104', 4, '수회유환'],
-    ['40000104', 5, '수회유환'],
+    ['100001', 2, '적격 2형 - 파(破)'],
+    ['100001', 5, '적격 5형 - 진(進)'],
+    ['100003', 4, '수회유환'],
+    ['100003', 5, '수회유환'],
   ] as const)('titles %s at skill level %i as %s', async (skillId, tier, name) => {
-    const { container } = renderSkill(xichun, XICHUN_SOURCE, skillId, tier, XICHUN_LEVEL)
+    const { container } = renderSkill(skillId, tier, UNIT_LEVEL)
     expect(await screen.findByText(name)).toBeDefined()
     expect(container.querySelector('[data-slot="name-plate"]')?.textContent).toBe(name)
   })
 
-  it('titles enemy skill 134707, whose descs carry no name, by its skill name', async () => {
-    await i18n.changeLanguage('EN')
-    const { container } = renderSkill(destroyer, DESTROY_SOURCE, '134707', 1, DESTROY_LEVEL)
+  it('titles a skill whose descs carry no name by its skill name', async () => {
+    const { container } = renderSkill('100002', 1, UNIT_LEVEL)
     expect(await screen.findByText('Destroy the Sound, Crush Flat the Thought')).toBeDefined()
     expect(container.querySelector('[data-slot="name-plate"]')?.textContent).toBe(
       'Destroy the Sound, Crush Flat the Thought',
     )
   })
 
-  it('titles tutorial skill 9900101, which has no text row, blank', async () => {
-    const { container } = renderSkill(tutorial, TUTORIAL_SOURCE, '9900101', 1, 1)
+  it('titles a skill that has no text row blank', async () => {
+    const { container } = renderSkill('100005', 1, 1)
     await waitFor(() => {
       expect(container.querySelector('[data-slot="name-plate"]')).not.toBeNull()
     })
     expect(container.querySelector('[data-slot="name-plate"]')?.textContent).toBe('')
-    expect(screen.queryByText('9900101')).toBeNull()
+    expect(screen.queryByText('100005')).toBeNull()
   })
 })
 
 describe('acquire line', () => {
   it.each([
-    ['KR', '획득 조건: 지(智) 800 또는 지(智) 500, 용(勇) 500'],
+    ['KR', '획득 조건: Zhi (智) 800 또는 Zhi (智) 500, Yong (勇) 500'],
     ['EN', 'Acquired: Zhi (智) 800 or Zhi (智) 500, Yong (勇) 500'],
-  ] as const)('shows the %s acquire conditions of 40000501', async (language, line) => {
+  ] as const)('shows the %s acquire conditions of an acquired skill', async (language, line) => {
     await i18n.changeLanguage(language)
-    renderSkill(xichun, XICHUN_SOURCE, '40000501', 5, XICHUN_LEVEL)
+    renderSkill('100004', 5, UNIT_LEVEL)
     expect(await screen.findByText(line)).toBeDefined()
   })
 
-  it('shows no acquire line on 40000101', async () => {
-    const { container } = renderSkill(xichun, XICHUN_SOURCE, '40000101', 5, XICHUN_LEVEL)
+  it('shows no acquire line on a skill without acquire conditions', async () => {
+    const { container } = renderSkill('100001', 5, UNIT_LEVEL)
     expect(await screen.findByText('적격 5형 - 진(進)')).toBeDefined()
     expect(container.querySelector('[data-slot="skill-acquire"]')).toBeNull()
   })

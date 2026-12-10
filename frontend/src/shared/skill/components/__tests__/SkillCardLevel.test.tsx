@@ -1,13 +1,33 @@
 import { describe, expect, it } from 'vitest'
 import { render } from '@testing-library/react'
 
-import enemy1347 from '@static/data/enemy/1347.json'
 import { SkillEntrySchema } from '@/shared/gameData'
 import { skillLevelAt, toSkillCardData } from '../../lib/skillLevel'
 import { SkillCard } from '../SkillCard'
 
-const [phase] = enemy1347.units['1347'].phases
-const entry = SkillEntrySchema.parse(phase?.skills['134707'])
+const entry = SkillEntrySchema.parse({
+  skillTier: 3,
+  skillType: 'SKILL',
+  importanceLevel: 0,
+  mpUsage: 0,
+  isArea: false,
+  levels: [
+    {
+      level: 1,
+      defType: 'ATTACK',
+      attributeType: 'AZURE',
+      atkType: 'HIT',
+      defaultValue: 12,
+      targetNum: 1,
+      skillLevelCorrection: 3,
+      coins: [
+        { scale: 8, operator: 'ADD', grade: 1, color: 'GOLD', special: false },
+        { scale: 8, operator: 'ADD', grade: 1, color: 'GOLD', special: false },
+      ],
+      coinString: 'CC',
+    },
+  ],
+})
 const [level] = entry.levels
 
 function renderCard(unitLevel: number | undefined) {

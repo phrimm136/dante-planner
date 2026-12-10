@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import enemySpec from '@static/data/enemySpecList.json'
-import enemyNamesKR from '@static/i18n/KR/enemyNameList.json'
+import { EnemyIdSchema } from '@/shared/gameData'
+
 import {
   BattleNameEntrySchema,
   BattleSpriteSchema,
   SpritePlacementSchema,
 } from '../BattleSpecSchemas'
-import { EnemyNameListSchema, EnemySpecListSchema, type EnemySpec } from '../EnemySchemas'
+import { EnemyNameListSchema, EnemySpecListSchema } from '../EnemySchemas'
 
-const BRAZEN_BULL = {
+const PLACED_SPRITE = {
   file: '8041_BrassBullAppearance.webp',
   feetY: 992.97,
   ppu: 240,
@@ -22,20 +22,39 @@ const BRAZEN_BULL = {
   anchorY: -112.23,
 }
 
-describe('battle spec entries', () => {
-  const specs: Record<string, EnemySpec> = EnemySpecListSchema.parse(enemySpec)
+function rawSpec(fields: Record<string, unknown>) {
+  return {
+    cases: ['story'],
+    chapters: [],
+    themePacks: [],
+    events: [],
+    hidden: false,
+    railwayLines: [],
+    luxcavations: [],
+    spriteId: 'sprite',
+    sprite: { file: 'sprite.webp' },
+    sortKey: { story: [1] },
+    ...fields,
+  }
+}
 
-  it('reads the sprite measures of Brazen Bull 8041', () => {
-    expect(specs['8041']?.sprite).toEqual(BRAZEN_BULL)
+describe('battle spec entries', () => {
+  it('reads the sprite measures of a placed sprite', () => {
+    const specs = EnemySpecListSchema.parse({ '8041': rawSpec({ sprite: PLACED_SPRITE }) })
+    expect(specs[EnemyIdSchema.parse('8041')]?.sprite).toEqual(PLACED_SPRITE)
   })
 
-  it('reads the copied identity of envy-sin card 1099', () => {
-    expect(specs['1099']?.personalityId).toBe(10302)
-    expect(specs['8041']?.personalityId).toBeUndefined()
+  it('reads the copied identity of an envy-sin card, and none on another card', () => {
+    const specs = EnemySpecListSchema.parse({
+      '1099': rawSpec({ personalityId: 10302 }),
+      '8041': rawSpec({}),
+    })
+    expect(specs[EnemyIdSchema.parse('1099')]?.personalityId).toBe(10302)
+    expect(specs[EnemyIdSchema.parse('8041')]?.personalityId).toBeUndefined()
   })
 
   it('rejects a placed sprite without its measures', () => {
-    const { massBox: _massBox, ...unmeasured } = BRAZEN_BULL
+    const { massBox: _massBox, ...unmeasured } = PLACED_SPRITE
     expect(SpritePlacementSchema.safeParse(unmeasured).success).toBe(false)
     expect(BattleSpriteSchema.safeParse(unmeasured).success).toBe(false)
   })
@@ -46,11 +65,11 @@ describe('battle spec entries', () => {
 })
 
 describe('battle name entries', () => {
-  it('reads every other unit name of the barber card as an alias', () => {
-    expect(EnemyNameListSchema.parse(enemyNamesKR)['8395']?.aliases).toEqual([
-      '???',
-      '굴절된 이발사',
-    ])
+  it('reads every other unit name of a card as an alias', () => {
+    const names = EnemyNameListSchema.parse({
+      '8395': { name: '이발사', aliases: ['???', '굴절된 이발사'] },
+    })
+    expect(names['8395']?.aliases).toEqual(['???', '굴절된 이발사'])
   })
 
   it('requires the alias list', () => {

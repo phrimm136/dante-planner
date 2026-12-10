@@ -1,53 +1,65 @@
 import { describe, expect, it } from 'vitest'
 
-import krTable from '@static/data/fontAdvances/KR.json'
-import enTable from '@static/data/fontAdvances/EN.json'
-import jpTable from '@static/data/fontAdvances/JP.json'
-import cnTable from '@static/data/fontAdvances/CN.json'
 import { createAdvanceMeasure, FontAdvanceTableSchema } from '../fontAdvances'
 import { fitNodeLine, fitNodeText, type TextNodeSpec } from '../textNode'
 
-const TABLES = {
-  KR: FontAdvanceTableSchema.parse(krTable),
-  EN: FontAdvanceTableSchema.parse(enTable),
-  JP: FontAdvanceTableSchema.parse(jpTable),
-  CN: FontAdvanceTableSchema.parse(cnTable),
-}
-
-const PANIC_NAME: TextNodeSpec = {
-  maxSize: 55,
-  minSize: 18,
-  letterSpacingEm: -0.03,
-  wordSpacingEm: -0.05,
-  lineSpacingEm: -0.15,
-}
-
-const PANIC_NAME_BOX = { width: 235, height: 100.274 }
-
-const EMULATED: readonly (readonly [keyof typeof TABLES, string, number, string[]])[] = [
-  ['KR', '사랑과 증오', 46.7, ['사랑과 증오']],
-  ['KR', '저택의 메아리', 39.35, ['저택의 메아리']],
-  ['KR', '깨어나는 살육의 고양감', 38.25, ['깨어나는', '살육의 고양감']],
-  ['KR', '돌이킬 수 없이 망가진 몸', 38.1, ['돌이킬 수 없이', '망가진 몸']],
-  ['EN', 'Love and Hate', 51.65, ['Love and', 'Hate']],
-  ['EN', 'Compulsion', 47.45, ['Compulsion']],
-  [
-    'EN',
-    'Infinitely Bequeathing Will of Hongyuan',
-    32.3,
-    ['Infinitely', 'Bequeathing Will', 'of Hongyuan'],
+const TABLE = FontAdvanceTableSchema.parse({
+  face: 'Test SDF',
+  source: 'test.json',
+  ascender: 0.9,
+  descender: 0.3,
+  capLine: 0.7,
+  lineHeight: 1.4,
+  normalSpacingOffset: 0,
+  averageAdvance: 0.5,
+  advances: { '97': 0.5, '98': 0.5, '32': 1 },
+  inkTop: [0, 500, 700],
+  inkBottom: [0, -200, 0],
+  fallbacks: [
+    {
+      face: 'Tall SDF',
+      ascender: 1.2,
+      descender: 0.4,
+      capLine: 0.9,
+      lineHeight: 1.6,
+      normalSpacingOffset: 0,
+      codePoints: ['汚'.codePointAt(0) ?? 0],
+      inkTop: [800],
+      inkBottom: [-100],
+    },
   ],
-  ['JP', '愛と憎悪', 55, ['愛と憎悪']],
-  ['JP', '邸宅の木霊', 49.85, ['邸宅の木霊']],
-  ['CN', '山庄的回响', 48.15, ['山庄的回响']],
-]
+})
 
-describe('fitNodeText on the panic name node', () => {
-  it.each(EMULATED)('fits %s %s at the emulated size and lines', (language, name, size, lines) => {
-    const fitted = fitNodeText(name, TABLES[language], PANIC_NAME, PANIC_NAME_BOX)
+describe('fitNodeText', () => {
+  it('measures the text with the node tracking', () => {
+    const node: TextNodeSpec = {
+      maxSize: 10,
+      minSize: 5,
+      letterSpacingEm: -0.5,
+      wordSpacingEm: 0,
+      lineSpacingEm: 0,
+    }
 
-    expect(Math.abs(fitted.fontSize - size)).toBeLessThanOrEqual(0.1)
-    expect(fitted.lines).toEqual(lines)
+    expect(fitNodeText('aaaa', TABLE, node, { width: 10, height: 100 })).toEqual({
+      fontSize: 10,
+      lines: ['aaaa'],
+    })
+  })
+
+  it('stands a line in the box by the metrics of the face that draws it', () => {
+    const node: TextNodeSpec = {
+      maxSize: 10,
+      minSize: 5,
+      letterSpacingEm: 0,
+      wordSpacingEm: 0,
+      lineSpacingEm: 0,
+    }
+    const box = { width: 1000, height: 14 }
+
+    expect(fitNodeText('ab', TABLE, node, box).fontSize).toBe(10)
+    const fallback = fitNodeText('汚', TABLE, node, box).fontSize
+    expect(fallback).toBeLessThan(10)
+    expect(fallback * (1.2 + 0.4)).toBeLessThanOrEqual(14)
   })
 })
 
@@ -61,13 +73,13 @@ describe('fitNodeLine', () => {
   }
 
   it('keeps the top of the band when the line fits', () => {
-    expect(fitNodeLine('조건', TABLES.KR, TAG, 525)).toBe(40)
+    expect(fitNodeLine('ab', TABLE, TAG, 525)).toBe(40)
   })
 
   it('steps down to the first size whose line fits the width', () => {
-    const text = '정신력이 증가하는 조건이 길게 이어지는 태그'
-    const size = fitNodeLine(text, TABLES.KR, TAG, 525)
-    const measure = createAdvanceMeasure(TABLES.KR, TAG)
+    const text = 'ab ab ab ab ab ab ab ab'
+    const size = fitNodeLine(text, TABLE, TAG, 525)
+    const measure = createAdvanceMeasure(TABLE, TAG)
 
     expect(size).toBeLessThan(40)
     expect(measure(text, size)).toBeLessThanOrEqual(525)

@@ -26,6 +26,13 @@ async function renderRegistry() {
 
 const versions = PLANNER_CONFIG.mdAvailableVersions
 
+async function identityMaxLevelOf(version: number): Promise<number> {
+  const season = (await import(`@static/data/MD${version}/mirrorDungeon.json`)) as {
+    default: { identityMaxLevel: number }
+  }
+  return season.default.identityMaxLevel
+}
+
 async function poolsOf(version: number): Promise<Record<string, string[]>> {
   const pools = (await import(`@static/data/MD${version}/startEgoGiftPools.json`)) as {
     default: Record<string, string[]>
@@ -53,14 +60,14 @@ describe('usePlannerIdRegistry', () => {
     ).toEqual(expected)
   })
 
-  it.each([
-    [6, 55],
-    [7, 60],
-  ])('gives content version %i the identity max level %i', async (version, identityMaxLevel) => {
-    const registryFor = await renderRegistry()
+  it.each([...versions])(
+    'gives content version %i the identity max level of its season file',
+    async (version) => {
+      const registryFor = await renderRegistry()
 
-    expect(registryFor(version).season?.identityMaxLevel).toBe(identityMaxLevel)
-  })
+      expect(registryFor(version).season?.identityMaxLevel).toBe(await identityMaxLevelOf(version))
+    },
+  )
 
   it('gives every E.G.O a threadspin ceiling', async () => {
     const registry = (await renderRegistry())(PLANNER_CONFIG.mdCurrentVersion)

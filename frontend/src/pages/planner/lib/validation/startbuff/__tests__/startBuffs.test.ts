@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
 
-import md7StartBuffs from '@static/data/MD7/startBuffs.json'
 import { startBuffBaseIds, startBuffViolations } from '../startBuffs'
 import type { StartBuffSeason } from '../startBuffs'
 import { rendered } from '../../__tests__/rendered'
@@ -81,9 +80,12 @@ describe('unknown start buffs', () => {
 
 describe('start buff limits follow the season', () => {
   const ELEVEN_IDS = [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110]
-  const MD7: StartBuffSeason = {
-    hasStartBuff: (buffId) => buffId in md7StartBuffs,
-    startBuffBaseIds: startBuffBaseIds(Object.keys(md7StartBuffs)),
+  const TEN_BASE_BUFF_IDS = ELEVEN_IDS.slice(0, 10)
+    .flatMap((baseId) => [baseId, baseId + 100, baseId + 200])
+    .map(String)
+  const TEN_BASE_SEASON: StartBuffSeason = {
+    hasStartBuff: (buffId) => TEN_BASE_BUFF_IDS.includes(buffId),
+    startBuffBaseIds: startBuffBaseIds(TEN_BASE_BUFF_IDS),
   }
 
   it('accepts 11 buffs in a season with ids 100 to 110', () => {
@@ -95,12 +97,12 @@ describe('start buff limits follow the season', () => {
     expect(violationsOf(ELEVEN_IDS, season)).toEqual([])
   })
 
-  it('accepts 10 buffs in MD7', () => {
-    expect(violationsOf(ELEVEN_IDS.slice(0, 10), MD7)).toEqual([])
+  it('accepts 10 buffs in a season with base ids 100 to 109', () => {
+    expect(violationsOf(ELEVEN_IDS.slice(0, 10), TEN_BASE_SEASON)).toEqual([])
   })
 
-  it('rejects 110 as UNKNOWN_STARTBUFF and an 11th buff as EXCESS_STARTBUFF in MD7', () => {
-    expect(violationsOf(ELEVEN_IDS, MD7)).toEqual([
+  it('rejects 110 as UNKNOWN_STARTBUFF and an 11th buff as EXCESS_STARTBUFF in a season with base ids 100 to 109', () => {
+    expect(violationsOf(ELEVEN_IDS, TEN_BASE_SEASON)).toEqual([
       { code: 'EXCESS_STARTBUFF', path: 'selectedBuffIds' },
       { code: 'UNKNOWN_STARTBUFF', path: 'selectedBuffIds[10]', params: { id: '110' } },
     ])

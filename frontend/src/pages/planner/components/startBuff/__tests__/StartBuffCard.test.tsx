@@ -3,13 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 
-import md7Card from '@static/data/MD7/startBuffCard.json'
-import md7Spec from '@static/data/MD7/startBuffs.json'
-import md7KrNames from '@static/i18n/KR/MD7/startBuffs.json'
-import krNameTable from '@static/data/fontAdvances/KR.json'
-import krDescriptionTable from '@static/data/fontAdvances/description/KR.json'
-import krCostTable from '@static/data/fontAdvances/cost/KR.json'
-import { FontAdvanceTableSchema, type FontTableRole } from '@/shared/cardLayout'
+import { FontAdvanceTableSchema } from '@/shared/cardLayout'
 import { StartBuffDataListSchema, type EnhancementLevel } from '@/shared/gameText'
 import { StartBuffCardLayoutSchema } from '../../../schemas/StartBuffCardSchemas'
 import { startBuffSlotSize } from '../../../lib/startBuffCardLayout'
@@ -18,11 +12,20 @@ import { getStartBuffSpritePath } from '@/shared/assets'
 import { StartBuffCard } from '../StartBuffCard'
 import { SeededPlannerStore } from '../../../stores/__tests__/plannerStoreHarness'
 
-const KR_TABLES: Record<FontTableRole, ReturnType<typeof FontAdvanceTableSchema.parse>> = {
-  name: FontAdvanceTableSchema.parse(krNameTable),
-  description: FontAdvanceTableSchema.parse(krDescriptionTable),
-  cost: FontAdvanceTableSchema.parse(krCostTable),
-}
+const UNIFORM_TABLE = FontAdvanceTableSchema.parse({
+  face: 'uniform',
+  source: 'test',
+  ascender: 0.8,
+  descender: 0.2,
+  capLine: 0.7,
+  lineHeight: 1,
+  normalSpacingOffset: 0,
+  averageAdvance: 1,
+  advances: {},
+  inkTop: [],
+  inkBottom: [],
+  fallbacks: [],
+})
 
 const textTables = vi.hoisted(() => ({ pending: null as Promise<never> | null }))
 
@@ -30,12 +33,18 @@ vi.mock('@/shared/cardLayout', async (importOriginal) => {
   const { use } = await import('react')
   return {
     ...(await importOriginal<typeof import('@/shared/cardLayout')>()),
-    useFontAdvances: (_language: string, role: FontTableRole = 'name') => {
+    useFontAdvances: () => {
       if (textTables.pending !== null) use(textTables.pending)
-      return KR_TABLES[role]
+      return UNIFORM_TABLE
     },
   }
 })
+
+vi.mock('@/shared/assets', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/assets')>()),
+  getStartBuffSpritePath: (version: number, file: string) =>
+    `/sprites/md${String(version)}/${file}`,
+}))
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'KR' } }),
@@ -46,18 +55,229 @@ function InSeason({ children }: { children: ReactNode }) {
   return <SeededPlannerStore mdVersion={7}>{children}</SeededPlannerStore>
 }
 
-const MD7 = StartBuffCardLayoutSchema.parse(md7Card)
-const MD7_BUFFS = toStartBuffs(StartBuffDataListSchema.parse(md7Spec), md7KrNames)
+const TEXT = {
+  faces: { KR: 'uniform' },
+  fontSize: 30,
+  autoSize: null,
+  characterSpacing: 0,
+  wordSpacing: 0,
+  lineSpacing: 0,
+  hAlign: 'left',
+  vAlign: 'top',
+  color: '#e2d5d5',
+  wordWrap: true,
+} as const
+
+function sprite(file: string) {
+  return { file, slice: null, pixelsPerUnit: 100, preserveAspect: false }
+}
+
+function sliced(file: string) {
+  return {
+    file,
+    slice: { left: 10, bottom: 10, right: 10, top: 10 },
+    pixelsPerUnit: 100,
+    preserveAspect: false,
+  }
+}
+
+const CARD = StartBuffCardLayoutSchema.parse({
+  prefab: 'TestCard',
+  root: { w: 500, h: 600 },
+  canvas: { x: 0, y: 0, w: 500, h: 600 },
+  elements: [
+    {
+      role: 'pane',
+      path: 'Pane',
+      rect: { x: 0, y: 0, w: 500, h: 600 },
+      shownWhen: 'always',
+      image: sprite('pane.webp'),
+    },
+    {
+      role: 'buffIcon',
+      path: 'Icon',
+      rect: { x: 20, y: 20, w: 100, h: 100 },
+      shownWhen: 'always',
+      image: {
+        file: null,
+        filePattern: 'icon-{baseId}.webp',
+        slice: null,
+        pixelsPerUnit: null,
+        preserveAspect: false,
+      },
+    },
+    {
+      role: 'name',
+      path: 'Name',
+      rect: { x: 130, y: 40, w: 300, h: 50 },
+      shownWhen: 'always',
+      text: { ...TEXT, hAlign: 'center', vAlign: 'geometry' },
+    },
+    {
+      role: 'costIcon',
+      path: 'CostIcon',
+      rect: { x: 380, y: 0, w: 40, h: 40 },
+      shownWhen: 'always',
+      image: sprite('cost-icon.webp'),
+    },
+    {
+      role: 'cost',
+      path: 'Cost',
+      rect: { x: 420, y: 0, w: 80, h: 40 },
+      shownWhen: 'always',
+      text: TEXT,
+    },
+    {
+      role: 'descViewport',
+      path: 'Viewport',
+      rect: { x: 20, y: 150, w: 450, h: 100 },
+      shownWhen: 'always',
+    },
+    {
+      role: 'desc',
+      path: 'Viewport/Desc',
+      rect: { x: 20, y: 150, w: 450, h: 200 },
+      shownWhen: 'always',
+      text: TEXT,
+    },
+    {
+      role: 'descArrowBottom',
+      path: 'ArrowBottom',
+      rect: { x: 240, y: 260, w: 20, h: 20 },
+      shownWhen: 'scrollable',
+      image: sprite('arrow.webp'),
+    },
+    {
+      role: 'levelButton',
+      path: 'Level0',
+      rect: { x: 20, y: 520, w: 200, h: 50 },
+      shownWhen: 'always',
+      buttonIndex: 0,
+      image: sliced('level-button.webp'),
+    },
+    {
+      role: 'levelIcon',
+      path: 'Level0/Icon',
+      rect: { x: 100, y: 530, w: 20, h: 20 },
+      shownWhen: 'notFocused',
+      buttonIndex: 0,
+      image: sprite('level-icon.webp'),
+    },
+    {
+      role: 'levelFocusedIcon',
+      path: 'Level0/FocusedIcon',
+      rect: { x: 90, y: 520, w: 50, h: 50 },
+      shownWhen: 'focused',
+      buttonIndex: 0,
+      image: sprite('focused-1.webp'),
+    },
+    {
+      role: 'levelButton',
+      path: 'Level1',
+      rect: { x: 260, y: 520, w: 200, h: 50 },
+      shownWhen: 'always',
+      buttonIndex: 1,
+      image: sliced('level-button.webp'),
+    },
+    {
+      role: 'levelIcon',
+      path: 'Level1/Icon',
+      rect: { x: 330, y: 530, w: 20, h: 20 },
+      shownWhen: 'notFocused',
+      buttonIndex: 1,
+      image: sprite('level-icon.webp'),
+    },
+    {
+      role: 'levelIcon',
+      path: 'Level1/Icon (1)',
+      rect: { x: 360, y: 530, w: 20, h: 20 },
+      shownWhen: 'notFocused',
+      buttonIndex: 1,
+      image: sprite('level-icon.webp'),
+    },
+    {
+      role: 'levelFocusedIcon',
+      path: 'Level1/FocusedIcon',
+      rect: { x: 330, y: 520, w: 50, h: 50 },
+      shownWhen: 'focused',
+      buttonIndex: 1,
+      image: sprite('focused-2.webp'),
+    },
+    {
+      role: 'cardSelected',
+      path: 'Selected',
+      rect: { x: 0, y: 0, w: 500, h: 600 },
+      shownWhen: 'selected',
+      image: sliced('selected.webp'),
+    },
+    {
+      role: 'cardHover',
+      path: 'Hover',
+      rect: { x: 0, y: 0, w: 500, h: 600 },
+      shownWhen: 'hover',
+      image: sliced('hover.webp'),
+    },
+  ],
+  description: { fontSize: 30, bullet: { prefix: '• ', advanceEm: 0.5 }, source: 'test' },
+  cost: { color: '#ebcaa2', enhancedColor: '#f8c200', enhancedAboveLevel: 1, source: 'test' },
+  levelIcons: { '1': 'focused-1.webp', '2': 'focused-2.webp', source: 'test' },
+  levelButtons: { iconCounts: [1, 2], source: 'test' },
+  states: { source: 'test' },
+})
+
+const NAMES = {
+  title_109: '완전한 가능성',
+  title_107: '짧은 버프',
+  ThemePackListUp: '테마팩 목록 +{0}',
+  StartGiftUp: '시작 기프트 수 +{0}',
+  ShopGiftListUp: '상점 기프트 목록 +{0}',
+  Protection: '보호 {0} 얻음',
+}
+
+function effect(type: keyof typeof NAMES) {
+  return { type, value: 1, isTypoExist: false }
+}
+
+function spec(id: number, baseId: number, level: number, effects: ReturnType<typeof effect>[]) {
+  return [
+    String(id),
+    {
+      level,
+      baseId,
+      cost: 10 * level,
+      localizeId: `title_${String(baseId)}`,
+      effects,
+      uiConfig: { iconSpriteId: `icon_${String(baseId)}` },
+    },
+  ]
+}
+
+const BUFFS = toStartBuffs(
+  StartBuffDataListSchema.parse(
+    Object.fromEntries([
+      spec(107, 107, 1, [effect('ThemePackListUp')]),
+      spec(109, 109, 1, [effect('ThemePackListUp'), effect('StartGiftUp')]),
+      spec(209, 109, 2, [effect('ThemePackListUp'), effect('StartGiftUp')]),
+      spec(309, 109, 3, [
+        effect('ThemePackListUp'),
+        effect('StartGiftUp'),
+        effect('ShopGiftListUp'),
+        effect('Protection'),
+      ]),
+    ]),
+  ),
+  NAMES,
+)
 
 function baseBuff(baseId: number) {
-  const found = getBaseBuffs(MD7_BUFFS).find((candidate) => candidate.baseId === baseId)
-  if (found === undefined) throw new Error(`MD7 has no base buff ${String(baseId)}`)
+  const found = getBaseBuffs(BUFFS).find((candidate) => candidate.baseId === baseId)
+  if (found === undefined) throw new Error(`the season has no base buff ${String(baseId)}`)
   return found
 }
 
 function layoutFiles(): Set<string> {
   const files = new Set<string>()
-  for (const element of MD7.elements) {
+  for (const element of CARD.elements) {
     if (!('image' in element)) continue
     if (element.image.file !== null) files.add(element.image.file)
     if (element.image.filePattern !== undefined) {
@@ -72,11 +292,11 @@ function renderCard(
 ) {
   const { baseId = 109, ...rest } = overrides
   const props = {
-    layout: MD7,
-    slot: startBuffSlotSize(MD7.canvas),
+    layout: CARD,
+    slot: startBuffSlotSize(CARD.canvas),
     buff: baseBuff(baseId),
-    allBuffs: MD7_BUFFS,
-    i18n: md7KrNames,
+    allBuffs: BUFFS,
+    i18n: NAMES,
     isSelected: false,
     onSelect: vi.fn(),
     enhancement: 0 as EnhancementLevel,
@@ -163,33 +383,31 @@ describe('StartBuffCard', () => {
     const { container: selected } = renderCard({ isSelected: true })
     const { container: unselected } = renderCard()
 
-    expect(spriteFiles(selected)).toContain('MainUI_MirrorDungeon7_2_2.webp')
-    expect(spriteFiles(unselected)).not.toContain('MainUI_MirrorDungeon7_2_2.webp')
+    expect(spriteFiles(selected)).toContain('selected.webp')
+    expect(spriteFiles(unselected)).not.toContain('selected.webp')
   })
 
   it('shows the hover overlay while the pointer is over the card', () => {
     const { container } = renderCard()
     const root = container.firstElementChild as HTMLElement
 
-    expect(spriteFiles(container)).not.toContain('MainUI_MirrorDungeon7_2_2__ffffff96.webp')
+    expect(spriteFiles(container)).not.toContain('hover.webp')
     fireEvent.mouseEnter(root)
-    expect(spriteFiles(container)).toContain('MainUI_MirrorDungeon7_2_2__ffffff96.webp')
+    expect(spriteFiles(container)).toContain('hover.webp')
   })
 
   it.each([
     [0, 3, null],
-    [1, 2, 'MainUI_MirrorDungeon3_3_22.webp'],
-    [2, 1, 'MainUI_MirrorDungeon3_3_23.webp'],
+    [1, 2, 'focused-1.webp'],
+    [2, 1, 'focused-2.webp'],
   ] as const)(
     'at enhancement %i draws %i level icons and the focused icon %s',
     (enhancement, icons, focusedIcon) => {
       const { container } = renderCard({ enhancement })
       const files = spriteFiles(container)
 
-      expect(
-        files.filter((file) => file === 'MainUI_MirrorDungeon6_2_9__ebcaa2ff.webp'),
-      ).toHaveLength(icons)
-      expect(files.filter((file) => file.startsWith('MainUI_MirrorDungeon3_3_'))).toEqual(
+      expect(files.filter((file) => file === 'level-icon.webp')).toHaveLength(icons)
+      expect(files.filter((file) => file.startsWith('focused-'))).toEqual(
         focusedIcon === null ? [] : [focusedIcon],
       )
     },
@@ -199,7 +417,7 @@ describe('StartBuffCard', () => {
     [0, '#ebcaa2'],
     [1, '#f8c200'],
     [2, '#f8c200'],
-  ] as const)('colours the 109 cost at enhancement %i %s', (enhancement, color) => {
+  ] as const)('colours the cost at enhancement %i %s', (enhancement, color) => {
     renderCard({ enhancement })
 
     expect(screen.getByTestId('start-buff-cost-line')).toHaveStyle({ color })
@@ -212,10 +430,11 @@ describe('StartBuffCard', () => {
       .getAllByTestId('start-buff-description-line')
       .map((line) => line.textContent)
 
-    expect(lines.slice(0, 3)).toEqual([
+    expect(lines).toEqual([
       '• 테마팩 목록 +1',
       '• 시작 기프트 수 +1',
-      '• 입장 시, 선택한 키워드의',
+      '• 상점 기프트 목록 +1',
+      '• 보호 1 얻음',
     ])
   })
 
@@ -223,8 +442,8 @@ describe('StartBuffCard', () => {
     const { container: long } = renderCard({ enhancement: 2 })
     const { container: short } = renderCard({ baseId: 107 })
 
-    expect(spriteFiles(long)).toContain('MainUI_MirrorDungeon5_5_5__44a782ff.webp')
-    expect(spriteFiles(short)).not.toContain('MainUI_MirrorDungeon5_5_5__44a782ff.webp')
+    expect(spriteFiles(long)).toContain('arrow.webp')
+    expect(spriteFiles(short)).not.toContain('arrow.webp')
   })
 
   it('names the enhanced buff with its suffix', () => {
@@ -263,9 +482,7 @@ describe('StartBuffCard', () => {
     textTables.pending = new Promise<never>(() => {})
     const { container } = renderCard()
 
-    expect(spriteFiles(container)).toEqual(
-      expect.arrayContaining(['MainUI_MirrorDungeon7_2_0.webp', 'icon-109.webp']),
-    )
+    expect(spriteFiles(container)).toEqual(expect.arrayContaining(['pane.webp', 'icon-109.webp']))
     expect(screen.queryByTestId('start-buff-name')).toBeNull()
     expect(screen.queryByTestId('start-buff-description')).toBeNull()
   })

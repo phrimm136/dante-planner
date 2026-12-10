@@ -5,6 +5,8 @@ import enemySpec from '@static/data/enemySpecList.json'
 import assistantSpec from '@static/data/assistantSpecList.json'
 import sinnerEventSpec from '@static/data/sinnerEventSpecList.json'
 import enemyNamesEN from '@static/i18n/EN/enemyNameList.json'
+import identityNamesKR from '@static/i18n/KR/identityNameList.json'
+import sinnerEventNamesKR from '@static/i18n/KR/sinnerEventNameList.json'
 import i18n from '@/lib/i18n'
 import { renderWithProviders } from '@/test-utils/renderWithProviders'
 import type { BattleFamily } from '../../lib/battleVocabulary'
@@ -79,7 +81,7 @@ describe('BattleFilterDropdown', () => {
     expect(screen.getByTestId('selected-count')).toHaveTextContent('1')
   })
 
-  it('labels every sinner event option apart by its event name', async () => {
+  it('labels every shipped sinner event option apart, each under its own name', async () => {
     await i18n.changeLanguage('KR')
     renderWithProviders(
       <BattleFilterDropdown
@@ -92,13 +94,18 @@ describe('BattleFilterDropdown', () => {
 
     const options = await screen.findAllByTestId('option')
     const labels = options.map((option) => option.textContent)
+    expect(labels.length).toBeGreaterThan(0)
     expect(new Set(labels).size).toBe(labels.length)
-    const labelOf = (id: string) =>
-      options.find((option) => option.dataset.value === id)?.textContent
-    expect(labelOf('10101')).toBe('이상 (한봄 밤의 꿈 2)')
-    expect(labelOf('400025')).toBe('이상 (한봄 밤의 꿈 3)')
+    const names: Record<string, { name: string }> = sinnerEventNamesKR
+    const unnamed = options.flatMap((option) => {
+      const name = names[option.dataset.value ?? '']?.name
+      const label = option.textContent ?? ''
+      return name !== undefined && label.startsWith(name) ? [] : [label]
+    })
+    expect(unnamed).toEqual([])
   })
-  it('labels every envy copy apart by its identity title', async () => {
+
+  it('labels every shipped envy copy by its unit name and identity title', async () => {
     await i18n.changeLanguage('KR')
     renderWithProviders(
       <BattleFilterDropdown
@@ -110,10 +117,16 @@ describe('BattleFilterDropdown', () => {
     )
 
     const options = await screen.findAllByTestId('option')
+    const titles: Record<string, string> = identityNamesKR
+    const copies = Object.entries(enemySpec).flatMap(([id, spec]) => {
+      const title = 'personalityId' in spec ? titles[String(spec.personalityId)] : undefined
+      return title === undefined ? [] : [[id, title] as const]
+    })
     const labelOf = (id: string) =>
-      options.find((option) => option.dataset.value === id)?.textContent
-    expect(labelOf('1110')).toBe('질투 죄종 - 남부 리우 협회 4과')
-    expect(labelOf('1111')).toBe('질투 죄종 - 남부 리우 협회 6과')
-    expect(labelOf('1112')).toBe('질투 죄종 - 남부 리우 협회 5과')
+      options.find((option) => option.dataset.value === id)?.textContent ?? ''
+    expect(copies.length).toBeGreaterThan(0)
+    expect(
+      copies.filter(([id, title]) => !labelOf(id).endsWith(` - ${title.replace(/\r?\n/g, ' ')}`)),
+    ).toEqual([])
   })
 })

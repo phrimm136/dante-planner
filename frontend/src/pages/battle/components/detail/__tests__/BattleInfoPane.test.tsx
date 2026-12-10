@@ -1,31 +1,59 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 
-import enemy1003 from '@static/data/enemy/1003.json'
 import i18n from '@/lib/i18n'
 import { renderWithProviders } from '@/test-utils/renderWithProviders'
 import { ENEMY_DETAIL } from '../../../hooks/useBattleDetailData'
-import { EnemyDataSchema } from '../../../schemas/BattleDetailSchemas'
+import { BattlePhaseSchema } from '../../../schemas/BattleDetailSchemas'
 import { BattleInfoPane, BattlePartLabel } from '../BattleInfoPane'
 
-const phase = EnemyDataSchema.parse(enemy1003).units['1003']?.phases[0]
+vi.mock(import('../../../hooks/useBattleDetailData'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useBattleDetailI18n: () => ({
+    units: { '1000': { phases: { '1000': { parts: { '100002': { name: 'Pearl' } } } } } },
+  }),
+}))
+
+const rawPart = (id: number, hp: { defaultStat: number; incrementByLevel: number }) => ({
+  id,
+  partType: 'HEAD',
+  hp,
+  passives: {},
+  skillIds: [],
+  passiveIds: [],
+  ownerType: 'ABNORMALITY',
+})
+
+const phase = BattlePhaseSchema.parse({
+  id: 1000,
+  spriteId: '1000',
+  ownerType: 'ABNORMALITY',
+  hp: { defaultStat: 100, incrementByLevel: 5 },
+  battleKeywordList: [],
+  skills: {},
+  passives: {},
+  sanity: { hasSanity: false },
+  parts: [
+    rawPart(100001, { defaultStat: 50, incrementByLevel: 5 }),
+    rawPart(100002, { defaultStat: 120, incrementByLevel: 10 }),
+  ],
+})
+const parts = phase.parts ?? []
+const pearl = parts.find((each) => each.id === 100002)
+if (pearl === undefined) throw new Error('no part 100002')
 
 beforeEach(async () => {
   await i18n.changeLanguage('EN')
 })
 
 describe('BattleInfoPane', () => {
-  it('draws the status of selected part Pearl without its name as a title', async () => {
-    if (phase === undefined) throw new Error('1003 has no phase')
-    const parts = phase.parts ?? []
-    const pearl = parts.find((each) => each.id === 100302)
-    if (pearl === undefined) throw new Error('1003 has no part 100302')
-    const source = { config: ENEMY_DETAIL, id: '1003', unitId: '1003' }
+  it('draws the status of a selected named part without its name as a title', async () => {
+    const source = { config: ENEMY_DETAIL, id: '1000', unitId: '1000' }
 
     renderWithProviders(
       <>
         <div data-testid="selector-label">
-          <BattlePartLabel {...source} phaseId="1003" part={pearl} />
+          <BattlePartLabel {...source} phaseId="1000" part={pearl} />
         </div>
         <BattleInfoPane phase={phase} parts={parts} part={pearl} level={40} tier={1} />
       </>,
