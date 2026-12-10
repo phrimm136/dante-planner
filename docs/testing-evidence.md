@@ -107,12 +107,19 @@ contract** a frontend matches on, so a literal has to be one end of it — readi
 both ends would compare the enum to itself. `ConstraintMappingSchemaIT` compares the enum to the
 **schema**, so both ends are readable and neither should be typed.
 
-Ask what the two ends are. Where one of them lives outside the codebase, the literal is the pin.
-Where both live inside it, a literal is a copy that goes stale.
+Ask what the two ends are. Where one of them is a contract outside the codebase that other code
+matches on, the literal is the pin. Where both live inside it, a literal is a copy that goes stale.
 
 The same reasoning governs the retired-member list in `PersistedEnumSchemaIT`: `planner_votes`
 still accepts `DOWN` because removing downvotes deleted the rows and left the column. Listing that
 member is pinning a fact about the schema, not restating one the code holds.
+
+The game data the static build ships is neither a contract other code matches on nor a value
+the code holds. Every game patch rewrites it, so a literal read off a shipped record
+is a copy that goes stale with the next patch. On client 7c072f4603df99cb two frontend tests broke
+this way (a label's colour, a skill's unlock rows) and 56 more files had been written the same
+way. Test the behaviour on a synthetic input, and read the shipped data only for a property every
+build holds: the file parses, every reference resolves.
 
 ---
 
