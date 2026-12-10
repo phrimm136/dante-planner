@@ -1,12 +1,68 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { waitFor } from '@testing-library/react'
 
 import i18n from '@/lib/i18n'
 import { mountRoute } from '@/test-utils/mountRoute'
+import { EGODataSchema, EGOI18nSchema } from '../schemas/EGOSchemas'
 import EGODetailPage from '../EGODetailPage'
 
 const LOAD_WAIT_MS = 10000
 const TEST_BUDGET_MS = 30000
+
+const EGO_ID = '20199'
+const PASSIVE_ID = '2019911'
+const SKILLS = [
+  { id: '2019911', skillType: 'EGO_AWAKEN', name: 'Synthetic Awakening' },
+  { id: '2019921', skillType: 'EGO_EROSION', name: 'Synthetic Corrosion' },
+] as const
+
+const SPEC = EGODataSchema.parse({
+  updatedDate: 20230101,
+  egoType: 'TETH',
+  battleKeywordList: [],
+  season: 0,
+  attributeResist: { CRIMSON: 1 },
+  requirements: { CRIMSON: 1 },
+  skills: Object.fromEntries(
+    SKILLS.map((skill) => [
+      skill.id,
+      {
+        skillTier: 3,
+        skillType: skill.skillType,
+        importanceLevel: 0,
+        mpUsage: 10,
+        isArea: false,
+        levels: [
+          {
+            level: 1,
+            defType: 'ATTACK',
+            attributeType: 'CRIMSON',
+            atkType: 'SLASH',
+            defaultValue: 10,
+            targetNum: 1,
+            skillLevelCorrection: 0,
+            coins: [{ scale: 5, operator: 'ADD', grade: 1, color: 'GOLD', special: false }],
+            coinString: 'C',
+          },
+        ],
+      },
+    ]),
+  ),
+  passives: { passiveList: [[PASSIVE_ID], [PASSIVE_ID], [PASSIVE_ID], [PASSIVE_ID], [PASSIVE_ID]] },
+  maxThreadspin: 5,
+})
+
+const I18N = EGOI18nSchema.parse({
+  name: 'Synthetic EGO',
+  skills: Object.fromEntries(SKILLS.map((skill) => [skill.id, { name: skill.name, descs: [] }])),
+  passives: { [PASSIVE_ID]: { name: 'Synthetic Passive', desc: 'Gain 1 Power' } },
+})
+
+vi.mock(import('../hooks/useEGODetailData'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useEGODetailSpec: () => SPEC,
+  useEGODetailI18n: () => I18N,
+}))
 
 beforeEach(async () => {
   await i18n.changeLanguage('EN')
@@ -20,9 +76,9 @@ function requireSlot(name: string): HTMLElement {
 
 describe('EGODetailPage separators', () => {
   it(
-    'separates the two skills of 20102 and puts no rule under a section title',
+    'separates the awakening and corrosion skills and puts no rule under a section title',
     async () => {
-      mountRoute('/ego/$id', '/ego/20102', EGODetailPage)
+      mountRoute('/ego/$id', `/ego/${EGO_ID}`, EGODetailPage)
       await waitFor(
         () =>
           expect(requireSlot('detail-sections').querySelector('[data-skill-id]')).not.toBeNull(),
@@ -30,8 +86,10 @@ describe('EGODetailPage separators', () => {
       )
 
       const sections = requireSlot('detail-sections')
-      expect(sections.querySelectorAll('[data-skill-id]')).toHaveLength(2)
-      expect(sections.querySelectorAll('[data-slot="skill-separator"]')).toHaveLength(1)
+      expect(sections.querySelectorAll('[data-skill-id]')).toHaveLength(SKILLS.length)
+      expect(sections.querySelectorAll('[data-slot="skill-separator"]')).toHaveLength(
+        SKILLS.length - 1,
+      )
       expect(sections.querySelector('.divide-y')).toBeNull()
       for (const title of sections.querySelectorAll('h2')) {
         expect(title.nextElementSibling?.getAttribute('data-slot')).not.toBe('separator')
@@ -41,9 +99,9 @@ describe('EGODetailPage separators', () => {
   )
 
   it(
-    'draws the client name plates on the skills and passives of 20102',
+    'draws the client name plates on the skills and passives',
     async () => {
-      mountRoute('/ego/$id', '/ego/20102', EGODetailPage)
+      mountRoute('/ego/$id', `/ego/${EGO_ID}`, EGODetailPage)
       const sections = await waitFor(
         () => {
           const found = requireSlot('detail-sections')

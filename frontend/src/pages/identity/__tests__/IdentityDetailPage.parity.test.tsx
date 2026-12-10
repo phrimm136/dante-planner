@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { Suspense } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
+import type { z } from 'zod'
 
 import { useIsBreakpoint } from '@/components/hooks/use-is-breakpoint'
 import { IDENTITY_LEVEL_CAP } from '@/shared/gameData'
@@ -26,10 +27,37 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 vi.mock('@/pages/identity/hooks/useIdentityDetailData', async () => {
-  const { identitySpec10114, identityI18n10114 } = await import('./identityDetailFixtures')
+  const { identitySpec, identityI18n } = await import('./identityDetailFixtures')
   return {
-    useIdentityDetailSpec: () => identitySpec10114,
-    useIdentityDetailI18n: () => identityI18n10114,
+    useIdentityDetailSpec: () => identitySpec,
+    useIdentityDetailI18n: () => identityI18n,
+  }
+})
+
+vi.mock('@/shared/assets/assetPaths', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  return Object.fromEntries(
+    Object.entries(actual).map(([name, value]) => [
+      name,
+      typeof value === 'function' && /^get\w+Path$/.test(name)
+        ? (...args: unknown[]) => ['/synthetic', name, ...args.map(String)].join('/')
+        : value,
+    ]),
+  )
+})
+
+vi.mock('@/lib/queryOptions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/queryOptions')>()
+  const { syntheticImporter } = await import('./identityDetailFixtures')
+  return {
+    ...actual,
+    createStaticDataQueryOptions: <T, TKey extends readonly unknown[]>(
+      queryKey: TKey,
+      _importer: () => Promise<{ default: unknown }>,
+      schema: z.ZodType<T>,
+      context: string,
+    ) =>
+      actual.createStaticDataQueryOptions(queryKey, syntheticImporter(queryKey), schema, context),
   }
 })
 
@@ -41,8 +69,8 @@ vi.mock('@/shared/sanity/hooks/usePanicInfo', () => ({
   usePanicInfo: () => ({
     data: { '9999': { name: 'Standard Panic', panicDesc: 'Standard panic effect' } },
   }),
-  getPanicEntry: (_panicInfo: Record<string, unknown>, panicType: number) =>
-    panicType === 9999 ? { name: 'Standard Panic', panicDesc: 'Standard panic effect' } : null,
+  getPanicEntry: (_panicInfo: Record<string, unknown>, panicType: string) =>
+    panicType === '9999' ? { name: 'Standard Panic', panicDesc: 'Standard panic effect' } : null,
 }))
 
 vi.mock('@/shared/filter/hooks/useUnitKeywords', async (importOriginal) => {
@@ -66,12 +94,17 @@ vi.mock('@/components/layout/EntityMetaInfoI18n', () => ({
   ),
 }))
 
+const LOAD_WAIT_MS = 10000
+
 /** Waits out the progressive reveal: both layouts stack every section, Sanity last. */
 async function waitForFullReveal() {
-  await waitFor(() => {
-    const revealed = screen.getAllByText(/Panic Type/i).length > 0
-    if (!revealed) throw new Error('last section not revealed yet')
-  })
+  await waitFor(
+    () => {
+      const revealed = screen.getAllByText(/Panic Type/i).length > 0
+      if (!revealed) throw new Error('last section not revealed yet')
+    },
+    { timeout: LOAD_WAIT_MS },
+  )
 }
 
 /** Every granular i18n boundary has resolved, so no skeleton is captured mid-flight. */

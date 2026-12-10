@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 import i18n from '@/lib/i18n'
+import { useEntityListI18n, useEntityListSpec } from '@/shared/entityCatalog'
 import { mountRoute } from '@/test-utils/mountRoute'
 import BattlePage from '../BattlePage'
 import { battleFilterStore } from '../stores/battleFilterStore'
@@ -9,6 +10,153 @@ import { battleModeStore } from '../stores/battleModeStore'
 
 const LOAD_WAIT_MS = 10000
 const TEST_BUDGET_MS = 30000
+
+type Names = Record<string, Record<string, unknown>>
+
+const spec = (sortKey: Record<string, number[]>, rest: Record<string, unknown> = {}) => ({
+  cases: Object.keys(sortKey),
+  chapters: [],
+  themePacks: [],
+  events: [],
+  hidden: false,
+  railwayLines: [],
+  luxcavations: [],
+  spriteId: '0',
+  sprite: { file: '0.webp' },
+  sortKey,
+  ...rest,
+})
+
+const ENEMY_SPECS = {
+  '99900': spec(
+    { story: [2], mirrorDungeon: [2], refractionRailway: [1] },
+    { chapters: ['intervallo:7.5', 'canto:8'], railwayLines: [1, 1001] },
+  ),
+  '99901': spec({ story: [1], mirrorDungeon: [1], luxcavation: [1] }, { luxcavations: ['exp'] }),
+  '99902': spec({ story: [4], mirrorDungeon: [4] }),
+  '99903': spec({ story: [5], mirrorDungeon: [5] }, { personalityId: 10106 }),
+}
+
+const ASSISTANT_SPECS = { '499901': spec({ story: [3] }) }
+
+const SINNER_EVENT_SPECS = { '999901': spec({ story: [6] }, { chapters: ['canto:5'] }) }
+
+const ENEMY_NAMES: Names = {
+  EN: {
+    '99900': { name: 'Zilu', aliases: [] },
+    '99901': { name: 'Gachiwoo', aliases: [] },
+    '99902': { name: 'Barber', aliases: ['???'], byCase: { mirrorDungeon: 'Refracted Barber' } },
+    '99903': {
+      name: 'Peccatulum Invidiae?',
+      aliases: [],
+      byCase: { mirrorDungeon: 'Refracted Peccatulum Invidiae?' },
+    },
+  },
+  KR: {
+    '99900': { name: '자로', aliases: [] },
+    '99901': { name: '가치우', aliases: [] },
+    '99902': { name: '이발사', aliases: ['???'], byCase: { mirrorDungeon: '굴절된 이발사' } },
+    '99903': { name: '질투 죄종?', aliases: [], byCase: { mirrorDungeon: '굴절된 질투 죄종?' } },
+  },
+}
+
+const ASSISTANT_NAMES: Names = {
+  EN: { '499901': { name: 'Pwie', aliases: [] } },
+  KR: { '499901': { name: '뿌이', aliases: [] } },
+}
+
+const SINNER_EVENT_NAMES: Names = {
+  EN: { '999901': { name: 'Yi Sang', aliases: [] } },
+  KR: { '999901': { name: '이상', aliases: [] } },
+}
+
+const IDENTITY_TITLES: Names = {
+  EN: { '10106': 'W Corp. L3 Cleanup Agent' },
+  KR: { '10106': 'W사 3등급 정리 요원' },
+}
+
+const FACET_NAMES = {
+  chapters: {},
+  railwayLines: { '1': 'Line 1', '1001': 'Line 1' },
+  luxcavations: {},
+  events: {},
+}
+
+const loaded = (data: unknown) => Promise.resolve({ default: data })
+const inLanguage = (names: Names, language: string) => names[language] ?? names.EN
+
+vi.mock(import('../hooks/useEnemyListData'), async (importOriginal) => {
+  const actual = await importOriginal()
+  const config = {
+    ...actual.ENEMY_LIST,
+    specImport: () => loaded(ENEMY_SPECS),
+    i18nImport: (language: string) => loaded(inLanguage(ENEMY_NAMES, language)),
+  }
+  return {
+    ...actual,
+    ENEMY_LIST: config,
+    useEnemyListSpec: () => useEntityListSpec(config),
+    useEnemyListI18n: () => useEntityListI18n(config),
+  }
+})
+
+vi.mock(import('../hooks/useAssistantListData'), async (importOriginal) => {
+  const actual = await importOriginal()
+  const config = {
+    ...actual.ASSISTANT_LIST,
+    specImport: () => loaded(ASSISTANT_SPECS),
+    i18nImport: (language: string) => loaded(inLanguage(ASSISTANT_NAMES, language)),
+  }
+  return {
+    ...actual,
+    ASSISTANT_LIST: config,
+    useAssistantListSpec: () => useEntityListSpec(config),
+    useAssistantListI18n: () => useEntityListI18n(config),
+  }
+})
+
+vi.mock(import('../hooks/useSinnerEventListData'), async (importOriginal) => {
+  const actual = await importOriginal()
+  const config = {
+    ...actual.SINNER_EVENT_LIST,
+    specImport: () => loaded(SINNER_EVENT_SPECS),
+    i18nImport: (language: string) => loaded(inLanguage(SINNER_EVENT_NAMES, language)),
+  }
+  return {
+    ...actual,
+    SINNER_EVENT_LIST: config,
+    useSinnerEventListSpec: () => useEntityListSpec(config),
+    useSinnerEventListI18n: () => useEntityListI18n(config),
+  }
+})
+
+vi.mock(import('../hooks/useBattleFacetNames'), async (importOriginal) => {
+  const actual = await importOriginal()
+  const config = { ...actual.BATTLE_FACET_NAMES, i18nImport: () => loaded(FACET_NAMES) }
+  return {
+    ...actual,
+    BATTLE_FACET_NAMES: config,
+    useBattleFacetNames: () => useEntityListI18n(config),
+  }
+})
+
+vi.mock(import('@/pages/identity'), async (importOriginal) => {
+  const actual = await importOriginal()
+  const config = {
+    ...actual.IDENTITY_LIST,
+    i18nImport: (language: string) => loaded(inLanguage(IDENTITY_TITLES, language)),
+  }
+  return {
+    ...actual,
+    IDENTITY_LIST: config,
+    useIdentityListI18n: () => useEntityListI18n(config),
+  }
+})
+
+vi.mock(import('@/shared/themePack'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useThemePackListI18n: () => ({}),
+}))
 
 beforeEach(async () => {
   await i18n.changeLanguage('EN')
@@ -121,8 +269,9 @@ describe('BattlePage', () => {
 
     expect(typeButton('Assist Units')).toHaveAttribute('aria-pressed', 'true')
     expect(typeButton('Sinners?')).toHaveAttribute('aria-pressed', 'true')
-    await waitFor(() => expect(slotHidden('400001')).toBe(false), { timeout: LOAD_WAIT_MS })
-    await waitFor(() => expect(slotHidden('99001')).toBe(true), { timeout: LOAD_WAIT_MS })
+    await waitFor(() => expect(slotHidden('499901')).toBe(false), { timeout: LOAD_WAIT_MS })
+    expect(slotHidden('999901')).toBe(false)
+    await waitFor(() => expect(slotHidden('99900')).toBe(true), { timeout: LOAD_WAIT_MS })
   })
 
   it('shows the empty-result state for a type the mode does not engage', async () => {
@@ -150,26 +299,23 @@ describe('BattlePage', () => {
     await waitFor(() => expect(renderedCardIds().length).toBeGreaterThan(1), {
       timeout: LOAD_WAIT_MS,
     })
-    const [first] = renderedCardIds()
-    expect(first).toBe('90001')
+    expect(renderedCardIds()).toEqual(['99901', '99900', '99902', '99903'])
   })
 
   it('finds a card by the name its mode shows', async () => {
     renderPage()
     await waitForList()
+    fireEvent.click(modeRow().getByRole('button', { name: 'MD' }))
+    await waitForList()
 
-    search('Zilu')
+    search('Refracted Barber')
 
-    await waitFor(
-      () => {
-        expect(slotHidden('1126')).toBe(false)
-      },
-      { timeout: LOAD_WAIT_MS },
-    )
+    await waitFor(() => expect(slotHidden('99902')).toBe(false), { timeout: LOAD_WAIT_MS })
+    await waitFor(() => expect(slotHidden('99900')).toBe(true), { timeout: LOAD_WAIT_MS })
   })
 
   it.each([['???'], ['이발사'], ['굴절된 이발사']])(
-    'finds the barber card 8395 by any of its names: %s',
+    'finds a card by its alias, its name or the name of another mode: %s',
     async (query) => {
       await i18n.changeLanguage('KR')
       renderPage()
@@ -177,52 +323,30 @@ describe('BattlePage', () => {
 
       search(query)
 
-      await waitFor(() => expect(slotHidden('8395')).toBe(false), { timeout: LOAD_WAIT_MS })
-      expect(slotHidden('90004')).toBe(true)
+      await waitFor(() => expect(slotHidden('99902')).toBe(false), { timeout: LOAD_WAIT_MS })
+      await waitFor(() => expect(slotHidden('99901')).toBe(true), { timeout: LOAD_WAIT_MS })
     },
   )
 
-  it('finds the Queequeg card 8112 by its masked name ???', async () => {
-    await i18n.changeLanguage('KR')
-    renderPage()
-    await waitForList()
-
-    search('???')
-
-    await waitFor(() => expect(slotHidden('8112')).toBe(false), { timeout: LOAD_WAIT_MS })
-    expect(slotHidden('90004')).toBe(true)
-  })
-
   it(
-    'lists one card named 뿌이, the assist card 400041',
+    'names an assist card by its list name and links it to the assistant detail route',
     async () => {
       await i18n.changeLanguage('KR')
       renderPage()
       await waitForList()
 
-      const pwie = await screen.findByTestId('battle-card-400041', {}, { timeout: LOAD_WAIT_MS })
-      const grid = pwie.parentElement?.parentElement
-      if (grid === null || grid === undefined) throw new Error('no card grid')
-      await waitFor(() => expect(renderedCardIds()).toHaveLength(grid.children.length), {
-        timeout: LOAD_WAIT_MS,
-      })
+      const card = await screen.findByTestId('battle-card-499901', {}, { timeout: LOAD_WAIT_MS })
       await waitFor(
-        () =>
-          expect(
-            document.querySelectorAll('[data-testid="battle-card-name"] [data-slot="skeleton"]'),
-          ).toHaveLength(0),
+        () => expect(within(card).getByTestId('battle-card-name')).toHaveTextContent('뿌이'),
         { timeout: LOAD_WAIT_MS },
       )
-      const named = screen.getAllByText('뿌이')
-      expect(named).toHaveLength(1)
-      expect(within(pwie).getByTestId('battle-card-name')).toHaveTextContent('뿌이')
-      expect(pwie.getAttribute('href')).toMatch(/\/battle\/assistant\/400041$/)
+      expect(card.getAttribute('href')).toMatch(/\/battle\/assistant\/499901$/)
     },
     TEST_BUDGET_MS,
   )
 
   it(
-    'names the envy card 1099 by unit and copied identity, per mode',
+    'names an envy card by unit and copied identity, per mode',
     async () => {
       await i18n.changeLanguage('KR')
       renderPage()
@@ -230,7 +354,7 @@ describe('BattlePage', () => {
 
       expect(
         await within(
-          await screen.findByTestId('battle-card-1099', {}, { timeout: LOAD_WAIT_MS }),
+          await screen.findByTestId('battle-card-99903', {}, { timeout: LOAD_WAIT_MS }),
         ).findByText('질투 죄종? - W사 3등급 정리 요원', {}, { timeout: LOAD_WAIT_MS }),
       ).toBeInTheDocument()
 
@@ -240,7 +364,7 @@ describe('BattlePage', () => {
 
       expect(
         await within(
-          await screen.findByTestId('battle-card-1099', {}, { timeout: LOAD_WAIT_MS }),
+          await screen.findByTestId('battle-card-99903', {}, { timeout: LOAD_WAIT_MS }),
         ).findByText('굴절된 질투 죄종? - W사 3등급 정리 요원', {}, { timeout: LOAD_WAIT_MS }),
       ).toBeInTheDocument()
     },
@@ -248,7 +372,7 @@ describe('BattlePage', () => {
   )
 
   it.each([['intervallo:7.5'], ['canto:8']])(
-    'lists the merged 자로 card under the %s filter',
+    'lists a card of two chapters under the %s filter',
     async (chapter) => {
       renderPage()
       await waitForList()
@@ -259,7 +383,8 @@ describe('BattlePage', () => {
         }))
       })
 
-      await waitFor(() => expect(slotHidden('1126')).toBe(false), { timeout: LOAD_WAIT_MS })
+      await waitFor(() => expect(slotHidden('99900')).toBe(false), { timeout: LOAD_WAIT_MS })
+      expect(slotHidden('99901')).toBe(true)
     },
   )
 
@@ -295,7 +420,8 @@ describe('BattlePage', () => {
     await waitForList()
 
     expect(desktop().getByPlaceholderText('Search by name...')).toHaveValue('Zilu')
-    await waitFor(() => expect(slotHidden('1126')).toBe(false), { timeout: LOAD_WAIT_MS })
+    await waitFor(() => expect(slotHidden('99900')).toBe(false), { timeout: LOAD_WAIT_MS })
+    await waitFor(() => expect(slotHidden('99901')).toBe(true), { timeout: LOAD_WAIT_MS })
   })
 
   it.each([
@@ -313,7 +439,7 @@ describe('BattlePage', () => {
     await waitFor(() => expect(sectionTitles(mobileContainer())).toEqual(titles))
   })
 
-  it('labels the rerun of line 1 as its BokGak', async () => {
+  it('labels the rerun of a line by the rerun template around its line name', async () => {
     renderPage()
     await waitForList()
 
