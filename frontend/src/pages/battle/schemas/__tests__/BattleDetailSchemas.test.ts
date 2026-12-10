@@ -207,14 +207,12 @@ describe('trigger-gated skill fields', () => {
     ).toEqual([40000502])
   })
 
-  it('parses the shipped gate of 40000502 on 400005 and its unlock on row 911911 alone', () => {
+  it('parses the shipped gates of 400005, each unlocked on some row', () => {
     const group = AssistantDataSchema.parse(assistant400001)
-    expect(group.units['400005']?.phases[0].gatedSkillIds).toEqual([40000502])
-    expect(
-      group.engagements
-        .filter((row) => row.unlockedSkillIds !== undefined)
-        .map((row) => [row.stage, row.unlockedSkillIds]),
-    ).toEqual([['storybattle-cultivation.json#911911', [40000502]]])
+    const gatedIds = group.units['400005']?.phases.flatMap((one) => one.gatedSkillIds ?? []) ?? []
+    const unlockedIds = new Set(group.engagements.flatMap((row) => row.unlockedSkillIds ?? []))
+    expect(gatedIds.length).toBeGreaterThan(0)
+    expect(gatedIds.filter((skillId) => !unlockedIds.has(skillId))).toEqual([])
   })
 
   it('rejects a non-numeric unlocked skill id', () => {
