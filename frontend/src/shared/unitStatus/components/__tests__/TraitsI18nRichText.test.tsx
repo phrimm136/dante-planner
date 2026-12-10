@@ -1,8 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render } from '@testing-library/react'
 
-import unitKeywordsEn from '@static/i18n/EN/unitKeywords.json'
-
 import { TraitsI18n } from '../TraitsI18n'
 
 vi.mock('@/shared/filter/hooks/useUnitKeywords', () => ({
@@ -42,8 +40,8 @@ describe('TraitsI18n rich text', () => {
     ])
   })
 
-  it('strikes the shipped Le Sette Famiglie label that repeats <s> where </s> belongs', () => {
-    const badge = badgeOf(unitKeywordsEn.SEVENFAMILIES_CANCELED)
+  it('strikes a label that repeats <s> where </s> belongs', () => {
+    const badge = badgeOf('<color=#d40000><s>Le Sette Famiglie<s></color>')
 
     expect(badge.textContent).toBe('Le Sette Famiglie')
     expect(runs(badge)).toEqual([
