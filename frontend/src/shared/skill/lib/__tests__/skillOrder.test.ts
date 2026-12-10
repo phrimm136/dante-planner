@@ -1,18 +1,44 @@
 import { describe, it, expect } from 'vitest'
 
-import identity10310 from '@static/data/identity/10310.json'
-import ego20102 from '@static/data/ego/20102.json'
-import { skillMapWithRetiredKeys } from '@/shared/gameData'
+import { SkillMapSchema } from '@/shared/gameData'
 import { orderEgoSkills, orderIdentitySkills } from '../skillOrder'
 
-const identitySkills = skillMapWithRetiredKeys(['skill1', 'skill2', 'skill3', 'skillDef']).parse(
-  identity10310.skills,
-)
-const egoSkills = skillMapWithRetiredKeys(['awaken', 'erosion']).parse(ego20102.skills)
+function entryOf(skillType: string, skillTier: number, defType: string) {
+  return {
+    skillTier,
+    skillType,
+    importanceLevel: 0,
+    mpUsage: 0,
+    isArea: false,
+    levels: [
+      {
+        level: 1,
+        defType,
+        attributeType: 'AMBER',
+        atkType: 'PENETRATE',
+        defaultValue: 3,
+        targetNum: 1,
+        skillLevelCorrection: 0,
+        coins: [],
+        coinString: '',
+      },
+    ],
+  }
+}
 
 describe('orderIdentitySkills', () => {
   it('orders attack before defense, then by tier, then by id', () => {
-    expect(orderIdentitySkills(identitySkills).map((skill) => skill.id)).toEqual([
+    const skills = SkillMapSchema.parse({
+      '1031008': entryOf('SKILL', 3, 'GUARD'),
+      '1031004': entryOf('SKILL', 3, 'COUNTER'),
+      '1031007': entryOf('SKILL', 3, 'ATTACK'),
+      '1031003': entryOf('SKILL', 3, 'ATTACK'),
+      '1031006': entryOf('SKILL', 2, 'ATTACK'),
+      '1031002': entryOf('SKILL', 2, 'ATTACK'),
+      '1031005': entryOf('SKILL', 1, 'ATTACK'),
+      '1031001': entryOf('SKILL', 1, 'ATTACK'),
+    })
+    expect(orderIdentitySkills(skills).map((skill) => skill.id)).toEqual([
       '1031001',
       '1031005',
       '1031002',
@@ -27,19 +53,20 @@ describe('orderIdentitySkills', () => {
 
 describe('orderEgoSkills', () => {
   it('orders awaken before erosion', () => {
-    expect(orderEgoSkills(egoSkills).map((skill) => skill.id)).toEqual(['2010211', '2010221'])
+    const skills = SkillMapSchema.parse({
+      '2010211': entryOf('EGO_EROSION', 1, 'ATTACK'),
+      '2010221': entryOf('EGO_AWAKEN', 1, 'ATTACK'),
+    })
+    expect(orderEgoSkills(skills).map((skill) => skill.id)).toEqual(['2010221', '2010211'])
   })
 
   it('orders by id within a skill type and puts other types last', () => {
-    const awaken = egoSkills['2010211' as keyof typeof egoSkills]
-    const erosion = egoSkills['2010221' as keyof typeof egoSkills]
-    if (awaken === undefined || erosion === undefined) throw new Error('fixture skill missing')
-    const skills = {
-      '2010299': { ...awaken, skillType: 'SKILL' },
-      '2010231': erosion,
-      '2010212': awaken,
-      '2010211': awaken,
-    } as typeof egoSkills
+    const skills = SkillMapSchema.parse({
+      '2010299': entryOf('SKILL', 1, 'ATTACK'),
+      '2010231': entryOf('EGO_EROSION', 1, 'ATTACK'),
+      '2010212': entryOf('EGO_AWAKEN', 1, 'ATTACK'),
+      '2010211': entryOf('EGO_AWAKEN', 1, 'ATTACK'),
+    })
     expect(orderEgoSkills(skills).map((skill) => skill.id)).toEqual([
       '2010211',
       '2010212',

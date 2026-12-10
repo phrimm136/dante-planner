@@ -19,12 +19,15 @@ import assistantI18n400001 from '@static/i18n/EN/assistant/400001.json'
 import sinnerEvent10101 from '@static/data/sinnerEvent/10101.json'
 import sinnerEventI18n10101 from '@static/i18n/EN/sinnerEvent/10101.json'
 import { AssistantDataSchema, EnemyDataSchema, SinnerEventDataSchema } from '@/pages/battle'
+import { EGO_SKILL_TYPES, SKILL_DEF_TYPE_ATTACK } from '@/shared/gameData'
 
 vi.mock('@/components/hooks/use-is-breakpoint', () => ({
   useIsBreakpoint: vi.fn(() => false),
 }))
 
 type SectionKey = keyof typeof enDatabase.section
+
+type SelectorKind = 'tier' | 'engagement'
 
 interface EntityLayoutRow {
   entity: string
@@ -33,10 +36,57 @@ interface EntityLayoutRow {
   name: string
   hasEgo: boolean
   hasSanity: boolean
-  selectorButton: RegExp
-  recordSkillIds: readonly string[]
+  selector: SelectorKind
   skillOrder: readonly string[]
 }
+
+interface BattlePhaseFacts {
+  skills: Record<string, unknown>
+  egoList?: readonly unknown[] | undefined
+  sanity: { hasSanity: boolean }
+}
+
+function inDisplayOrder<Entry>(
+  skills: Record<string, Entry>,
+  rank: (entry: Entry) => readonly number[],
+): string[] {
+  const ranked = Object.entries(skills).map(([id, entry]) => ({
+    id,
+    key: [...rank(entry), Number(id)],
+  }))
+  ranked.sort((a, b) => {
+    for (const [index, value] of a.key.entries()) {
+      const difference = value - (b.key[index] ?? 0)
+      if (difference !== 0) return difference
+    }
+    return 0
+  })
+  return ranked.map(({ id }) => id)
+}
+
+function firstPhase(
+  units: Record<string, { phases: readonly BattlePhaseFacts[] } | undefined>,
+  unitId: string,
+): BattlePhaseFacts {
+  const phase = units[unitId]?.phases[0]
+  if (phase === undefined) throw new Error(`unit ${unitId} has no phase`)
+  return phase
+}
+
+function battleRow(
+  fields: Pick<EntityLayoutRow, 'entity' | 'path' | 'url' | 'name'>,
+  phase: BattlePhaseFacts,
+): EntityLayoutRow {
+  return {
+    ...fields,
+    hasEgo: (phase.egoList ?? []).length > 0,
+    hasSanity: phase.sanity.hasSanity,
+    selector: 'engagement',
+    skillOrder: inDisplayOrder(phase.skills, () => []),
+  }
+}
+
+const EGO_SKILL_TYPE_ORDER: readonly string[] = [EGO_SKILL_TYPES.AWAKEN, EGO_SKILL_TYPES.EROSION]
 
 const ENTITY_ROWS: readonly EntityLayoutRow[] = [
   {
@@ -46,18 +96,11 @@ const ENTITY_ROWS: readonly EntityLayoutRow[] = [
     name: identityI18n10310.name,
     hasEgo: false,
     hasSanity: true,
-    selectorButton: /tier 1/i,
-    recordSkillIds: Object.keys(IdentityDataSchema.parse(identity10310).skills),
-    skillOrder: [
-      '1031001',
-      '1031005',
-      '1031002',
-      '1031006',
-      '1031003',
-      '1031007',
-      '1031004',
-      '1031008',
-    ],
+    selector: 'tier',
+    skillOrder: inDisplayOrder(IdentityDataSchema.parse(identity10310).skills, (entry) => [
+      entry.levels[0].defType === SKILL_DEF_TYPE_ATTACK ? 0 : 1,
+      entry.skillTier,
+    ]),
   },
   {
     entity: 'E.G.O 20102',
@@ -66,49 +109,40 @@ const ENTITY_ROWS: readonly EntityLayoutRow[] = [
     name: egoI18n20102.name,
     hasEgo: false,
     hasSanity: false,
-    selectorButton: /tier 1/i,
-    recordSkillIds: Object.keys(EGODataSchema.parse(ego20102).skills),
-    skillOrder: ['2010211', '2010221'],
+    selector: 'tier',
+    skillOrder: inDisplayOrder(EGODataSchema.parse(ego20102).skills, (entry) => [
+      EGO_SKILL_TYPE_ORDER.includes(entry.skillType)
+        ? EGO_SKILL_TYPE_ORDER.indexOf(entry.skillType)
+        : EGO_SKILL_TYPE_ORDER.length,
+    ]),
   },
-  {
-    entity: 'enemy group 8063',
-    path: '/battle/enemy/$id',
-    url: '/battle/enemy/8063',
-    name: enemyI18n8063.units['8063'].name,
-    hasEgo: false,
-    hasSanity: false,
-    selectorButton: /^4\.5-11 \(Lv\. 35\)$/,
-    recordSkillIds: Object.keys(
-      EnemyDataSchema.parse(enemy8063).units['8063']?.phases[0].skills ?? {},
-    ),
-    skillOrder: ['806301', '806302', '806303', '806304', '806305', '806306', '806307'],
-  },
-  {
-    entity: 'assistant 400001',
-    path: '/battle/assistant/$id',
-    url: '/battle/assistant/400001',
-    name: assistantI18n400001.units['400001'].name,
-    hasEgo: false,
-    hasSanity: true,
-    selectorButton: /^7-36 \(Lv\. 50\)$/,
-    recordSkillIds: Object.keys(
-      AssistantDataSchema.parse(assistant400001).units['400001']?.phases[0].skills ?? {},
-    ),
-    skillOrder: ['40000101', '40000102', '40000103', '40000104'],
-  },
-  {
-    entity: 'event sinner 10101',
-    path: '/battle/sinnerEvent/$id',
-    url: '/battle/sinnerEvent/10101',
-    name: sinnerEventI18n10101.units['10101'].name,
-    hasEgo: false,
-    hasSanity: true,
-    selectorButton: /^A Midspring Night's Dream 2 \(Lv\. 50\)$/,
-    recordSkillIds: Object.keys(
-      SinnerEventDataSchema.parse(sinnerEvent10101).units['10101']?.phases[0].skills ?? {},
-    ),
-    skillOrder: ['1010101', '1010102', '1010103', '1010104'],
-  },
+  battleRow(
+    {
+      entity: 'enemy group 8063',
+      path: '/battle/enemy/$id',
+      url: '/battle/enemy/8063',
+      name: enemyI18n8063.units['8063'].name,
+    },
+    firstPhase(EnemyDataSchema.parse(enemy8063).units, '8063'),
+  ),
+  battleRow(
+    {
+      entity: 'assistant 400001',
+      path: '/battle/assistant/$id',
+      url: '/battle/assistant/400001',
+      name: assistantI18n400001.units['400001'].name,
+    },
+    firstPhase(AssistantDataSchema.parse(assistant400001).units, '400001'),
+  ),
+  battleRow(
+    {
+      entity: 'event sinner 10101',
+      path: '/battle/sinnerEvent/$id',
+      url: '/battle/sinnerEvent/10101',
+      name: sinnerEventI18n10101.units['10101'].name,
+    },
+    firstPhase(SinnerEventDataSchema.parse(sinnerEvent10101).units, '10101'),
+  ),
 ]
 
 const TAB_LABELS = [
@@ -182,6 +216,15 @@ function expectHeaderBlock(row: EntityLayoutRow) {
   expect(within(header).getByRole('img', { name: row.name })).toBeDefined()
 }
 
+function selectedOptions(selectorRow: HTMLElement, kind: SelectorKind): HTMLElement[] {
+  if (kind === 'tier') return within(selectorRow).queryAllByRole('button', { name: /tier 1/i })
+  const caseLabels: readonly string[] = Object.values(enDatabase.battle.case)
+  return within(selectorRow)
+    .queryAllByRole('group')
+    .filter((group) => caseLabels.includes(group.getAttribute('aria-label') ?? ''))
+    .flatMap((group) => within(group).queryAllByRole('button', { pressed: true }))
+}
+
 function tabControls() {
   const buttonNames = screen.queryAllByRole('button').map((button) => button.textContent?.trim())
   return {
@@ -224,9 +267,7 @@ describe.each(ENTITY_ROWS)('$entity detail layout', (row) => {
         const selectorRow = requireSlot('detail-selector')
         expect(requireSlot('detail-header-row').nextElementSibling).toBe(selectorRow)
         expect(selectorRow.nextElementSibling).toBe(requireSlot('detail-sections'))
-        expect(
-          within(selectorRow).getAllByRole('button', { name: row.selectorButton }),
-        ).toHaveLength(1)
+        expect(selectedOptions(selectorRow, row.selector)).toHaveLength(1)
       },
       TEST_BUDGET_MS,
     )
@@ -254,11 +295,10 @@ describe.each(ENTITY_ROWS)('$entity detail layout', (row) => {
     )
 
     it(
-      'renders every skill of the entity at once, in the row order',
+      'renders every skill of the record at once, in display order',
       async () => {
         await mountSettled(row)
 
-        expect([...renderedSkillIds()].sort()).toEqual([...row.recordSkillIds].sort())
         expect(renderedSkillIds()).toEqual(row.skillOrder)
       },
       TEST_BUDGET_MS,
@@ -313,11 +353,10 @@ describe.each(ENTITY_ROWS)('$entity detail layout', (row) => {
     )
 
     it(
-      'renders every skill of the entity at once, in the row order',
+      'renders every skill of the record at once, in display order',
       async () => {
         await mountSettled(row)
 
-        expect([...renderedSkillIds()].sort()).toEqual([...row.recordSkillIds].sort())
         expect(renderedSkillIds()).toEqual(row.skillOrder)
       },
       TEST_BUDGET_MS,

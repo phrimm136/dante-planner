@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render } from '@testing-library/react'
 
-import krTable from '@static/data/fontAdvances/KR.json'
+import importanceColorCode from '@static/data/color/importanceColorCode.json'
 import { NAME_PLATE_UNITS } from '@/lib/constants'
 import { createAdvanceMeasure, fitNodeText, FontAdvanceTableSchema } from '@/shared/cardLayout'
 import { NamePlate, NamePlateSkeleton, StyledSkillName } from '@/shared/gameText'
@@ -10,11 +10,24 @@ import { getNamePlatePath } from '@/shared/assets'
 import { SKILL_ATTRIBUTE_TYPES, getAttributeColors } from '@/shared/gameData'
 import { namePlateSliceStyles } from '../../lib/namePlate'
 
-const KR_TABLE = FontAdvanceTableSchema.parse(krTable)
+const NAME_TABLE = FontAdvanceTableSchema.parse({
+  face: 'Test SDF',
+  source: 'test.json',
+  ascender: 0.9,
+  descender: 0.3,
+  capLine: 0.7,
+  lineHeight: 1.4,
+  normalSpacingOffset: 0,
+  averageAdvance: 0.5,
+  advances: { '78': 0.6, '97': 0.5, '101': 0.5, '109': 0.8 },
+  inkTop: [700, 500, 500, 500],
+  inkBottom: [0, -10, -10, 0],
+  fallbacks: [],
+})
 
 vi.mock('@/shared/cardLayout', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/cardLayout')>()),
-  useFontAdvances: () => KR_TABLE,
+  useFontAdvances: () => NAME_TABLE,
 }))
 
 function nameParts(container: HTMLElement): {
@@ -176,19 +189,17 @@ describe('NamePlate', () => {
     expect(body.style.alignItems).toBe('center')
     expect(name.style.lineHeight).toBe('0')
     expect(name.style.transform).toBe('')
-    expect(Number.parseFloat(name.style.top)).toBeCloseTo((0.727 - 0.075) / 2, 6)
+    expect(Number.parseFloat(name.style.top)).toBeCloseTo((0.7 - 0.01) / 2, 6)
   })
 
   it('sets a skill name in the geometry face and drops it by its ink centre', () => {
-    const { container } = render(
-      <NamePlate kind="skill" name="파멸의 일격" attributeType="CRIMSON" />,
-    )
+    const { container } = render(<NamePlate kind="skill" name="me" attributeType="CRIMSON" />)
     const { name } = nameParts(container)
     expect(name.style.fontFamily).toContain(' Geo')
     expect(name.style.lineHeight).toBe('0')
     expect(name.style.position).toBe('relative')
     expect(name.style.top.endsWith('em')).toBe(true)
-    expect(Number.parseFloat(name.style.top)).toBeCloseTo((0.828 - 0.146) / 2, 6)
+    expect(Number.parseFloat(name.style.top)).toBeCloseTo((0.5 - 0.01) / 2, 6)
   })
 
   it('draws the name with the node spacing on one line and a hard offset underlay', () => {
@@ -278,9 +289,12 @@ describe('NamePlate', () => {
   it('fits a long skill name within the client text width on a card wider than the panel', () => {
     const glyphRoom = NAME_PLATE_UNITS.SKILL.TEXT_WIDTH_MAX - 70
     const size = renderInArea('skill', LONG_NAME, 1500)
-    const uncapped = fitNodeText(LONG_NAME, KR_TABLE, nodeOf('SKILL'), { width: 1430, height: 60 })
+    const uncapped = fitNodeText(LONG_NAME, NAME_TABLE, nodeOf('SKILL'), {
+      width: 1430,
+      height: 60,
+    })
     expect(glyphRoom).toBeCloseTo(860.6, 6)
-    expect(createAdvanceMeasure(KR_TABLE, nodeOf('SKILL'))(LONG_NAME, size)).toBeLessThanOrEqual(
+    expect(createAdvanceMeasure(NAME_TABLE, nodeOf('SKILL'))(LONG_NAME, size)).toBeLessThanOrEqual(
       glyphRoom,
     )
     expect(size).toBeLessThan(uncapped.fontSize)
@@ -288,28 +302,25 @@ describe('NamePlate', () => {
 
   it('keeps the card fit for a skill name on a card narrower than the panel', () => {
     const size = renderInArea('skill', LONG_NAME, 600)
-    const cardFit = fitNodeText(LONG_NAME, KR_TABLE, nodeOf('SKILL'), { width: 530, height: 60 })
+    const cardFit = fitNodeText(LONG_NAME, NAME_TABLE, nodeOf('SKILL'), { width: 530, height: 60 })
     expect(size).toBeCloseTo(cardFit.fontSize, 2)
   })
 
   it('keeps a short skill name at its largest size on a wide card', () => {
-    expect(renderInArea('skill', '소리를 부수고, 생각을 납작하게 짓이겨라', 1500)).toBeCloseTo(
-      45,
-      2,
-    )
+    expect(renderInArea('skill', 'Crush the Sound', 1500)).toBeCloseTo(45, 2)
   })
 
   it('fits a long passive name within the client text width on a card wider than the panel', () => {
     const glyphRoom = NAME_PLATE_UNITS.PASSIVE.TEXT_WIDTH_MAX - 130
     const size = renderInArea('passive', LONG_NAME, 1500)
-    const uncapped = fitNodeText(LONG_NAME, KR_TABLE, nodeOf('PASSIVE'), {
+    const uncapped = fitNodeText(LONG_NAME, NAME_TABLE, nodeOf('PASSIVE'), {
       width: 1370,
       height: 52.74,
     })
     expect(glyphRoom).toBeCloseTo(774.2, 6)
-    expect(createAdvanceMeasure(KR_TABLE, nodeOf('PASSIVE'))(LONG_NAME, size)).toBeLessThanOrEqual(
-      glyphRoom,
-    )
+    expect(
+      createAdvanceMeasure(NAME_TABLE, nodeOf('PASSIVE'))(LONG_NAME, size),
+    ).toBeLessThanOrEqual(glyphRoom)
     expect(size).toBeLessThan(uncapped.fontSize)
   })
 
@@ -372,7 +383,9 @@ describe('NamePlate', () => {
     expect(banner?.classList).toContain('importance-banner')
     expect(banner?.style.getPropertyValue('--name-body')).not.toBe('')
     expect(banner?.contains(nameParts(container).plate)).toBe(true)
-    expect(tintReading(container)).toEqual(multiplyOnly('#87cb00'))
+    expect(tintReading(container)).toEqual(
+      multiplyOnly(importanceColorCode.player['3'].passivePanel),
+    )
   })
 })
 

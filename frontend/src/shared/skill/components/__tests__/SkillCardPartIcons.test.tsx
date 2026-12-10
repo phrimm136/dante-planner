@@ -1,15 +1,32 @@
 import { describe, expect, it } from 'vitest'
 import { render } from '@testing-library/react'
 
-import enemy1339 from '@static/data/enemy/1339.json'
 import { getAbPartIconPath } from '@/shared/assets'
 import { SkillEntrySchema, type AbPartType } from '@/shared/gameData'
 import { panelNameShadow } from '@/shared/gameText'
 import { toSkillCardData } from '../../lib/skillLevel'
 import { SkillCard } from '../SkillCard'
 
-const [phase] = enemy1339.units['1339'].phases
-const entry = SkillEntrySchema.parse(phase?.skills['133907'])
+const entry = SkillEntrySchema.parse({
+  skillTier: 3,
+  skillType: 'SKILL',
+  importanceLevel: 0,
+  mpUsage: 0,
+  isArea: false,
+  levels: [
+    {
+      level: 1,
+      defType: 'ATTACK',
+      attributeType: 'AZURE',
+      atkType: 'HIT',
+      defaultValue: 12,
+      targetNum: 1,
+      skillLevelCorrection: 0,
+      coins: [{ scale: 8, operator: 'ADD', grade: 1, color: 'GOLD', special: false }],
+      coinString: 'C',
+    },
+  ],
+})
 
 interface CardOptions {
   partTypes?: readonly AbPartType[]

@@ -4,7 +4,6 @@ import { resolve } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { act, render } from '@testing-library/react'
 
-import enemy1339 from '@static/data/enemy/1339.json'
 import i18n from '@/lib/i18n'
 import { getCoinSpritePath, getImportanceIconPath } from '@/shared/assets'
 import { SkillEntrySchema, SkillIdSchema } from '@/shared/gameData'
@@ -47,11 +46,32 @@ const globalsCss = readFileSync(
   'utf8',
 )
 
-const [phase] = enemy1339.units['1339'].phases
-const entry = SkillEntrySchema.parse(phase?.skills['133907'])
+const entry = SkillEntrySchema.parse({
+  skillTier: 3,
+  skillType: 'SKILL',
+  importanceLevel: 2,
+  mpUsage: 0,
+  isArea: false,
+  levels: [
+    {
+      level: 1,
+      defType: 'ATTACK',
+      attributeType: 'AZURE',
+      atkType: 'HIT',
+      defaultValue: 12,
+      targetNum: 1,
+      skillLevelCorrection: 0,
+      coins: [
+        { scale: 8, operator: 'ADD', grade: 1, color: 'GREEN', special: false },
+        { scale: 8, operator: 'ADD', grade: 1, color: 'GREEN', special: false },
+      ],
+      coinString: 'CC',
+    },
+  ],
+})
 const skillId = SkillIdSchema.parse('133907')
 
-describe('skill core decoration from enemy 1339 skill 133907', () => {
+describe('skill core decoration', () => {
   it('passes the level coins and the importance level through the core', () => {
     const { container } = render(
       <IdentitySkillCard
@@ -72,7 +92,6 @@ describe('skill core decoration from enemy 1339 skill 133907', () => {
       .filter((src) => src === green)
     expect(coinSources).toEqual([green, green])
 
-    expect(entry.importanceLevel).toBe(2)
     expect(
       container.querySelector('[data-slot="importance-icon-image"]')?.getAttribute('src'),
     ).toBe(getImportanceIconPath('enemy', '2'))
@@ -106,7 +125,7 @@ describe('skill core decoration from enemy 1339 skill 133907', () => {
   })
 })
 
-describe('skill card frame from enemy 1339 skill 133907', () => {
+describe('skill card frame', () => {
   it('pads the card 15 units above a 270-unit relative upper block', () => {
     const { container } = renderCard(0)
     expect(card(container).style.paddingTop).toBe('0.3281rem')

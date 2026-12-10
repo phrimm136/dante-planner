@@ -2,14 +2,119 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
-import krTable from '@static/data/fontAdvances/KR.json'
 import { createAdvanceMeasure, fitText, FontAdvanceTableSchema } from '@/shared/cardLayout'
 import { asEGOId } from '@/test-utils/fixtures'
 import { EGO_NAME_CQW, EGO_NAME_TRACKING, egoNameFitSpec } from '../../lib/cardLayout'
 import { EGOName } from '../EGOName'
 
-/** The face the Korean cards are drawn in, as the site ships it. */
-const KR_TABLE = FontAdvanceTableSchema.parse(krTable)
+const KR_TABLE = FontAdvanceTableSchema.parse({
+  face: 'KOTRA_BOLD SDF',
+  source: 'KOTRA_BOLD SDF.json',
+  ascender: 0.927734,
+  descender: 0.390625,
+  capLine: 0.745098,
+  lineHeight: 1.451172,
+  normalSpacingOffset: 0.0,
+  averageAdvance: 0.967628,
+  advances: {
+    '32': 0.283088,
+    '44': 0.34375,
+    '45': 0.4375,
+    '49': 0.458946,
+    '50': 0.640625,
+    '57': 0.68076,
+    '63': 0.546875,
+    '70': 0.554841,
+    '83': 0.607537,
+    '91': 0.344669,
+    '93': 0.344669,
+    '97': 0.601716,
+    '99': 0.559436,
+    '100': 0.633885,
+    '105': 0.333027,
+    '108': 0.341912,
+    '117': 0.601716,
+    '44032': 0.986213,
+    '44040': 0.986213,
+    '44172': 0.986213,
+    '44201': 0.986213,
+    '44305': 1.045956,
+    '45208': 0.986213,
+    '45212': 0.986213,
+    '45244': 0.986213,
+    '45320': 0.986213,
+    '45576': 0.986213,
+    '45716': 0.986213,
+    '46972': 0.986213,
+    '47336': 0.976716,
+    '47476': 0.986213,
+    '47484': 0.986213,
+    '47560': 0.986213,
+    '47581': 1.000919,
+    '47924': 0.976716,
+    '48120': 0.986213,
+    '48512': 0.976716,
+    '48736': 0.986213,
+    '49324': 0.986213,
+    '49332': 0.986213,
+    '49828': 0.986213,
+    '49884': 0.986213,
+    '49885': 0.986213,
+    '50506': 0.986213,
+    '50689': 0.970588,
+    '50724': 0.986213,
+    '50948': 0.986213,
+    '51008': 0.986213,
+    '51021': 0.986213,
+    '51032': 0.986213,
+    '51068': 0.986213,
+    '51089': 0.986213,
+    '51200': 0.986213,
+    '51593': 0.986213,
+    '51648': 0.986213,
+    '51652': 0.986213,
+    '52860': 0.986213,
+    '53664': 0.986213,
+    '54028': 0.986213,
+    '54792': 0.986213,
+  },
+  inkTop: [
+    0, 97, 424, 739, 763, 771, 744, 717, 721, 844, 844, 518, 518, 760, 762, 758, 497, 821, 835, 821,
+    823, 823, 822, 826, 823, 822, 827, 827, 822, 802, 801, 832, 821, 823, 803, 822, 812, 822, 822,
+    832, 806, 821, 823, 824, 819, 812, 826, 857, 855, 821, 828, 823, 822, 822, 821, 825, 824, 805,
+    822, 867,
+  ],
+  inkBottom: [
+    0, -194, 260, -46, -46, -57, -72, -54, -77, -160, -160, -62, -76, -76, -60, -64, -67, -146,
+    -146, -146, -146, -176, -146, -146, -146, -146, -146, -146, -146, -146, -82, -146, -146, -176,
+    -146, -146, -146, -146, -146, -146, -82, -146, -146, -156, -174, -83, -146, -146, -146, -146,
+    -146, -146, -146, -146, -146, -146, -146, -82, -146, -146,
+  ],
+  fallbacks: [
+    {
+      face: 'NotoSansCJKkr-Black SDF',
+      ascender: 1.16,
+      descender: 0.32,
+      capLine: 0.733333,
+      lineHeight: 1.48,
+      normalSpacingOffset: 0.0,
+      codePoints: [23425, 27578, 27738, 27875, 28122, 34502, 34637, 34880],
+      inkTop: [856, 856, 853, 848, 853, 854, 858, 855],
+      inkBottom: [-94, -97, -96, -83, -95, -78, -95, -51],
+    },
+    {
+      face: 'Corporate-Logo-Bold-ver2 SDF',
+      ascender: 0.88,
+      descender: 0.12,
+      capLine: 0.705882,
+      lineHeight: 1.5,
+      normalSpacingOffset: 0.0,
+      codePoints: [20316, 21566],
+      inkTop: [851, 821],
+      inkBottom: [-95, -94],
+    },
+  ],
+})
 
 vi.mock('@/shared/cardLayout', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/cardLayout')>()),
@@ -138,7 +243,7 @@ describe('EGOName', () => {
 })
 
 /**
- * The nine names the game's own screenshots were taken of, measured against the shipped
+ * The nine names the game's own screenshots were taken of, measured against the recorded
  * Korean advance table rather than the browser's canvas: the lines they break into, which
  * are the game's, and the size they are drawn at, in cqw of the card root, which is our
  * model's output rather than a measurement of the game.
@@ -157,7 +262,7 @@ const NAME_FIXTURES: readonly (readonly [string, string, readonly string[], numb
 
 describe('EGO names on a card', () => {
   it.each(NAME_FIXTURES)(
-    'breaks and sizes %s against the shipped face',
+    'breaks and sizes %s against the recorded face',
     (egoId, name, expectedLines, expectedCqw) => {
       const id = asEGOId(egoId)
       vi.mocked(useEGOListI18n).mockReturnValue({ [id]: name })

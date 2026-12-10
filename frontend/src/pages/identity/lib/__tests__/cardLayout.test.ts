@@ -1,10 +1,5 @@
 import { describe, it, expect } from 'vitest'
 
-import cnTable from '@static/data/fontAdvances/CN.json'
-import enTable from '@static/data/fontAdvances/EN.json'
-import jpTable from '@static/data/fontAdvances/JP.json'
-import krTable from '@static/data/fontAdvances/KR.json'
-import enIdentityNames from '@static/i18n/EN/identityNameList.json'
 import {
   FontAdvanceTableSchema,
   IDENTITY_GEOMETRY,
@@ -50,14 +45,208 @@ import {
 } from '../cardLayout'
 import { aspectOf } from '@/shared/cardLayout'
 
-/** The display-face advance tables the site ships, keyed as the layout tables are. */
-const ADVANCE_TABLES = { KR: krTable, EN: enTable, JP: jpTable, CN: cnTable }
+const KR_FACE = FontAdvanceTableSchema.parse({
+  face: 'KOTRA_BOLD SDF',
+  source: 'KOTRA_BOLD SDF.json',
+  ascender: 0.927734,
+  descender: 0.390625,
+  capLine: 0.745098,
+  lineHeight: 1.451172,
+  normalSpacingOffset: 0.0,
+  averageAdvance: 0.967628,
+  advances: {},
+  inkTop: [],
+  inkBottom: [],
+  fallbacks: [],
+})
+
+const EN_FACE = FontAdvanceTableSchema.parse({
+  face: 'Mikodacs SDF',
+  source: 'Mikodacs SDF.json',
+  ascender: 0.76,
+  descender: 0.24,
+  capLine: 0.723077,
+  lineHeight: 1.09,
+  normalSpacingOffset: 0.06,
+  averageAdvance: 0.459389,
+  advances: {
+    '32': 0.320032,
+    '66': 0.514984,
+    '67': 0.489984,
+    '70': 0.410016,
+    '72': 0.520032,
+    '77': 0.8,
+    '79': 0.510016,
+    '97': 0.489984,
+    '99': 0.470032,
+    '100': 0.495032,
+    '101': 0.489984,
+    '102': 0.335016,
+    '104': 0.495032,
+    '105': 0.239984,
+    '107': 0.495032,
+    '108': 0.239984,
+    '109': 0.754968,
+    '110': 0.495032,
+    '111': 0.489984,
+    '114': 0.375,
+    '115': 0.489984,
+    '116': 0.335016,
+    '119': 0.75,
+    '120': 0.489984,
+    '121': 0.489984,
+  },
+  inkTop: [
+    0, 720, 730, 720, 720, 720, 730, 530, 530, 720, 530, 730, 720, 720, 720, 720, 530, 530, 530,
+    525, 530, 640, 520, 520, 520,
+  ],
+  inkBottom: [
+    0, 0, -10, 0, 0, 0, -10, -10, -10, -10, -10, 0, 0, 0, 0, 0, 0, 0, -10, 0, -10, -10, 0, 0, -200,
+  ],
+  fallbacks: [],
+})
+
+const JP_FACE = FontAdvanceTableSchema.parse({
+  face: 'Corporate-Logo-Bold-ver2 SDF',
+  source: 'Corporate-Logo-Bold-ver2 SDF.json',
+  ascender: 0.88,
+  descender: 0.12,
+  capLine: 0.705882,
+  lineHeight: 1.5,
+  normalSpacingOffset: 0.0,
+  averageAdvance: 0.989324,
+  advances: {
+    '32': 0.5,
+    '45': 0.382812,
+    '46': 0.351103,
+    '51': 0.608915,
+    '52': 0.608915,
+    '58': 0.351103,
+    '65': 0.659926,
+    '67': 0.66682,
+    '69': 0.630055,
+    '71': 0.732996,
+    '76': 0.597886,
+    '79': 0.785846,
+    '12304': 1.0,
+    '12305': 1.0,
+    '12365': 0.79182,
+    '12373': 0.80193,
+    '12375': 0.751838,
+    '12383': 0.81296,
+    '12388': 0.841912,
+    '12394': 0.802849,
+    '12398': 0.829963,
+    '12407': 0.776195,
+    '12450': 0.77114,
+    '12451': 0.643842,
+    '12454': 0.766085,
+    '12455': 0.653952,
+    '12456': 0.750919,
+    '12463': 0.73989,
+    '12469': 0.79182,
+    '12472': 0.762868,
+    '12481': 0.751838,
+    '12482': 0.76011,
+    '12483': 0.653952,
+    '12487': 0.761029,
+    '12488': 0.721048,
+    '12489': 0.721048,
+    '12493': 0.783088,
+    '12501': 0.743107,
+    '12507': 0.765165,
+    '12508': 0.765165,
+    '12510': 0.773897,
+    '12511': 0.729779,
+    '12515': 0.679228,
+    '12521': 0.772059,
+    '12523': 0.787224,
+    '12525': 0.789062,
+    '12531': 0.763787,
+    '12532': 0.763787,
+    '12539': 0.75,
+    '12540': 0.560202,
+    '19977': 1.0,
+    '20107': 1.0,
+    '20154': 1.0,
+    '20195': 1.0,
+    '20250': 1.0,
+    '20808': 1.0,
+    '21209': 1.0,
+    '21271': 1.0,
+    '21332': 1.0,
+    '21335': 1.0,
+    '21427': 1.0,
+    '21696': 1.0,
+    '22793': 1.0,
+    '23019': 1.0,
+    '23490': 1.0,
+    '24046': 1.0,
+    '24764': 1.0,
+    '25152': 1.0,
+    '25351': 1.0,
+    '27531': 1.0,
+    '29238': 1.0,
+    '29255': 1.0,
+    '31070': 1.0,
+    '31899': 1.0,
+    '32025': 1.0,
+    '32773': 1.0,
+    '33457': 1.0,
+    '34892': 1.0,
+    '35506': 1.0,
+    '35519': 1.0,
+    '36930': 1.0,
+    '37096': 1.0,
+    '37586': 1.0,
+    '38263': 1.0,
+    '38283': 1.0,
+    '38538': 1.0,
+    '39321': 1.0,
+  },
+  inkTop: [
+    0, 312, 167, 718, 705, 532, 705, 718, 705, 718, 705, 718, 815, 815, 739, 736, 743, 736, 679,
+    742, 706, 880, 718, 597, 746, 568, 691, 750, 743, 860, 711, 860, 592, 860, 746, 746, 750, 705,
+    754, 860, 705, 703, 615, 712, 720, 691, 701, 860, 429, 375, 760, 855, 835, 855, 853, 855, 856,
+    840, 855, 845, 861, 855, 855, 855, 855, 857, 855, 846, 856, 868, 844, 854, 854, 855, 856, 855,
+    855, 855, 826, 826, 855, 846, 855, 824, 819, 853, 857,
+  ],
+  inkBottom: [
+    0, 187, -54, -54, -40, -54, -40, -54, -40, -54, -40, -54, -135, -135, -89, -82, -93, -79, -46,
+    -100, -67, -80, -101, -103, -101, -54, -41, -108, -88, -69, -91, -91, -82, -81, -92, -92, -92,
+    -66, -84, -84, -63, -76, -97, -81, -78, -41, -69, -101, 228, 218, -42, -98, -87, -93, -95, -100,
+    -96, -83, -99, -92, -101, -99, -97, -96, -97, -94, -95, -97, -95, -94, -97, -103, -96, -95, -95,
+    -96, -95, -95, -94, -99, -86, -96, -94, -96, -97, -96, -94,
+  ],
+  fallbacks: [],
+})
+
+const CN_FACE = FontAdvanceTableSchema.parse({
+  face: 'Chinese Font',
+  source: 'ChineseFont.ttf',
+  ascender: 0.969,
+  descender: 0.241,
+  capLine: 0.727,
+  lineHeight: 1.21,
+  normalSpacingOffset: 0,
+  averageAdvance: 0.982844,
+  advances: {},
+  inkTop: [],
+  inkBottom: [],
+  fallbacks: [],
+})
+
+const FACE_TABLES: Record<FontTableLanguage, FontAdvanceTable> = {
+  KR: KR_FACE,
+  EN: EN_FACE,
+  JP: JP_FACE,
+  CN: CN_FACE,
+}
 
 const LANGUAGES = ['KR', 'EN', 'JP', 'CN'] as const
 
-/** One language's shipped advance table, validated the way the app validates it. */
 function faceTable(language: FontTableLanguage): FontAdvanceTable {
-  return FontAdvanceTableSchema.parse(ADVANCE_TABLES[language])
+  return FACE_TABLES[language]
 }
 
 describe('relativeRect', () => {
@@ -199,7 +388,7 @@ describe('nameLinePitch', () => {
     ['JP', 0.85],
     ['CN', 0.81],
   ] as const)(
-    'pitches %s at the shipped face line height plus the language correction',
+    'pitches %s at the recorded face line height plus the language correction',
     (language, em) => {
       expect(nameLinePitch(faceTable(language), language)).toBeCloseTo(em, 10)
     },
@@ -343,8 +532,7 @@ describe('the formation slot’s text box', () => {
   })
 })
 
-/** The face the Japanese cards are drawn in, as the site ships it. */
-const JP_TABLE = FontAdvanceTableSchema.parse(ADVANCE_TABLES.JP)
+const JP_TABLE = faceTable('JP')
 
 const jpMeasure = createAdvanceMeasure(JP_TABLE, IDENTITY_NAME_TRACKING)
 
@@ -571,15 +759,10 @@ describe('identityNameLines over the English names the game was checked against'
   const EN_TABLE = faceTable('EN')
 
   it.each([
-    ['10812', ['Family', 'Hierarch', 'Candidate']],
-    ['10105', ['Molar Office', 'Fixer']],
-    ['11105', ['Molar Office', 'Fixer']],
-    ['10807', ['Molar', 'Boatworks', 'Fixer']],
-    ['11007', ['Molar', 'Boatworks', 'Fixer']],
-  ] as const)('breaks %s as the game does', (id, expected) => {
-    const name = (enIdentityNames as Record<string, string>)[id]
-
-    expect(name).toBeDefined()
-    expect(identityNameLines(name ?? '', EN_TABLE)).toEqual(expected)
+    ['Family Hierarch Candidate', ['Family', 'Hierarch', 'Candidate']],
+    ['Molar Office\nFixer', ['Molar Office', 'Fixer']],
+    ['Molar Boatworks\nFixer', ['Molar', 'Boatworks', 'Fixer']],
+  ] as const)('breaks %j as the game does', (name, expected) => {
+    expect(identityNameLines(name, EN_TABLE)).toEqual(expected)
   })
 })

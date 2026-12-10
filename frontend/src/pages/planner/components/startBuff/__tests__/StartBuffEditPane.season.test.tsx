@@ -43,8 +43,38 @@ vi.mock('@/shared/gameText/hooks/useBattleKeywords', () => ({
 
 vi.mock('../../../hooks/useStartBuffCardLayout', async () => {
   const { StartBuffCardLayoutSchema } = await import('../../../schemas/StartBuffCardSchemas')
-  const md7Card = await import('@static/data/MD7/startBuffCard.json')
-  const layout = StartBuffCardLayoutSchema.parse(md7Card.default)
+  const rect = { x: 0, y: 0, w: 100, h: 100 }
+  const layout = StartBuffCardLayoutSchema.parse({
+    prefab: 'TestCard',
+    root: { w: 100, h: 120 },
+    canvas: { x: 0, y: 0, w: 100, h: 120 },
+    elements: [
+      { role: 'descViewport', path: 'Viewport', rect, shownWhen: 'always' },
+      {
+        role: 'desc',
+        path: 'Viewport/Desc',
+        rect,
+        shownWhen: 'always',
+        text: {
+          faces: { KR: 'face' },
+          fontSize: 30,
+          autoSize: null,
+          characterSpacing: 0,
+          wordSpacing: 0,
+          lineSpacing: 0,
+          hAlign: 'left',
+          vAlign: 'top',
+          color: '#ffffff',
+          wordWrap: true,
+        },
+      },
+    ],
+    description: { fontSize: 30, bullet: { prefix: '• ', advanceEm: 0.5 }, source: 'test' },
+    cost: { color: '#000000', enhancedColor: '#ffffff', enhancedAboveLevel: 1, source: 'test' },
+    levelIcons: { '1': 'level-1.webp', '2': 'level-2.webp', source: 'test' },
+    levelButtons: { iconCounts: [1, 2], source: 'test' },
+    states: { source: 'test' },
+  })
   return { useStartBuffCardLayout: () => layout }
 })
 

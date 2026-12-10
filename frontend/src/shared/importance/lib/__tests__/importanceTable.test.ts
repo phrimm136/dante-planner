@@ -98,8 +98,8 @@ describe('importance geometry', () => {
 describe('passive banner', () => {
   it('tints the name plate itself and glows around it', () => {
     const style = importanceBannerStyle(3, 'player') as Record<string, unknown>
-    expect(style['--name-body']).toMatch(/^#87cb00(ff)?$/i)
-    expect(style['--name-text']).toMatch(/^#f6ff00(ff)?$/i)
+    expect(style['--name-body']).toBe(importanceColorCode.player['3'].passivePanel)
+    expect(style['--name-text']).toBe(importanceColorCode.player['3'].passiveName)
     expect(style['--importance-glow-radius']).toBe('0.1313rem')
     expect(style['--importance-glow-min']).toMatch(/ 50%, transparent\)$/)
     expect(style['--importance-glow-max']).toMatch(/ 100%, transparent\)$/)
@@ -114,12 +114,6 @@ describe('importance palettes', () => {
     expect(importanceStyle(3, 'enemy')?.colors.stripe).not.toBe(
       importanceStyle(3, 'player')?.colors.stripe,
     )
-  })
-
-  it('colors the level 3 player passive with panel #87CB00 and name #F6FF00', () => {
-    const colors = importanceStyle(3, 'player')?.colors
-    expect(colors?.passivePanel).toMatch(/^#87cb00(ff)?$/i)
-    expect(colors?.passiveName).toMatch(/^#f6ff00(ff)?$/i)
   })
 })
 

@@ -1,12 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 
-import panicInfoEN from '@static/i18n/EN/panicInfo.json'
-import enTable from '@static/data/fontAdvances/EN.json'
 import { FontAdvanceTableSchema } from '@/shared/cardLayout'
 import { CLIENT_TEXT_SCALE, SANITY_UNITS } from '@/lib/constants'
 import { clientLength } from '@/lib/utils'
 import { getPanicIconPath } from '@/shared/assets'
+import { PanicInfoSchema } from '../../schemas/PanicInfoSchemas'
 import { PanicTypeSection, PanicTypeSectionI18n, SanityConditionsSectionI18n } from '../SanityI18n'
 
 const LABELS: Record<string, string> = {
@@ -27,7 +26,40 @@ vi.mock(import('react-i18next'), async (importOriginal) => {
   }
 })
 
-const EN_TABLE = FontAdvanceTableSchema.parse(enTable)
+const EN_TABLE = FontAdvanceTableSchema.parse({
+  face: 'Test SDF',
+  source: 'test.json',
+  ascender: 0.9,
+  descender: 0.3,
+  capLine: 0.7,
+  lineHeight: 1.4,
+  normalSpacingOffset: 0.06,
+  averageAdvance: 0.4,
+  advances: {},
+  inkTop: [],
+  inkBottom: [],
+  fallbacks: [],
+})
+
+const PANIC_INFO = PanicInfoSchema.parse({
+  '1001': {
+    name: 'Compulsion',
+    lowMoraleDesc: 'Turn Start: Gain 2 [Agility] and 2 [Vulnerable]',
+    panicDesc: 'Turn Start: Lose 10 HP.',
+    iconId: 9999,
+  },
+  '1003': { name: 'Overwhelmed', lowMoraleDesc: '', panicDesc: 'Does not act.', iconId: 9999 },
+  '9994': { name: 'Love and Hate', lowMoraleDesc: '', panicDesc: 'Does not act.', iconId: 9994 },
+  '9997': { name: '???', lowMoraleDesc: '', panicDesc: 'Unobservable', iconId: 9999 },
+  '9999': { name: 'Panic', lowMoraleDesc: '', panicDesc: 'Does not act.', iconId: 9999 },
+  '8888': {
+    name: 'Tremor',
+    lowMoraleDesc: '',
+    panicDesc: 'Does not act.',
+    flavor: 'My hands shake...',
+    iconId: 8888,
+  },
+})
 
 vi.mock('@/shared/cardLayout', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/cardLayout')>()),
@@ -41,18 +73,7 @@ vi.mock(import('@/shared/gameText'), async (importOriginal) => ({
 
 vi.mock(import('../../hooks/usePanicInfo'), async (importOriginal) => ({
   ...(await importOriginal()),
-  usePanicInfo: () => ({
-    data: {
-      ...panicInfoEN,
-      '8888': {
-        name: 'Tremor',
-        lowMoraleDesc: '',
-        panicDesc: 'Does not act.',
-        flavor: 'My hands shake...',
-        iconId: 8888,
-      },
-    },
-  }),
+  usePanicInfo: () => ({ data: PANIC_INFO }),
 }))
 
 vi.mock('../../hooks/useSanityConditionFormatter', () => ({
@@ -240,7 +261,7 @@ describe('panic icon', () => {
   })
 
   it('draws the 9999 icon for a panic type the panic info has no entry for', async () => {
-    expect(panicInfoEN).not.toHaveProperty('1100')
+    expect(PANIC_INFO).not.toHaveProperty('1100')
     const { container } = render(<PanicTypeSectionI18n panicType="1100" />)
     await screen.findByText('Panic Type', { selector: '[data-slot="panic-tag-text"]' })
     expect(slot(container, 'panic-icon').getAttribute('src')).toBe(getPanicIconPath('9999'))

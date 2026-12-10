@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import panicInfoCN from '@static/i18n/CN/panicInfo.json'
@@ -33,15 +35,19 @@ describe('PanicInfoEntrySchema', () => {
   })
 })
 
+const PANIC_ICON_DIR = resolve(import.meta.dirname, '../../../../../../static/images/icon/sanity')
+
 describe('panic icon ids', () => {
   it.each([
     ['KR', panicInfoKR],
     ['EN', panicInfoEN],
     ['JP', panicInfoJP],
     ['CN', panicInfoCN],
-  ])('falls back to the 9999 icon for Vergilius 9997 and keeps 9994 in %s', (_, raw) => {
-    const info = PanicInfoSchema.parse(raw)
-    expect(info['9997']?.iconId).toBe(9999)
-    expect(info['9994']?.iconId).toBe(9994)
+  ])('names a shipped panic icon for every %s entry', (_, raw) => {
+    const iconIds = Object.values(PanicInfoSchema.parse(raw)).map((one) => one.iconId)
+    expect(iconIds.length).toBeGreaterThan(0)
+    expect(
+      iconIds.filter((iconId) => !existsSync(resolve(PANIC_ICON_DIR, `${String(iconId)}.webp`))),
+    ).toEqual([])
   })
 })

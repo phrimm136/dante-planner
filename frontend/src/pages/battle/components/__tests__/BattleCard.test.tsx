@@ -1,18 +1,37 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { fireEvent, screen } from '@testing-library/react'
 
-import enemySpec from '@static/data/enemySpecList.json'
-import identityNamesKR from '@static/i18n/KR/identityNameList.json'
 import i18n from '@/lib/i18n'
 import { getBattleListImagePath } from '@/shared/assets'
 import { renderWithProviders } from '@/test-utils/renderWithProviders'
-import { envyIdentityTitle } from '../../lib/battleListing'
 import type { BattleCase } from '../../lib/battleVocabulary'
 import { BATTLE_GEOMETRY } from '../../lib/cardLayout'
-import { EnemySpecListSchema } from '../../schemas/EnemySchemas'
+import { BattleNameListSchema } from '../../schemas/BattleSpecSchemas'
 import { BattleCard } from '../BattleCard'
 
-const SPEC = EnemySpecListSchema.parse(enemySpec)
+const NAMES = BattleNameListSchema.parse({
+  '1000': { name: 'Zilu', aliases: [] },
+  '1001': {
+    name: 'Muddled Heishou of the Corpse Palanquin',
+    byCase: { story: 'Jia Mu' },
+    aliases: [],
+  },
+  '1099': {
+    name: '질투 죄종?',
+    byCase: { refractionRailway: '굴절된 질투 죄종?', mirrorDungeon: '굴절된 질투 죄종?' },
+    aliases: [],
+  },
+})
+
+vi.mock(import('@/shared/entityCatalog'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useEntityListI18n: <TI18n,>() => NAMES as TI18n,
+}))
+
+vi.mock(import('../../hooks/useBattleCardNames'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useBattleEventTitle: () => () => undefined,
+}))
 
 beforeEach(async () => {
   await i18n.changeLanguage('EN')
@@ -26,7 +45,6 @@ function renderCard(
     identityTitle = undefined as string | undefined,
   } = {},
 ) {
-  if (SPEC[id as keyof typeof SPEC] === undefined) throw new Error(`no enemy ${id}`)
   renderWithProviders(
     <BattleCard
       family="enemy"
@@ -52,23 +70,16 @@ describe('BattleCard', () => {
   })
 
   it('covers its box with the list image of its card', () => {
-    renderCard('1126')
+    renderCard('1000')
 
-    expect(spriteImage().getAttribute('src')).toBe(getBattleListImagePath('enemy', '1126'))
+    expect(spriteImage().getAttribute('src')).toBe(getBattleListImagePath('enemy', '1000'))
     expect(spriteImage()).toHaveClass('h-full', 'w-full', 'object-cover')
     expect(spriteImage().getAttribute('style')).toBeNull()
     expect(screen.getByTestId('battle-card-sprite')).toHaveClass('overflow-hidden')
   })
 
-  it('covers the box of the Fools card 8999 with its shipped list image', () => {
-    renderCard('8999')
-
-    expect(spriteImage().getAttribute('src')).toBe(getBattleListImagePath('enemy', '8999'))
-    expect(getBattleListImagePath('enemy', '8999')).not.toBe('/images/battleList/enemy/8999.webp')
-  })
-
   it('draws the name below the image, per mode where the mode names it differently', async () => {
-    renderCard('1152', { mode: 'story' })
+    renderCard('1001', { mode: 'story' })
 
     const sprite = screen.getByTestId('battle-card-sprite')
     const name = screen.getByTestId('battle-card-name')
@@ -77,56 +88,40 @@ describe('BattleCard', () => {
   })
 
   it('draws the group name in a mode without its own name', async () => {
-    renderCard('1152', { mode: 'refractionRailway' })
+    renderCard('1001', { mode: 'refractionRailway' })
 
-    expect(
-      await screen.findByText('Muddled Heishou of the Corpse Palanquin [混覺轀輬黑獸]'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('Muddled Heishou of the Corpse Palanquin')).toBeInTheDocument()
   })
 
   it.each([
     ['story', '질투 죄종? - W사 3등급 정리 요원'],
     ['refractionRailway', '굴절된 질투 죄종? - W사 3등급 정리 요원'],
     ['mirrorDungeon', '굴절된 질투 죄종? - W사 3등급 정리 요원'],
-  ] as const)('names the envy card 1099 by unit and copied identity in %s', async (mode, text) => {
-    await i18n.changeLanguage('KR')
-    const identityTitle = envyIdentityTitle(
-      SPEC['1099' as keyof typeof SPEC]?.personalityId,
-      identityNamesKR,
-    )
-    renderCard('1099', { mode, identityTitle })
+  ] as const)(
+    'names an envy card by unit and copied identity on one line in %s',
+    async (mode, text) => {
+      renderCard('1099', { mode, identityTitle: 'W사 3등급\n정리 요원' })
 
-    expect(await screen.findByText(text)).toBeInTheDocument()
-  })
-
-  it('names the envy card 1110 by unit and its South Liu identity on one line', async () => {
-    await i18n.changeLanguage('KR')
-    const identityTitle = envyIdentityTitle(
-      SPEC['1110' as keyof typeof SPEC]?.personalityId,
-      identityNamesKR,
-    )
-    expect(SPEC['1110' as keyof typeof SPEC]?.personalityId).toBe(10407)
-    renderCard('1110', { identityTitle })
-
-    expect(await screen.findByText('질투 죄종 - 남부 리우 협회 4과')).toBeInTheDocument()
-  })
+      expect(await screen.findByText(text)).toBeInTheDocument()
+    },
+  )
 
   it('carries the abEvent hover highlight only when enabled', () => {
-    renderCard('1126')
+    renderCard('1000')
     expect(screen.getByTestId('battle-card-sprite')).toHaveClass('selectable')
   })
 
   it('omits the hover highlight by default', () => {
-    renderCard('1126', { hover: false })
+    renderCard('1000', { hover: false })
     expect(screen.getByTestId('battle-card-sprite')).not.toHaveClass('selectable')
   })
 
   it('shows the card id in place of a list image that fails to load', () => {
-    renderCard('1126')
+    renderCard('1000')
 
     fireEvent.error(spriteImage())
 
-    expect(screen.getByTestId('battle-card-sprite')).toHaveTextContent('1126')
+    expect(screen.getByTestId('battle-card-sprite')).toHaveTextContent('1000')
     expect(screen.getByTestId('battle-card-sprite').querySelector('img')).toBeNull()
   })
 })

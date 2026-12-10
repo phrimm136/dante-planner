@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render } from '@testing-library/react'
 
-import krTable from '@static/data/fontAdvances/KR.json'
+import importanceColorCode from '@static/data/color/importanceColorCode.json'
 import { FontAdvanceTableSchema } from '@/shared/cardLayout'
 import { NamePlate, type NamePlateImportance } from '@/shared/gameText'
 
@@ -16,11 +16,24 @@ const slots = {
   flavorSlot: null,
 }
 
-const KR_TABLE = FontAdvanceTableSchema.parse(krTable)
+const NAME_TABLE = FontAdvanceTableSchema.parse({
+  face: 'Test SDF',
+  source: 'test.json',
+  ascender: 0.9,
+  descender: 0.3,
+  capLine: 0.7,
+  lineHeight: 1.4,
+  normalSpacingOffset: 0,
+  averageAdvance: 0.5,
+  advances: {},
+  inkTop: [],
+  inkBottom: [],
+  fallbacks: [],
+})
 
 vi.mock('@/shared/cardLayout', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/cardLayout')>()),
-  useFontAdvances: () => KR_TABLE,
+  useFontAdvances: () => NAME_TABLE,
 }))
 
 const slot = (container: HTMLElement, name: string): HTMLElement | null =>
@@ -34,8 +47,12 @@ describe('passive card importance', () => {
     const card = container.firstElementChild as HTMLElement
     const banner = slot(container, 'importance-banner')
     expect(slot(container, 'importance-decoration')?.dataset.importanceVariant).toBe('passive')
-    expect(banner?.style.getPropertyValue('--name-body')).toMatch(/^#87cb00(ff)?$/i)
-    expect(banner?.style.getPropertyValue('--name-text')).toMatch(/^#f6ff00(ff)?$/i)
+    expect(banner?.style.getPropertyValue('--name-body')).toBe(
+      importanceColorCode.player['3'].passivePanel,
+    )
+    expect(banner?.style.getPropertyValue('--name-text')).toBe(
+      importanceColorCode.player['3'].passiveName,
+    )
     expect(banner?.textContent).toBe('Name')
     expect(card.style.backgroundColor).toBe('')
     expect(card.style.getPropertyValue('--name-body')).toBe('')
@@ -51,8 +68,12 @@ describe('passive card importance', () => {
       <EGOPassiveCard {...slots} isLocked={false} importanceLevel={3} palette="enemy" />,
     )
     const banner = slot(container, 'importance-banner')
-    expect(banner?.style.getPropertyValue('--name-body')).toMatch(/^#ff0000(ff)?$/i)
-    expect(banner?.style.getPropertyValue('--name-text')).toMatch(/^#f8c200(ff)?$/i)
+    expect(banner?.style.getPropertyValue('--name-body')).toBe(
+      importanceColorCode.enemy['3'].passivePanel,
+    )
+    expect(banner?.style.getPropertyValue('--name-text')).toBe(
+      importanceColorCode.enemy['3'].passiveName,
+    )
   })
 
   it.each([

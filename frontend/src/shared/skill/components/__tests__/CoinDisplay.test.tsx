@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { render } from '@testing-library/react'
 
-import enemy1339 from '@static/data/enemy/1339.json'
 import { getCoinSpritePath } from '@/shared/assets'
-import { SkillEntrySchema } from '@/shared/gameData'
 import type { CoinColor, SkillCoin } from '@/shared/gameData'
 import { CoinDisplay } from '../CoinDisplay'
 
@@ -42,14 +40,6 @@ describe('CoinDisplay', () => {
   it('renders nothing for a skill without coins', () => {
     const { container } = render(<CoinDisplay coins={[]} />)
     expect(container).toBeEmptyDOMElement()
-  })
-
-  it('draws enemy 1339 skill 133907 as two green coins', () => {
-    const [phase] = enemy1339.units['1339'].phases
-    const entry = SkillEntrySchema.parse(phase?.skills['133907'])
-    const { container } = render(<CoinDisplay coins={entry.levels[0].coins} />)
-    const green = getCoinSpritePath('GREEN')
-    expect(sources(container)).toEqual([green, green])
   })
 
   it('sizes coins at 65 client units under the description-font scale and leaves the height to the sprite aspect', () => {

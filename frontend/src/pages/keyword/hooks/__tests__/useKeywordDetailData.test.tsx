@@ -2,6 +2,7 @@ import React from 'react'
 import { describe, it, expect, vi } from 'vitest'
 import { renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import enKeywords from '@static/i18n/EN/battleKeywords.json'
 import { useKeywordDetailSpec, useKeywordDetailI18n } from '../useKeywordDetailData'
 
 vi.mock('@static/data/battleKeywordSpecList.json', async () => ({
@@ -63,14 +64,14 @@ describe('useKeywordDetailSpec', () => {
 
 describe('useKeywordDetailI18n', () => {
   it('returns the i18n entry for a known keyword', async () => {
-    const { result } = renderHook(() => useKeywordDetailI18n('Aggro'), {
+    const [keywordId, shippedEntry] = Object.entries(enKeywords)[0] ?? []
+    if (keywordId === undefined) throw new Error('the EN keyword file carries no keyword')
+    const { result } = renderHook(() => useKeywordDetailI18n(keywordId), {
       wrapper: createWrapper(),
     })
 
     await waitFor(() => {
-      expect(result.current).toBeDefined()
-      expect(typeof result.current?.name).toBe('string')
-      expect(typeof result.current?.desc).toBe('string')
+      expect(result.current).toEqual(shippedEntry)
     })
   })
 

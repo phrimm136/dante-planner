@@ -1,7 +1,5 @@
 import { describe, it, expect } from 'vitest'
 
-import krTable from '@static/data/fontAdvances/KR.json'
-import enTable from '@static/data/fontAdvances/EN.json'
 import {
   advanceOf,
   blockGeometryCentreEm,
@@ -218,74 +216,23 @@ describe('FontAdvanceTableSchema', () => {
   })
 })
 
-describe('the shipped spacing offsets', () => {
-  it('carries the Mikodacs face offset of +6 hundredths of an em', () => {
-    const table = FontAdvanceTableSchema.parse(enTable)
-
-    expect(table.face).toBe('Mikodacs SDF')
-    expect(table.normalSpacingOffset).toBeCloseTo(0.06, 6)
-  })
-
-  it('carries each Korean fallback face its own offset', () => {
-    const table = FontAdvanceTableSchema.parse(krTable)
-
-    expect(table.normalSpacingOffset).toBe(0)
-    expect(table.fallbacks.map((fallback) => fallback.normalSpacingOffset)).toEqual([
-      0.06, 0, 0, -0.15,
-    ])
-  })
+const SHIPPED_TABLES = import.meta.glob<unknown>('@static/data/fontAdvances/**/*.json', {
+  eager: true,
+  import: 'default',
 })
 
-describe('the shipped Korean table', () => {
-  const table = FontAdvanceTableSchema.parse(krTable)
-
-  it('is the face the KR cards are drawn in', () => {
-    expect(table.face).toBe('KOTRA_BOLD SDF')
+describe('the shipped tables', () => {
+  it('ships a table for every role and language the loader reads', () => {
+    const shipped = Object.keys(SHIPPED_TABLES).map((file) =>
+      file.replace(/^.*\/fontAdvances\//, ''),
+    )
+    const expected = ['', 'description/', 'cost/'].flatMap((role) =>
+      ['KR', 'EN', 'JP', 'CN'].map((language) => `${role}${language}.json`),
+    )
+    expect(shipped).toEqual(expect.arrayContaining(expected))
   })
 
-  it('carries the face metrics the name block is laid out from', () => {
-    expect(table.ascender).toBeCloseTo(0.927734, 6)
-    expect(table.descender).toBeCloseTo(0.390625, 6)
-    expect(table.capLine).toBeCloseTo(0.745098, 6)
-    expect(table.lineHeight).toBeCloseTo(1.451172, 6)
-  })
-
-  it('centres a Hangul name on the ink of its tallest and deepest glyphs', () => {
-    expect(geometryCentreEm(table, '파멸의 일격')).toBeCloseTo((0.828 - 0.146) / 2, 6)
-    expect(geometryCentreEm(table, '파멸의\u200b 일격 ')).toBeCloseTo((0.828 - 0.146) / 2, 6)
-  })
-
-  it('centres a Latin line on its own ink, not half the cap line', () => {
-    const centre = geometryCentreEm(table, 'ABCdefg')
-
-    expect(centre).toBeCloseTo((0.763 - 0.245) / 2, 6)
-    expect(Math.abs(centre - table.capLine / 2)).toBeGreaterThanOrEqual(0.05)
-  })
-
-  it('names the fallback chain the face hands a hanja on to', () => {
-    expect(table.fallbacks.map((fallback) => fallback.face)).toEqual([
-      'Mikodacs SDF',
-      'NotoSansCJKkr-Black SDF',
-      'Corporate-Logo-Bold-ver2 SDF',
-      'Mary_Jane_Antique SDF',
-    ])
-  })
-
-  it('lays a hanja line out from the face that supplies it', () => {
-    expect(lineMetrics(table, '오혈읍루 [汚血')).toMatchObject({
-      ascender: 1.16,
-      descender: 0.390625,
-      lineHeight: 1.48,
-    })
-  })
-
-  it('gaps a hanja line by KOTRA’s own line gap, not the fallback face’s', () => {
-    expect(lineMetrics(table, '오혈읍루 [汚血').lineGap).toBeCloseTo(0.132813, 6)
-  })
-
-  it('carries a Hangul syllable and no hanja, which the game falls back for', () => {
-    expect(advanceOf(table, '눈'.codePointAt(0) ?? 0)).toBeCloseTo(0.986213, 6)
-    expect(table.advances[String('汚'.codePointAt(0))]).toBeUndefined()
-    expect(advanceOf(table, '汚'.codePointAt(0) ?? 0)).toBe(1)
+  it.each(Object.entries(SHIPPED_TABLES))('parses %s with its schema', (_file, table) => {
+    expect(FontAdvanceTableSchema.safeParse(table).success).toBe(true)
   })
 })

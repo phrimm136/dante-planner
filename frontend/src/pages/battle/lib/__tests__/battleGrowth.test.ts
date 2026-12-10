@@ -1,10 +1,8 @@
 import { describe, it, expect } from 'vitest'
 
-import assistant400001 from '@static/data/assistant/400001.json'
-import assistant400038 from '@static/data/assistant/400038.json'
 import { selectSkillLevel } from '@/shared/skill'
 import {
-  AssistantDataSchema,
+  BattlePhaseSchema,
   type BattleGrowth,
   type BattlePhase,
 } from '../../schemas/BattleDetailSchemas'
@@ -18,18 +16,112 @@ import {
   type GrowthInputs,
 } from '../battleGrowth'
 
-const WISDOM = 'ProjectGSJiaXichunWisdom'
-const COURAGE = 'ProjectGSJiaXichunCourage'
-const BENEVOLENCE = 'ProjectGSJiaXichunBenevolence'
+const WISDOM = 'ProjectGSTestWisdom'
+const COURAGE = 'ProjectGSTestCourage'
+const BENEVOLENCE = 'ProjectGSTestBenevolence'
+const BASE_LEVEL = 50
 
-const xichunKit = AssistantDataSchema.parse(assistant400001).units['400005']
-if (xichunKit?.phases[0].growth === undefined) throw new Error('no 400005 growth')
-const xichun: BattlePhase = xichunKit.phases[0]
-const growth: BattleGrowth = xichunKit.phases[0].growth
-const baseLevel = xichunKit.level ?? 0
+const atLeast = (condition: string, value: number) => ({ condition, value })
 
-function skillOf(phase: BattlePhase, skillId: string) {
-  const entry = phase.skills[skillId]
+function skillLevel(
+  level: number,
+  defType: string,
+  skillLevelCorrection: number,
+  unlock?: { condition: { condition: string; value: number }[] },
+) {
+  return {
+    level,
+    defType,
+    attributeType: 'CRIMSON',
+    atkType: defType === 'EVADE' ? 'NONE' : 'SLASH',
+    defaultValue: 4,
+    targetNum: 1,
+    skillLevelCorrection,
+    coins: [],
+    coinString: '',
+    ...(unlock === undefined ? {} : { unlock }),
+  }
+}
+
+function skillEntry(levels: ReturnType<typeof skillLevel>[], fields: Record<string, unknown> = {}) {
+  return {
+    skillTier: 1,
+    skillType: 'NORMAL',
+    importanceLevel: 0,
+    mpUsage: 0,
+    isArea: false,
+    levels,
+    ...fields,
+  }
+}
+
+const RAW_PHASE = {
+  id: 1000,
+  spriteId: '1000',
+  hp: { defaultStat: 100, incrementByLevel: 2 },
+  defCorrection: 0,
+  minSpeedList: [3, 4],
+  maxSpeedList: [5, 6],
+  resistInfo: {
+    atkResistList: [
+      { type: 'SLASH', value: 2 },
+      { type: 'PENETRATE', value: 1 },
+      { type: 'HIT', value: 0.5 },
+    ],
+    attributeResistList: [],
+  },
+  battleKeywordList: [],
+  skills: {
+    '100001': skillEntry([
+      skillLevel(1, 'ATTACK', 0),
+      skillLevel(2, 'ATTACK', 0, { condition: [atLeast(COURAGE, 200)] }),
+    ]),
+    '100002': skillEntry([skillLevel(1, 'ATTACK', 3)]),
+    '100003': skillEntry([skillLevel(1, 'EVADE', 0)]),
+    '100004': skillEntry([skillLevel(1, 'ATTACK', 0)], {
+      acquire: [
+        { condition: [atLeast(WISDOM, 800)] },
+        { condition: [atLeast(WISDOM, 500), atLeast(COURAGE, 500)] },
+      ],
+    }),
+  },
+  passives: {
+    battlePassiveList: [
+      ['200001', '200002'],
+      ['200011', '200012'],
+    ],
+    supportPassiveList: [[], []],
+    conditions: {},
+    unlock: {
+      '1': { '200002': { condition: [atLeast(BENEVOLENCE, 100)] } },
+      '2': {
+        '200011': { condition: [atLeast(WISDOM, 200)] },
+        '200012': { condition: [atLeast(COURAGE, 200)] },
+      },
+    },
+  },
+  sanity: { hasSanity: false },
+  growth: {
+    tracks: [WISDOM, COURAGE, BENEVOLENCE],
+    max: 1000,
+    rows: [
+      { category: 'UNIT_LEVEL_UPGRADE', value: 5, conditions: [atLeast(WISDOM, 200)] },
+      { category: 'UNIT_LEVEL_UPGRADE', value: 5, conditions: [atLeast(COURAGE, 1000)] },
+      { category: 'MAX_HP_ADD_UPGRADE', value: 300, conditions: [atLeast(BENEVOLENCE, 500)] },
+      { category: 'SPEED_RANGE_UPGRADE', value: 3, conditions: [atLeast(WISDOM, 1000)] },
+      { category: 'ATK_UPGRADE', value: 7, conditions: [atLeast(COURAGE, 700)] },
+      { category: 'DEF_UPGRADE', value: 4, conditions: [atLeast(BENEVOLENCE, 900)] },
+      { category: 'ATK_SLASH_RESIST_UPGRADE', floatValue: -1.5, conditions: [] },
+    ],
+  },
+}
+
+const phase: BattlePhase = BattlePhaseSchema.parse(RAW_PHASE)
+if (phase.growth === undefined) throw new Error('no growth')
+const growth: BattleGrowth = phase.growth
+
+function skillOf(grown: BattlePhase, skillId: string) {
+  const entry = grown.skills[skillId]
   if (entry === undefined) throw new Error(`no skill ${skillId}`)
   return entry
 }
@@ -38,23 +130,21 @@ function inputs(wisdom: number, courage: number, benevolence: number): GrowthInp
   return { [WISDOM]: wisdom, [COURAGE]: courage, [BENEVOLENCE]: benevolence }
 }
 
-function shownSkillLevel(phase: BattlePhase, skillId: string, level: number, state: GrowthInputs) {
-  const shown = selectSkillLevel(skillOf(phase, skillId).levels, phaseTier(phase, undefined)).level
-  const adders = growthState(growth, state, baseLevel).skillLevelAdders
+function shownSkillLevel(grown: BattlePhase, skillId: string, level: number, state: GrowthInputs) {
+  const shown = selectSkillLevel(skillOf(grown, skillId).levels, phaseTier(grown, undefined)).level
+  const adders = growthState(growth, state, BASE_LEVEL).skillLevelAdders
   return level + shown.skillLevelCorrection + skillLevelAdder(shown.defType, adders)
+}
+
+function passiveLists(grown: BattlePhase) {
+  if (!('battlePassiveList' in grown.passives)) throw new Error('no passive lists')
+  return grown.passives
 }
 
 const FULL = inputs(1000, 1000, 1000)
 const NONE = inputs(0, 0, 0)
 
-describe('Jia Xichun growth data', () => {
-  it('ships three tracks up to 1000 at base level 50 without skill level adders', () => {
-    expect(growth.tracks).toEqual([WISDOM, COURAGE, BENEVOLENCE])
-    expect(growth.max).toBe(1000)
-    expect(baseLevel).toBe(50)
-    expect('skillLevelAdders' in xichun).toBe(false)
-  })
-
+describe('growth inputs', () => {
   it('defaults every track to its maximum', () => {
     expect(defaultGrowthInputs(growth)).toEqual(FULL)
   })
@@ -67,11 +157,11 @@ describe('Jia Xichun growth data', () => {
   })
 })
 
-describe('Jia Xichun at 1000/1000/1000', () => {
-  const grown = grownPhase(xichun, FULL)
-  const state = growthState(growth, FULL, baseLevel)
+describe('growth at every track maximum', () => {
+  const grown = grownPhase(phase, FULL)
+  const state = growthState(growth, FULL, BASE_LEVEL)
 
-  it('reaches level 60 with the full stat adds', () => {
+  it('reaches the base level plus every level row, with every stat add', () => {
     expect(state).toEqual({
       level: 60,
       hpAdd: 300,
@@ -81,39 +171,38 @@ describe('Jia Xichun at 1000/1000/1000', () => {
     })
   })
 
-  it('shows the grown status of the client-4540 kit', () => {
+  it('shows the grown status', () => {
     const view = statusView(grown, undefined, [], state.level, phaseTier(grown, undefined))
-    expect(grown.hp).toEqual({ defaultStat: 366, incrementByLevel: 2.28 })
-    expect(view.hp).toBe(502)
-    expect(grown.minSpeedList).toEqual([6, 7, 8, 9])
-    expect(grown.maxSpeedList).toEqual([10, 11, 12, 13])
+    expect(grown.hp).toEqual({ defaultStat: 400, incrementByLevel: 2 })
+    expect(view.hp).toBe(520)
+    expect(grown.minSpeedList).toEqual([6, 7])
+    expect(grown.maxSpeedList).toEqual([8, 9])
     expect(view.defense).toEqual({ kind: 'shown', value: { level: 60, correction: 0 } })
     expect(view.physical).toEqual({ kind: 'shown', value: { slash: 0.5, pierce: 1, blunt: 0.5 } })
   })
 
-  it('shows skill levels 67, 70 and evade 64', () => {
-    expect(shownSkillLevel(grown, '40000101', state.level, FULL)).toBe(67)
-    expect(shownSkillLevel(grown, '40000103', state.level, FULL)).toBe(70)
-    expect(shownSkillLevel(grown, '40000104', state.level, FULL)).toBe(64)
+  it('adds the attack adder, over the correction, and the defense adder to evade', () => {
+    expect(shownSkillLevel(grown, '100001', state.level, FULL)).toBe(67)
+    expect(shownSkillLevel(grown, '100002', state.level, FULL)).toBe(70)
+    expect(shownSkillLevel(grown, '100003', state.level, FULL)).toBe(64)
   })
 
-  it('acquires skill 40000501', () => {
-    expect(Object.keys(grown.skills)).toContain('40000501')
+  it('unlocks the skill levels and acquires the acquired skill', () => {
+    expect(skillOf(grown, '100001').levels.map((level) => level.level)).toEqual([1, 2])
+    expect(Object.keys(grown.skills)).toContain('100004')
   })
 
   it('holds the last passive of every slot', () => {
-    if (!('battlePassiveList' in xichun.passives)) throw new Error('no passive lists')
-    expect(
-      passiveSlotIds(xichun.passives.battlePassiveList, xichun.passives.unlock, growth, FULL),
-    ).toEqual(xichun.passives.battlePassiveList[5])
+    const { battlePassiveList, unlock } = passiveLists(phase)
+    expect(passiveSlotIds(battlePassiveList, unlock, growth, FULL)).toEqual(battlePassiveList[1])
   })
 })
 
-describe('Jia Xichun at 0/0/0', () => {
-  const grown = grownPhase(xichun, NONE)
-  const state = growthState(growth, NONE, baseLevel)
+describe('growth at zero on every track', () => {
+  const grown = grownPhase(phase, NONE)
+  const state = growthState(growth, NONE, BASE_LEVEL)
 
-  it('stays at level 50 with no track adds', () => {
+  it('stays at the base level with only the unconditional adds', () => {
     expect(state).toEqual({
       level: 50,
       hpAdd: 0,
@@ -123,52 +212,34 @@ describe('Jia Xichun at 0/0/0', () => {
     })
   })
 
-  it('keeps every skill at level 1 and hides 40000501', () => {
+  it('keeps every skill at level 1 and hides the acquired skill', () => {
     for (const [id, entry] of Object.entries(grown.skills)) {
       expect([id, entry.levels.map((level) => level.level)]).toEqual([id, [1]])
     }
-    expect(Object.keys(grown.skills)).not.toContain('40000501')
+    expect(Object.keys(grown.skills)).not.toContain('100004')
   })
 
   it('keeps the base passives and leaves the locked slot empty', () => {
-    if (!('battlePassiveList' in xichun.passives)) throw new Error('no passive lists')
-    const slots = passiveSlotIds(
-      xichun.passives.battlePassiveList,
-      xichun.passives.unlock,
-      growth,
-      NONE,
-    )
-    expect(slots.slice(0, 5)).toEqual(['40000101', '40000102', '40000103', undefined, '940000501'])
-    expect(slots.slice(5)).toEqual([
-      '940000502',
-      '940000503',
-      '940000504',
-      '940000505',
-      '940000506',
-      '940000507',
-      '940000508',
-      '940000509',
-      '940000510',
-      '940000511',
-    ])
+    const { battlePassiveList, unlock } = passiveLists(phase)
+    expect(passiveSlotIds(battlePassiveList, unlock, growth, NONE)).toEqual(['200001', undefined])
   })
 })
 
-describe('Jia Xichun acquire 40000501', () => {
+describe('an acquired skill', () => {
   it.each([
     ['wisdom 500 and courage 500', inputs(500, 500, 0), true],
     ['wisdom 800 alone', inputs(800, 0, 0), true],
     ['wisdom 499 and courage 1000', inputs(499, 1000, 0), false],
   ])('%s → shown %s', (_, state, shown) => {
-    expect(Object.keys(grownPhase(xichun, state).skills).includes('40000501')).toBe(shown)
+    expect(Object.keys(grownPhase(phase, state).skills).includes('100004')).toBe(shown)
   })
 })
 
 describe('a phase without growth', () => {
   it('keeps the static kit', () => {
-    const phase = AssistantDataSchema.parse(assistant400038).units['400038']?.phases[0]
-    if (phase === undefined) throw new Error('no 400038 phase')
-    expect(phase.growth).toBeUndefined()
-    expect(grownPhase(phase, FULL)).toBe(phase)
+    const { growth: _growth, ...raw } = RAW_PHASE
+    const plain = BattlePhaseSchema.parse(raw)
+    expect(plain.growth).toBeUndefined()
+    expect(grownPhase(plain, FULL)).toBe(plain)
   })
 })

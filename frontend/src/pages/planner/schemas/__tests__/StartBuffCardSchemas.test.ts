@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { z } from 'zod'
 
-import md7Card from '@static/data/MD7/startBuffCard.json'
 import { StartBuffCardLayoutSchema, StartBuffMiniCardLayoutSchema } from '../StartBuffCardSchemas'
 
 const CARDS = import.meta.glob<unknown>('@static/data/MD*/startBuffCard.json', {
@@ -13,7 +12,47 @@ const MINI_CARDS = import.meta.glob<unknown>('@static/data/MD*/startBuffMiniCard
   import: 'default',
 })
 
-const MD7_PREFAB = '[Script]StartBuffCardUIWithLevel_MD7'
+const RECT = { x: 0, y: 0, w: 100, h: 50 }
+
+const TEXT = {
+  faces: { KR: 'face' },
+  fontSize: 30,
+  autoSize: null,
+  characterSpacing: 0,
+  wordSpacing: 0,
+  lineSpacing: 0,
+  hAlign: 'left',
+  vAlign: 'top',
+  color: '#ffffff',
+  wordWrap: true,
+} as const
+
+const CARD = {
+  prefab: 'TestCard',
+  root: { w: 100, h: 100 },
+  canvas: { x: 0, y: 0, w: 100, h: 100 },
+  elements: [
+    {
+      role: 'pane',
+      path: 'Pane',
+      rect: RECT,
+      shownWhen: 'always',
+      image: {
+        file: 'pane.webp',
+        slice: { left: 10, bottom: 10, right: 10, top: 10 },
+        pixelsPerUnit: 100,
+        preserveAspect: false,
+      },
+    },
+    { role: 'descViewport', path: 'Viewport', rect: { ...RECT, y: 10 }, shownWhen: 'always' },
+    { role: 'desc', path: 'Viewport/Desc', rect: RECT, shownWhen: 'always', text: TEXT },
+  ],
+  description: { fontSize: 30, bullet: { prefix: '• ', advanceEm: 0.5 }, source: 'test' },
+  cost: { color: '#000000', enhancedColor: '#ffffff', enhancedAboveLevel: 1, source: 'test' },
+  levelIcons: { '1': 'level-1.webp', '2': 'level-2.webp', source: 'test' },
+  levelButtons: { iconCounts: [1, 2], source: 'test' },
+  states: { source: 'test' },
+}
 
 function failures(files: Record<string, unknown>, schema: z.ZodType): string[] {
   return Object.entries(files).flatMap(([file, data]) => {
@@ -39,41 +78,35 @@ describe('real layout files', () => {
 
 describe('StartBuffCardLayoutSchema', () => {
   it('refuses a layout without a desc text', () => {
-    const raw = { ...md7Card, elements: md7Card.elements.filter((e) => e.role !== 'desc') }
+    const raw = { ...CARD, elements: CARD.elements.filter((e) => e.role !== 'desc') }
 
-    expect(messages(raw)).toContain(`${MD7_PREFAB} has no desc text`)
+    expect(messages(raw)).toContain('TestCard has no desc text')
   })
 
   it('refuses a layout without a description viewport', () => {
-    const raw = {
-      ...md7Card,
-      elements: md7Card.elements.filter((e) => e.role !== 'descViewport'),
-    }
+    const raw = { ...CARD, elements: CARD.elements.filter((e) => e.role !== 'descViewport') }
 
-    expect(messages(raw)).toContain(`${MD7_PREFAB} has no description viewport`)
+    expect(messages(raw)).toContain('TestCard has no description viewport')
   })
 
   it('refuses a sliced sprite without pixelsPerUnit', () => {
-    const sliced = md7Card.elements.findIndex((e) => 'image' in e && e.image.slice !== null)
     const raw = {
-      ...md7Card,
-      elements: md7Card.elements.map((e, index) =>
-        index === sliced && 'image' in e ? { ...e, image: { ...e.image, pixelsPerUnit: null } } : e,
+      ...CARD,
+      elements: CARD.elements.map((e) =>
+        'image' in e ? { ...e, image: { ...e.image, pixelsPerUnit: null } } : e,
       ),
     }
 
     const result = StartBuffCardLayoutSchema.safeParse(raw)
 
-    expect(sliced).toBeGreaterThanOrEqual(0)
     expect(result.success).toBe(false)
-    expect(result.error?.issues.map((issue) => issue.path)).toEqual([['elements', sliced, 'image']])
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([['elements', 0, 'image']])
   })
 
   it('carries the desc text and the description viewport', () => {
-    const layout = StartBuffCardLayoutSchema.parse(md7Card)
-    const viewport = layout.elements.find((e) => e.role === 'descViewport')
+    const layout = StartBuffCardLayoutSchema.parse(CARD)
 
-    expect(layout.desc.role).toBe('desc')
-    expect(layout.viewport).toEqual(viewport?.rect)
+    expect(layout.desc).toEqual(CARD.elements[2])
+    expect(layout.viewport).toEqual({ ...RECT, y: 10 })
   })
 })
