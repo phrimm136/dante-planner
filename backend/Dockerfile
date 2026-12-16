@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 ARG JAR_STAGE=builder
-FROM --platform=$BUILDPLATFORM gradle:9.9.2-jdk25-noble@sha256:accf1f3bdb86d2f9b85d424d553cc1df285f07c72da94b1ad2e38b3c6dfaa1bb AS builder
+FROM --platform=$BUILDPLATFORM gradle:9.9.3-jdk25-noble@sha256:4de4eebdeeaa58e2205e7705caa5260132b246b08ec70f3b154040e0c9a5a59e AS builder
 
 WORKDIR /app
 
