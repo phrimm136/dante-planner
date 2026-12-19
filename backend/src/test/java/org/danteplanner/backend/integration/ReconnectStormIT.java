@@ -35,6 +35,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -68,9 +69,11 @@ import org.danteplanner.backend.shared.config.ReadSourceProperties;
 import org.danteplanner.backend.shared.config.TimeoutHierarchy;
 import org.danteplanner.backend.shared.redis.RedisRole;
 import org.danteplanner.backend.shared.redis.RedisRoleHealth;
+import org.danteplanner.backend.shared.redis.RedisRoleProbe;
 import org.danteplanner.backend.shared.util.CookieConstants;
 import org.danteplanner.backend.support.Hang;
 import org.danteplanner.backend.support.PlannerSeeds;
+import org.danteplanner.backend.support.ProbeRounds;
 import org.danteplanner.backend.support.RealClockBounds;
 import org.danteplanner.backend.support.StoredComments;
 import org.danteplanner.backend.support.TestDataFactory;
@@ -143,10 +146,16 @@ class ReconnectStormIT {
     private HikariDataSource primaryPool;
 
     @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
     private MeterRegistry meterRegistry;
 
     @Autowired
     private RedisRoleHealth roleHealth;
+
+    @Autowired
+    private RedisRoleProbe redisRoleProbe;
 
     @Autowired
     private UserRepository userRepository;
@@ -195,7 +204,7 @@ class ReconnectStormIT {
     void requireTheOregonPool() {
         assertThat(primaryPool.getMaximumPoolSize()).isEqualTo(PoolLedger.OREGON_PRIMARY_POOL);
         assertThat(primaryPool.getConnectionTimeout()).isEqualTo(TimeoutHierarchy.POOL_ACQUIRE_TIMEOUT_MS);
-        Hang.until(() -> List.of(RedisRole.values()).stream().allMatch(roleHealth::isAvailable),
+        ProbeRounds.until(redisRoleProbe, () -> List.of(RedisRole.values()).stream().allMatch(roleHealth::isAvailable),
                 "the probe closing every Redis role breaker");
     }
 
@@ -294,7 +303,7 @@ class ReconnectStormIT {
                 userRepository, "storm-author-" + UUID.randomUUID() + "@example.com");
         UUID plannerId = TestDataFactory.createTestPlanner(plannerSeeds, author, true).id();
         for (int i = 0; i < SEEDED_COMMENTS; i++) {
-            StoredComments.save(commentRepository, PRIMARY_ADMIN,
+            StoredComments.save(transactionManager, commentRepository, PRIMARY_ADMIN,
                     new PlannerComment(plannerId, author.getId(), null, 0), "storm comment " + i);
         }
         return plannerId;

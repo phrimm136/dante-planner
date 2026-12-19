@@ -1750,3 +1750,19 @@ GTID_SET` runs on one pooled connection and the request's read uses another; sou
   Toxiproxy control API or a container stop, and an infra spec per row that asserts what the client
   sees through the whole compose stack.
   re-check: `.claude/skills/debt-ledger/bin/debt absent e2e -i 'toxiproxy'`
+
+## 2026-12-10 read connection loss (adr/182)
+
+- **A read whose statement loses its connection mid-query answers the write code.** A read-only
+  transaction's connection is typed when a connection call fails (`ReadConnectionLoss`), but a
+  `Statement` that throws 08S01 is not wrapped, so the handler finds no read cause and answers
+  `WRITE_TEMPORARILY_UNAVAILABLE`. Worth doing when a client acts on the difference or a mid-query
+  loss shows up in the logs: type statement-level 08xxx failures of a read-only transaction the
+  same way, with a regression test that cuts the route during a slow read.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/main/java/org/danteplanner/backend/shared/config/ReadConnectionLoss.java 'Statement'`
+- **The consistency run's Oregon primary cut does not evict the pool.** `TwoRegionHarnessIT` and
+  `ReadSourceOutageIT` soft-evict the primary pool when they cut the route, because Toxiproxy kills
+  every pooled socket and Hikari lends an entry used in the last 500 ms unvalidated; the consistency
+  run's `HarnessOregonPrimary.cut` does not, so a write right after its restore can answer 503.
+  Worth doing when a consistency run reports an unexpected 503 after a restore.
+  re-check: `.claude/skills/debt-ledger/bin/debt absent backend/src/test/java/org/danteplanner/backend/integration/ConsistencyRunIT.java 'softEvictConnections'`

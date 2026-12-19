@@ -34,9 +34,11 @@ import org.danteplanner.backend.shared.ratelimit.RateLimitPolicy;
 import org.danteplanner.backend.shared.ratelimit.RateLimitService;
 import org.danteplanner.backend.shared.redis.RedisRole;
 import org.danteplanner.backend.shared.redis.RedisRoleHealth;
+import org.danteplanner.backend.shared.redis.RedisRoleProbe;
 import org.danteplanner.backend.support.AuthCookies;
 import org.danteplanner.backend.support.Hang;
 import org.danteplanner.backend.support.PlannerSeeds;
+import org.danteplanner.backend.support.ProbeRounds;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
@@ -249,6 +251,9 @@ class DegradationIT {
     private RedisRoleHealth roleHealth;
 
     @Autowired
+    private RedisRoleProbe redisRoleProbe;
+
+    @Autowired
     private MockMvc mockMvc;
 
     @Autowired
@@ -355,7 +360,8 @@ class DegradationIT {
         RATE_LIMIT_REDIS_PROXY.enable();
         awaitLiveAuthRedis();
         awaitLiveRateLimitRedis();
-        Hang.until(() -> roleHealth.isAvailable(RedisRole.AUTH) && roleHealth.isAvailable(RedisRole.AUTH_LOCAL)
+        ProbeRounds.until(redisRoleProbe, () -> roleHealth.isAvailable(RedisRole.AUTH)
+                && roleHealth.isAvailable(RedisRole.AUTH_LOCAL)
                 && roleHealth.isAvailable(RedisRole.RATE_LIMIT), "the probe closing the cut roles' breakers");
     }
 
@@ -384,12 +390,13 @@ class DegradationIT {
      * Charges a throwaway bucket until the limiter answers.
      *
      * <p>Re-enabling the proxy restores the route, but bucket4j's proxy manager holds a Lettuce
-     * connection the cut killed and reconnects on its own schedule. Until it does, the next test's
-     * first rate-limited request skips its charge or, on an authentication endpoint, degrades to
-     * 503. The subject comes from a sequence, so no probe ever drains a bucket a test uses.</p>
+     * connection the cut killed, and only a round of the Redis role probe connects it again. Until
+     * it does, the next test's first rate-limited request skips its charge or, on an authentication
+     * endpoint, degrades to 503. The subject comes from a sequence, so no probe ever drains a bucket
+     * a test uses.</p>
      */
     private void awaitLiveRateLimitRedis() {
-        Hang.until(this::rateLimiterAnswers, "the rate limiter coming back after the cut");
+        ProbeRounds.until(redisRoleProbe, this::rateLimiterAnswers, "the rate limiter coming back after the cut");
     }
 
     private boolean rateLimiterAnswers() {
@@ -677,7 +684,7 @@ class DegradationIT {
     void restoreDegradationPaths_WhenAuthRedisCutOpenedTheMarkerBreakers_LeavesThemClosed()
             throws IOException, SQLException {
         cutAuthRedis();
-        MarkerSourceBreakers.awaitOpen(roleHealth);
+        MarkerSourceBreakers.awaitOpen(redisRoleProbe, roleHealth);
 
         restoreDegradationPaths();
 

@@ -49,6 +49,9 @@ epic: none · pr: none · supersedes: 168 @reads @outage @trigger, 168 @reads @o
   REJECTED: reusing `WRITE_TEMPORARILY_UNAVAILABLE` — the client reads it as a failed write.
   NON-GOAL: availability of a read whose guard needs an unreachable authoritative source — it
   answers 503 until one is reachable.
+  INVARIANT: a read-only transaction whose lent connection is already closed or fails a connection
+  call with an 08xxx SQLState answers 503 `READ_TEMPORARILY_UNAVAILABLE`, never 500, without a retry —
+  `ReadConnectionLossTest`, `TwoRegionHarnessIT`.
 - @reads @sources @log — A probe logs a breaker's open and close transitions at INFO. A rolling
   restart opened the breaker dozens of times in one deploy, each open a WARN, and the generic warn
   alert turned back on the per-open alert that ADR 168 rejected; a sustained open stays with the

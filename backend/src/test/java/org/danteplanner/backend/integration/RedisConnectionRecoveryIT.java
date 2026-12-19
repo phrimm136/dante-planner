@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
 import org.danteplanner.backend.shared.redis.RedisRole;
 import org.danteplanner.backend.shared.redis.RedisRoleHealth;
+import org.danteplanner.backend.shared.redis.RedisRoleProbe;
 import org.danteplanner.backend.auth.token.JwtTokenService;
 import org.danteplanner.backend.auth.token.RevocationOutcome;
 import org.danteplanner.backend.auth.token.TokenBlacklistService;
@@ -28,6 +29,7 @@ import org.danteplanner.backend.shared.entity.SseEventType;
 import org.danteplanner.backend.shared.sse.SsePublisher;
 import org.danteplanner.backend.support.AuthCookies;
 import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.ProbeRounds;
 import org.danteplanner.backend.support.SseStream;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
@@ -216,6 +218,9 @@ class RedisConnectionRecoveryIT {
     private RedisRoleHealth roleHealth;
 
     @Autowired
+    private RedisRoleProbe redisRoleProbe;
+
+    @Autowired
     private RedisMessageListenerContainer sseRedisMessageListenerContainer;
 
     @DynamicPropertySource
@@ -265,7 +270,7 @@ class RedisConnectionRecoveryIT {
         AUTH_REDIS_PROXY.enable();
         RATE_LIMIT_REDIS_PROXY.enable();
         SSE_LOCAL_REDIS_PROXY.enable();
-        Hang.until(() -> Arrays.stream(RedisRole.values()).allMatch(roleHealth::isAvailable),
+        ProbeRounds.until(redisRoleProbe, () -> Arrays.stream(RedisRole.values()).allMatch(roleHealth::isAvailable),
                 "the probe closing every role breaker once the routes are restored");
     }
 
@@ -334,7 +339,7 @@ class RedisConnectionRecoveryIT {
 
             SSE_LOCAL_REDIS_PROXY.disable();
             sseRedisMessageListenerContainer.stop();
-            Hang.until(() -> !roleHealth.isAvailable(RedisRole.SSE_LOCAL),
+            ProbeRounds.until(redisRoleProbe, () -> !roleHealth.isAvailable(RedisRole.SSE_LOCAL),
                     "the probe opening sse-local while the subscription cannot be made");
             assertThat(sseRedisMessageListenerContainer.isListening()).isFalse();
 
@@ -342,7 +347,7 @@ class RedisConnectionRecoveryIT {
             assertHealthGroupUp(http, "liveness");
 
             SSE_LOCAL_REDIS_PROXY.enable();
-            Hang.until(() -> sseRedisMessageListenerContainer.isListening()
+            ProbeRounds.until(redisRoleProbe, () -> sseRedisMessageListenerContainer.isListening()
                             && roleHealth.isAvailable(RedisRole.SSE_LOCAL),
                     "the probe subscribing again and closing sse-local once the route is restored");
             AtomicInteger attempts = new AtomicInteger();
@@ -373,7 +378,7 @@ class RedisConnectionRecoveryIT {
 
         RATE_LIMIT_REDIS_PROXY.enable();
 
-        Hang.until(() -> {
+        ProbeRounds.until(redisRoleProbe, () -> {
             try {
                 MockHttpServletResponse response = mockMvc.perform(get("/api/auth/google/callback")
                                 .param("code", "any").param("state", "any"))

@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
@@ -60,6 +61,9 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
 
     @Autowired
     private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Autowired
     private MockMvc mockMvc;
@@ -649,7 +653,7 @@ class ModerationControllerIT extends SharedMySqlContainerSupport {
         private PlannerComment createComment() {
             PlannerComment comment = new PlannerComment(
                     testPlanner.id(), regularUser.getId(), null, 0);
-            return StoredComments.save(plannerCommentRepository, new JdbcTemplate(dataSource), comment,
+            return StoredComments.save(transactionManager, plannerCommentRepository, new JdbcTemplate(dataSource), comment,
                     "A comment to be moderated");
         }
 

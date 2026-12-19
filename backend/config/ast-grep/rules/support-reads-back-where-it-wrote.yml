@@ -1,0 +1,183 @@
+id: support-reads-back-where-it-wrote
+language: Java
+severity: error
+message: 'A support helper that writes through JDBC reads its rows back on the path it wrote: a repository read outside a transaction runs read-only and routes to the replica, which may not hold the write yet. Read back inside the callback of a TransactionTemplate built in this method from a transaction manager and never made read-only or non-transactional, or through the JDBC template that wrote.'
+files:
+  - src/test/java/**/support/**/*.java
+utils:
+  jdbc-type:
+    regex: ^(org\.springframework\.jdbc\.core\.(namedparam\.)?)?(JdbcOperations|JdbcTemplate|NamedParameterJdbcOperations|NamedParameterJdbcTemplate)$
+  jdbc-creation:
+    kind: object_creation_expression
+    has:
+      field: type
+      matches: jdbc-type
+  repository-type:
+    regex: ^([\w.]+\.)?\w+Repository$
+  read-write-template-creation:
+    kind: object_creation_expression
+    all:
+      - has:
+          field: type
+          regex: ^(org\.springframework\.transaction\.support\.)?TransactionTemplate$
+      - has:
+          field: arguments
+          not:
+            has:
+              nthChild: 2
+  read-write-callback:
+    kind: lambda_expression
+    inside:
+      kind: argument_list
+      inside:
+        kind: method_invocation
+        all:
+          - has:
+              field: name
+              regex: ^(execute|executeWithoutResult)$
+          - any:
+              - has:
+                  field: object
+                  matches: read-write-template-creation
+              - all:
+                  - has:
+                      field: object
+                      kind: identifier
+                      pattern: $TEMPLATE
+                  - inside:
+                      kind: method_declaration
+                      stopBy: end
+                      all:
+                        - has:
+                            stopBy: end
+                            kind: local_variable_declaration
+                            has:
+                              field: declarator
+                              all:
+                                - has:
+                                    field: name
+                                    pattern: $TEMPLATE
+                                - has:
+                                    field: value
+                                    matches: read-write-template-creation
+                        - not:
+                            has:
+                              stopBy: end
+                              pattern: $TEMPLATE.$SETTER($$$)
+                              has:
+                                field: name
+                                regex: ^(setReadOnly|setPropagationBehavior|setPropagationBehaviorName)$
+rule:
+  kind: method_invocation
+  all:
+    - has:
+        field: name
+        regex: ^(find\w*|getReferenceById)$
+    - has:
+        field: object
+        any:
+          - kind: identifier
+            pattern: $REPO
+          - kind: field_access
+            has:
+              field: field
+              pattern: $REPO
+    - any:
+        - inside:
+            kind: method_declaration
+            stopBy: end
+            has:
+              stopBy: end
+              any:
+                - kind: formal_parameter
+                - kind: local_variable_declaration
+              all:
+                - has:
+                    field: type
+                    matches: repository-type
+                - any:
+                    - has:
+                        field: name
+                        pattern: $REPO
+                    - has:
+                        field: declarator
+                        has:
+                          field: name
+                          pattern: $REPO
+        - inside:
+            kind: class_body
+            stopBy: end
+            has:
+              kind: field_declaration
+              all:
+                - has:
+                    field: type
+                    matches: repository-type
+                - has:
+                    field: declarator
+                    has:
+                      field: name
+                      pattern: $REPO
+    - not:
+        inside:
+          stopBy:
+            kind: method_declaration
+          matches: read-write-callback
+    - inside:
+        kind: method_declaration
+        stopBy: end
+        has:
+          stopBy: end
+          kind: method_invocation
+          all:
+            - has:
+                field: name
+                regex: ^(update|batchUpdate)$
+            - any:
+                - has:
+                    field: object
+                    matches: jdbc-creation
+                - has:
+                    field: object
+                    regex: ^primaryJdbcTemplate$
+                - all:
+                    - has:
+                        field: object
+                        kind: identifier
+                        pattern: $JDBC
+                    - any:
+                        - inside:
+                            kind: method_declaration
+                            stopBy: end
+                            has:
+                              stopBy: end
+                              any:
+                                - kind: formal_parameter
+                                - kind: local_variable_declaration
+                              all:
+                                - has:
+                                    field: type
+                                    matches: jdbc-type
+                                - any:
+                                    - has:
+                                        field: name
+                                        pattern: $JDBC
+                                    - has:
+                                        field: declarator
+                                        has:
+                                          field: name
+                                          pattern: $JDBC
+                        - inside:
+                            kind: class_body
+                            stopBy: end
+                            has:
+                              kind: field_declaration
+                              all:
+                                - has:
+                                    field: type
+                                    matches: jdbc-type
+                                - has:
+                                    field: declarator
+                                    has:
+                                      field: name
+                                      pattern: $JDBC

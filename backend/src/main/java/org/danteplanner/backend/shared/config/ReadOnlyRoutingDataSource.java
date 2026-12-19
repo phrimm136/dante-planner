@@ -8,7 +8,6 @@ import org.springframework.jdbc.datasource.lookup.AbstractRoutingDataSource;
 
 import org.danteplanner.backend.shared.exception.ReadTemporarilyUnavailableException;
 import org.danteplanner.backend.shared.security.SpringContextAdapter;
-import org.danteplanner.backend.shared.security.TransactionScope;
 
 /**
  * The lookup key is read lazily via {@code LazyConnectionDataSourceProxy}, so the read-only flag
@@ -48,14 +47,18 @@ public class ReadOnlyRoutingDataSource extends AbstractRoutingDataSource {
     }
 
     private static Connection acquire(Acquisition acquisition) throws SQLException {
+        return switch (SpringContextAdapter.transactionScope()) {
+            case READ_ONLY -> ReadConnectionLoss.typed(lentForRead(acquisition));
+            case IN_TRANSACTION, NONE -> acquisition.connect();
+        };
+    }
+
+    private static Connection lentForRead(Acquisition acquisition) throws SQLException {
         try {
             return acquisition.connect();
         } catch (SQLException failure) {
-            if (SpringContextAdapter.transactionScope() == TransactionScope.READ_ONLY) {
-                throw new SQLTransientConnectionException(READ_NOT_LENT_MESSAGE, UNABLE_TO_CONNECT_SQL_STATE,
-                        new ReadTemporarilyUnavailableException(failure));
-            }
-            throw failure;
+            throw new SQLTransientConnectionException(READ_NOT_LENT_MESSAGE, UNABLE_TO_CONNECT_SQL_STATE,
+                    new ReadTemporarilyUnavailableException(failure));
         }
     }
 
