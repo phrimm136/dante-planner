@@ -790,7 +790,7 @@ class FreshnessReadIT extends ReplicaRoutingHarnessSupport {
         User commenter = TestDataFactory.createTestUser(userRepository, "freshness-read-inbox-commenter-"
                 + UUID.randomUUID() + "@example.com");
         StoredPlanner planner = TestDataFactory.createTestPlanner(plannerSeeds, owner, true);
-        PlannerComment comment = StoredComments.save(commentRepository, primaryJdbcTemplate,
+        PlannerComment comment = StoredComments.save(transactionManager, commentRepository, primaryJdbcTemplate,
                 new PlannerComment(planner.id(), commenter.getId(), null, 0), "freshness read inbox");
         long eventId = recordCommentReceived(planner.id(), comment.getId());
         replicationControl.awaitCaughtUp();

@@ -60,6 +60,7 @@ import org.danteplanner.backend.integration.consistency.Replication;
 import org.danteplanner.backend.integration.consistency.SeedGuard;
 import org.danteplanner.backend.integration.consistency.SeedLoop;
 import org.danteplanner.backend.shared.config.PoolLedger;
+import org.danteplanner.backend.shared.config.ReadSourceHealthProbe;
 import org.danteplanner.backend.shared.config.ReadSourceProperties;
 import org.danteplanner.backend.shared.config.ReadSourcesConfig;
 import org.danteplanner.backend.shared.freshness.FreshnessDeclaration;
@@ -68,6 +69,7 @@ import org.danteplanner.backend.shared.freshness.MarkerStore;
 import org.danteplanner.backend.shared.gtid.GtidWriteCapture;
 import org.danteplanner.backend.support.AuthCookies;
 import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.ProbeRounds;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.user.entity.User;
 import org.danteplanner.backend.user.repository.UserRepository;
@@ -155,7 +157,8 @@ class ConsistencyRunIT extends ReplicaRoutingHarnessSupport {
         try (OregonContext oregon = OregonContext.start()) {
             Calibration.Result calibration = calibrate(replication);
             System.out.println("consistency calibration: " + calibration);
-            OregonPrimary oregonPrimary = new HarnessOregonPrimary(toxiproxyControl, oregon.meterRegistry());
+            OregonPrimary oregonPrimary = new HarnessOregonPrimary(toxiproxyControl, oregon.meterRegistry(),
+                    oregon.probe());
             Coverage coverage = new Coverage(target -> count(registry(target, oregon), target));
             SeedLoop.SeedBody<SeedResult> body = seed -> coverage.measure(() -> runSeed(seed, budget,
                     calibration.latencyMillis(), replication, oregonPrimary, oregon));
@@ -327,10 +330,12 @@ class ConsistencyRunIT extends ReplicaRoutingHarnessSupport {
 
         private final ToxiproxyControl toxiproxy;
         private final MeterRegistry registry;
+        private final ReadSourceHealthProbe probe;
 
-        HarnessOregonPrimary(ToxiproxyControl toxiproxy, MeterRegistry registry) {
+        HarnessOregonPrimary(ToxiproxyControl toxiproxy, MeterRegistry registry, ReadSourceHealthProbe probe) {
             this.toxiproxy = toxiproxy;
             this.registry = registry;
+            this.probe = probe;
         }
 
         @Override
@@ -340,7 +345,8 @@ class ConsistencyRunIT extends ReplicaRoutingHarnessSupport {
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-            Hang.until(() -> breakerGauge(CircuitBreaker.State.OPEN) == 1.0, "the Oregon breaker reading open");
+            ProbeRounds.until(probe, () -> breakerGauge(CircuitBreaker.State.OPEN) == 1.0,
+                    "the Oregon breaker reading open");
         }
 
         @Override
@@ -350,7 +356,8 @@ class ConsistencyRunIT extends ReplicaRoutingHarnessSupport {
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-            Hang.until(() -> breakerGauge(CircuitBreaker.State.CLOSED) == 1.0, "the Oregon breaker reading closed");
+            ProbeRounds.until(probe, () -> breakerGauge(CircuitBreaker.State.CLOSED) == 1.0,
+                    "the Oregon breaker reading closed");
             Hang.until(() -> primaryPoolIdle() >= 1.0, "the Oregon primary pool holding an idle connection");
         }
 

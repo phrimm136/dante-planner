@@ -1,0 +1,969 @@
+id: support-reads-back-where-it-wrote
+snapshots:
+  "class StoredRows {\n  private JdbcTemplate primaryJdbcTemplate;\n\n  Row save(RowRepository repository) {\n    primaryJdbcTemplate.update(\"INSERT INTO rows (id) VALUES (1)\");\n    return repository.findById(1L).orElseThrow();\n  }\n}\n":
+    labels:
+    - source: repository.findById(1L)
+      style: primary
+      start: 182
+      end: 205
+    - source: findById
+      style: secondary
+      start: 193
+      end: 201
+    - source: repository
+      style: secondary
+      start: 182
+      end: 192
+    - source: RowRepository
+      style: secondary
+      start: 75
+      end: 88
+    - source: repository
+      style: secondary
+      start: 89
+      end: 99
+    - source: RowRepository repository
+      style: secondary
+      start: 75
+      end: 99
+    - source: |-
+        Row save(RowRepository repository) {
+            primaryJdbcTemplate.update("INSERT INTO rows (id) VALUES (1)");
+            return repository.findById(1L).orElseThrow();
+          }
+      style: secondary
+      start: 66
+      end: 224
+    - source: update
+      style: secondary
+      start: 127
+      end: 133
+    - source: primaryJdbcTemplate
+      style: secondary
+      start: 107
+      end: 126
+    - source: primaryJdbcTemplate.update("INSERT INTO rows (id) VALUES (1)")
+      style: secondary
+      start: 107
+      end: 169
+    - source: |-
+        Row save(RowRepository repository) {
+            primaryJdbcTemplate.update("INSERT INTO rows (id) VALUES (1)");
+            return repository.findById(1L).orElseThrow();
+          }
+      style: secondary
+      start: 66
+      end: 224
+  "class StoredRows {\n  private final NamedParameterJdbcTemplate rows;\n  private final RowRepository repository;\n\n  Row save() {\n    rows.batchUpdate(\"INSERT INTO rows (id) VALUES (:id)\", batch);\n    return repository.getReferenceById(1L);\n  }\n}\n":
+    labels:
+    - source: repository.getReferenceById(1L)
+      style: primary
+      start: 204
+      end: 235
+    - source: getReferenceById
+      style: secondary
+      start: 215
+      end: 231
+    - source: repository
+      style: secondary
+      start: 204
+      end: 214
+    - source: RowRepository
+      style: secondary
+      start: 84
+      end: 97
+    - source: repository
+      style: secondary
+      start: 98
+      end: 108
+    - source: repository
+      style: secondary
+      start: 98
+      end: 108
+    - source: private final RowRepository repository;
+      style: secondary
+      start: 70
+      end: 109
+    - source: |-
+        {
+          private final NamedParameterJdbcTemplate rows;
+          private final RowRepository repository;
+
+          Row save() {
+            rows.batchUpdate("INSERT INTO rows (id) VALUES (:id)", batch);
+            return repository.getReferenceById(1L);
+          }
+        }
+      style: secondary
+      start: 17
+      end: 242
+    - source: batchUpdate
+      style: secondary
+      start: 135
+      end: 146
+    - source: rows
+      style: secondary
+      start: 130
+      end: 134
+    - source: NamedParameterJdbcTemplate
+      style: secondary
+      start: 35
+      end: 61
+    - source: rows
+      style: secondary
+      start: 62
+      end: 66
+    - source: rows
+      style: secondary
+      start: 62
+      end: 66
+    - source: private final NamedParameterJdbcTemplate rows;
+      style: secondary
+      start: 21
+      end: 67
+    - source: |-
+        {
+          private final NamedParameterJdbcTemplate rows;
+          private final RowRepository repository;
+
+          Row save() {
+            rows.batchUpdate("INSERT INTO rows (id) VALUES (:id)", batch);
+            return repository.getReferenceById(1L);
+          }
+        }
+      style: secondary
+      start: 17
+      end: 242
+    - source: rows.batchUpdate("INSERT INTO rows (id) VALUES (:id)", batch)
+      style: secondary
+      start: 130
+      end: 191
+    - source: |-
+        Row save() {
+            rows.batchUpdate("INSERT INTO rows (id) VALUES (:id)", batch);
+            return repository.getReferenceById(1L);
+          }
+      style: secondary
+      start: 113
+      end: 240
+  "class StoredRows {\n  private final RowRepository repository;\n  private final JdbcTemplate jdbc;\n\n  Row save() {\n    jdbc.update(\"INSERT INTO rows (id) VALUES (1)\");\n    return this.repository.findById(1L).orElseThrow();\n  }\n}\n":
+    labels:
+    - source: this.repository.findById(1L)
+      style: primary
+      start: 176
+      end: 204
+    - source: findById
+      style: secondary
+      start: 192
+      end: 200
+    - source: repository
+      style: secondary
+      start: 181
+      end: 191
+    - source: this.repository
+      style: secondary
+      start: 176
+      end: 191
+    - source: RowRepository
+      style: secondary
+      start: 35
+      end: 48
+    - source: repository
+      style: secondary
+      start: 49
+      end: 59
+    - source: repository
+      style: secondary
+      start: 49
+      end: 59
+    - source: private final RowRepository repository;
+      style: secondary
+      start: 21
+      end: 60
+    - source: |-
+        {
+          private final RowRepository repository;
+          private final JdbcTemplate jdbc;
+
+          Row save() {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return this.repository.findById(1L).orElseThrow();
+          }
+        }
+      style: secondary
+      start: 17
+      end: 225
+    - source: update
+      style: secondary
+      start: 121
+      end: 127
+    - source: jdbc
+      style: secondary
+      start: 116
+      end: 120
+    - source: JdbcTemplate
+      style: secondary
+      start: 77
+      end: 89
+    - source: jdbc
+      style: secondary
+      start: 90
+      end: 94
+    - source: jdbc
+      style: secondary
+      start: 90
+      end: 94
+    - source: private final JdbcTemplate jdbc;
+      style: secondary
+      start: 63
+      end: 95
+    - source: |-
+        {
+          private final RowRepository repository;
+          private final JdbcTemplate jdbc;
+
+          Row save() {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return this.repository.findById(1L).orElseThrow();
+          }
+        }
+      style: secondary
+      start: 17
+      end: 225
+    - source: jdbc.update("INSERT INTO rows (id) VALUES (1)")
+      style: secondary
+      start: 116
+      end: 163
+    - source: |-
+        Row save() {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return this.repository.findById(1L).orElseThrow();
+          }
+      style: secondary
+      start: 99
+      end: 223
+  "class StoredRows {\n  static Optional<Row> save(RowRepository repository, JdbcTemplate jdbc) {\n    jdbc.update(\"INSERT INTO rows (id) VALUES (1)\");\n    return Optional.of(1L).flatMap(id -> repository.findById(id));\n  }\n}\n":
+    labels:
+    - source: repository.findById(id)
+      style: primary
+      start: 188
+      end: 211
+    - source: findById
+      style: secondary
+      start: 199
+      end: 207
+    - source: repository
+      style: secondary
+      start: 188
+      end: 198
+    - source: RowRepository
+      style: secondary
+      start: 47
+      end: 60
+    - source: repository
+      style: secondary
+      start: 61
+      end: 71
+    - source: RowRepository repository
+      style: secondary
+      start: 47
+      end: 71
+    - source: |-
+        static Optional<Row> save(RowRepository repository, JdbcTemplate jdbc) {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return Optional.of(1L).flatMap(id -> repository.findById(id));
+          }
+      style: secondary
+      start: 21
+      end: 217
+    - source: update
+      style: secondary
+      start: 103
+      end: 109
+    - source: jdbc
+      style: secondary
+      start: 98
+      end: 102
+    - source: JdbcTemplate
+      style: secondary
+      start: 73
+      end: 85
+    - source: jdbc
+      style: secondary
+      start: 86
+      end: 90
+    - source: JdbcTemplate jdbc
+      style: secondary
+      start: 73
+      end: 90
+    - source: |-
+        static Optional<Row> save(RowRepository repository, JdbcTemplate jdbc) {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return Optional.of(1L).flatMap(id -> repository.findById(id));
+          }
+      style: secondary
+      start: 21
+      end: 217
+    - source: jdbc.update("INSERT INTO rows (id) VALUES (1)")
+      style: secondary
+      start: 98
+      end: 145
+    - source: |-
+        static Optional<Row> save(RowRepository repository, JdbcTemplate jdbc) {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return Optional.of(1L).flatMap(id -> repository.findById(id));
+          }
+      style: secondary
+      start: 21
+      end: 217
+  "class StoredRows {\n  static Row save(DataSource dataSource, RowRepository repository) {\n    JdbcTemplate jdbc = new JdbcTemplate(dataSource);\n    jdbc.update(\"INSERT INTO rows (id) VALUES (1)\");\n    return repository.findById(1L).orElseThrow();\n  }\n}\n":
+    labels:
+    - source: repository.findById(1L)
+      style: primary
+      start: 206
+      end: 229
+    - source: findById
+      style: secondary
+      start: 217
+      end: 225
+    - source: repository
+      style: secondary
+      start: 206
+      end: 216
+    - source: RowRepository
+      style: secondary
+      start: 60
+      end: 73
+    - source: repository
+      style: secondary
+      start: 74
+      end: 84
+    - source: RowRepository repository
+      style: secondary
+      start: 60
+      end: 84
+    - source: |-
+        static Row save(DataSource dataSource, RowRepository repository) {
+            JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return repository.findById(1L).orElseThrow();
+          }
+      style: secondary
+      start: 21
+      end: 248
+    - source: update
+      style: secondary
+      start: 151
+      end: 157
+    - source: jdbc
+      style: secondary
+      start: 146
+      end: 150
+    - source: JdbcTemplate
+      style: secondary
+      start: 92
+      end: 104
+    - source: jdbc
+      style: secondary
+      start: 105
+      end: 109
+    - source: jdbc
+      style: secondary
+      start: 105
+      end: 109
+    - source: JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+      style: secondary
+      start: 92
+      end: 141
+    - source: |-
+        static Row save(DataSource dataSource, RowRepository repository) {
+            JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return repository.findById(1L).orElseThrow();
+          }
+      style: secondary
+      start: 21
+      end: 248
+    - source: jdbc.update("INSERT INTO rows (id) VALUES (1)")
+      style: secondary
+      start: 146
+      end: 193
+    - source: |-
+        static Row save(DataSource dataSource, RowRepository repository) {
+            JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return repository.findById(1L).orElseThrow();
+          }
+      style: secondary
+      start: 21
+      end: 248
+  "class StoredRows {\n  static Row save(DataSource dataSource, RowRepository repository) {\n    new JdbcTemplate(dataSource).update(\"INSERT INTO rows (id) VALUES (1)\");\n    return repository.findById(1L).orElseThrow();\n  }\n}\n":
+    labels:
+    - source: repository.findById(1L)
+      style: primary
+      start: 176
+      end: 199
+    - source: findById
+      style: secondary
+      start: 187
+      end: 195
+    - source: repository
+      style: secondary
+      start: 176
+      end: 186
+    - source: RowRepository
+      style: secondary
+      start: 60
+      end: 73
+    - source: repository
+      style: secondary
+      start: 74
+      end: 84
+    - source: RowRepository repository
+      style: secondary
+      start: 60
+      end: 84
+    - source: |-
+        static Row save(DataSource dataSource, RowRepository repository) {
+            new JdbcTemplate(dataSource).update("INSERT INTO rows (id) VALUES (1)");
+            return repository.findById(1L).orElseThrow();
+          }
+      style: secondary
+      start: 21
+      end: 218
+    - source: update
+      style: secondary
+      start: 121
+      end: 127
+    - source: JdbcTemplate
+      style: secondary
+      start: 96
+      end: 108
+    - source: new JdbcTemplate(dataSource)
+      style: secondary
+      start: 92
+      end: 120
+    - source: new JdbcTemplate(dataSource).update("INSERT INTO rows (id) VALUES (1)")
+      style: secondary
+      start: 92
+      end: 163
+    - source: |-
+        static Row save(DataSource dataSource, RowRepository repository) {
+            new JdbcTemplate(dataSource).update("INSERT INTO rows (id) VALUES (1)");
+            return repository.findById(1L).orElseThrow();
+          }
+      style: secondary
+      start: 21
+      end: 218
+  "class StoredRows {\n  static Row save(PlatformTransactionManager tm, RowRepository repository, JdbcOperations jdbc) {\n    TransactionTemplate t = new TransactionTemplate(tm);\n    t.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);\n    jdbc.update(\"INSERT INTO rows (id) VALUES (1)\");\n    return t.execute(s -> repository.findById(1L).orElseThrow());\n  }\n}\n":
+    labels:
+    - source: repository.findById(1L)
+      style: primary
+      start: 332
+      end: 355
+    - source: findById
+      style: secondary
+      start: 343
+      end: 351
+    - source: repository
+      style: secondary
+      start: 332
+      end: 342
+    - source: RowRepository
+      style: secondary
+      start: 68
+      end: 81
+    - source: repository
+      style: secondary
+      start: 82
+      end: 92
+    - source: RowRepository repository
+      style: secondary
+      start: 68
+      end: 92
+    - source: |-
+        static Row save(PlatformTransactionManager tm, RowRepository repository, JdbcOperations jdbc) {
+            TransactionTemplate t = new TransactionTemplate(tm);
+            t.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return t.execute(s -> repository.findById(1L).orElseThrow());
+          }
+      style: secondary
+      start: 21
+      end: 375
+    - source: update
+      style: secondary
+      start: 262
+      end: 268
+    - source: jdbc
+      style: secondary
+      start: 257
+      end: 261
+    - source: JdbcOperations
+      style: secondary
+      start: 94
+      end: 108
+    - source: jdbc
+      style: secondary
+      start: 109
+      end: 113
+    - source: JdbcOperations jdbc
+      style: secondary
+      start: 94
+      end: 113
+    - source: |-
+        static Row save(PlatformTransactionManager tm, RowRepository repository, JdbcOperations jdbc) {
+            TransactionTemplate t = new TransactionTemplate(tm);
+            t.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return t.execute(s -> repository.findById(1L).orElseThrow());
+          }
+      style: secondary
+      start: 21
+      end: 375
+    - source: jdbc.update("INSERT INTO rows (id) VALUES (1)")
+      style: secondary
+      start: 257
+      end: 304
+    - source: |-
+        static Row save(PlatformTransactionManager tm, RowRepository repository, JdbcOperations jdbc) {
+            TransactionTemplate t = new TransactionTemplate(tm);
+            t.setPropagationBehavior(TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return t.execute(s -> repository.findById(1L).orElseThrow());
+          }
+      style: secondary
+      start: 21
+      end: 375
+  "class StoredRows {\n  static Row save(PlatformTransactionManager tm, RowRepository repository, JdbcOperations jdbc) {\n    TransactionTemplate t = new TransactionTemplate(tm);\n    t.setReadOnly(true);\n    jdbc.update(\"INSERT INTO rows (id) VALUES (1)\");\n    return t.execute(s -> repository.findById(1L).orElseThrow());\n  }\n}\n":
+    labels:
+    - source: repository.findById(1L)
+      style: primary
+      start: 278
+      end: 301
+    - source: findById
+      style: secondary
+      start: 289
+      end: 297
+    - source: repository
+      style: secondary
+      start: 278
+      end: 288
+    - source: RowRepository
+      style: secondary
+      start: 68
+      end: 81
+    - source: repository
+      style: secondary
+      start: 82
+      end: 92
+    - source: RowRepository repository
+      style: secondary
+      start: 68
+      end: 92
+    - source: |-
+        static Row save(PlatformTransactionManager tm, RowRepository repository, JdbcOperations jdbc) {
+            TransactionTemplate t = new TransactionTemplate(tm);
+            t.setReadOnly(true);
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return t.execute(s -> repository.findById(1L).orElseThrow());
+          }
+      style: secondary
+      start: 21
+      end: 321
+    - source: update
+      style: secondary
+      start: 208
+      end: 214
+    - source: jdbc
+      style: secondary
+      start: 203
+      end: 207
+    - source: JdbcOperations
+      style: secondary
+      start: 94
+      end: 108
+    - source: jdbc
+      style: secondary
+      start: 109
+      end: 113
+    - source: JdbcOperations jdbc
+      style: secondary
+      start: 94
+      end: 113
+    - source: |-
+        static Row save(PlatformTransactionManager tm, RowRepository repository, JdbcOperations jdbc) {
+            TransactionTemplate t = new TransactionTemplate(tm);
+            t.setReadOnly(true);
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return t.execute(s -> repository.findById(1L).orElseThrow());
+          }
+      style: secondary
+      start: 21
+      end: 321
+    - source: jdbc.update("INSERT INTO rows (id) VALUES (1)")
+      style: secondary
+      start: 203
+      end: 250
+    - source: |-
+        static Row save(PlatformTransactionManager tm, RowRepository repository, JdbcOperations jdbc) {
+            TransactionTemplate t = new TransactionTemplate(tm);
+            t.setReadOnly(true);
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return t.execute(s -> repository.findById(1L).orElseThrow());
+          }
+      style: secondary
+      start: 21
+      end: 321
+  "class StoredRows {\n  static Row save(PlatformTransactionManager tm, RowRepository repository, JdbcOperations jdbc) {\n    jdbc.update(\"INSERT INTO rows (id) VALUES (1)\");\n    return new TransactionTemplate(tm, readOnlyDefinition).execute(s -> repository.findById(1L).orElseThrow());\n  }\n}\n":
+    labels:
+    - source: repository.findById(1L)
+      style: primary
+      start: 242
+      end: 265
+    - source: findById
+      style: secondary
+      start: 253
+      end: 261
+    - source: repository
+      style: secondary
+      start: 242
+      end: 252
+    - source: RowRepository
+      style: secondary
+      start: 68
+      end: 81
+    - source: repository
+      style: secondary
+      start: 82
+      end: 92
+    - source: RowRepository repository
+      style: secondary
+      start: 68
+      end: 92
+    - source: |-
+        static Row save(PlatformTransactionManager tm, RowRepository repository, JdbcOperations jdbc) {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return new TransactionTemplate(tm, readOnlyDefinition).execute(s -> repository.findById(1L).orElseThrow());
+          }
+      style: secondary
+      start: 21
+      end: 285
+    - source: update
+      style: secondary
+      start: 126
+      end: 132
+    - source: jdbc
+      style: secondary
+      start: 121
+      end: 125
+    - source: JdbcOperations
+      style: secondary
+      start: 94
+      end: 108
+    - source: jdbc
+      style: secondary
+      start: 109
+      end: 113
+    - source: JdbcOperations jdbc
+      style: secondary
+      start: 94
+      end: 113
+    - source: |-
+        static Row save(PlatformTransactionManager tm, RowRepository repository, JdbcOperations jdbc) {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return new TransactionTemplate(tm, readOnlyDefinition).execute(s -> repository.findById(1L).orElseThrow());
+          }
+      style: secondary
+      start: 21
+      end: 285
+    - source: jdbc.update("INSERT INTO rows (id) VALUES (1)")
+      style: secondary
+      start: 121
+      end: 168
+    - source: |-
+        static Row save(PlatformTransactionManager tm, RowRepository repository, JdbcOperations jdbc) {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return new TransactionTemplate(tm, readOnlyDefinition).execute(s -> repository.findById(1L).orElseThrow());
+          }
+      style: secondary
+      start: 21
+      end: 285
+  "class StoredRows {\n  static Row save(RowRepository repository, JdbcOperations jdbc) {\n    jdbc.update(\"INSERT INTO rows (id) VALUES (1)\");\n    return repository.findById(1L).orElseThrow();\n  }\n}\n":
+    labels:
+    - source: repository.findById(1L)
+      style: primary
+      start: 150
+      end: 173
+    - source: findById
+      style: secondary
+      start: 161
+      end: 169
+    - source: repository
+      style: secondary
+      start: 150
+      end: 160
+    - source: RowRepository
+      style: secondary
+      start: 37
+      end: 50
+    - source: repository
+      style: secondary
+      start: 51
+      end: 61
+    - source: RowRepository repository
+      style: secondary
+      start: 37
+      end: 61
+    - source: |-
+        static Row save(RowRepository repository, JdbcOperations jdbc) {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return repository.findById(1L).orElseThrow();
+          }
+      style: secondary
+      start: 21
+      end: 192
+    - source: update
+      style: secondary
+      start: 95
+      end: 101
+    - source: jdbc
+      style: secondary
+      start: 90
+      end: 94
+    - source: JdbcOperations
+      style: secondary
+      start: 63
+      end: 77
+    - source: jdbc
+      style: secondary
+      start: 78
+      end: 82
+    - source: JdbcOperations jdbc
+      style: secondary
+      start: 63
+      end: 82
+    - source: |-
+        static Row save(RowRepository repository, JdbcOperations jdbc) {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return repository.findById(1L).orElseThrow();
+          }
+      style: secondary
+      start: 21
+      end: 192
+    - source: jdbc.update("INSERT INTO rows (id) VALUES (1)")
+      style: secondary
+      start: 90
+      end: 137
+    - source: |-
+        static Row save(RowRepository repository, JdbcOperations jdbc) {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return repository.findById(1L).orElseThrow();
+          }
+      style: secondary
+      start: 21
+      end: 192
+  "class StoredRows {\n  static Row save(RowRepository repository, JdbcOperations primaryJdbcTemplate) {\n    Row row = repository.findByName(\"a\").orElseThrow();\n    primaryJdbcTemplate.update(\"UPDATE rows SET seen = 1 WHERE id = ?\", row.id());\n    return row;\n  }\n}\n":
+    labels:
+    - source: repository.findByName("a")
+      style: primary
+      start: 115
+      end: 141
+    - source: findByName
+      style: secondary
+      start: 126
+      end: 136
+    - source: repository
+      style: secondary
+      start: 115
+      end: 125
+    - source: RowRepository
+      style: secondary
+      start: 37
+      end: 50
+    - source: repository
+      style: secondary
+      start: 51
+      end: 61
+    - source: RowRepository repository
+      style: secondary
+      start: 37
+      end: 61
+    - source: |-
+        static Row save(RowRepository repository, JdbcOperations primaryJdbcTemplate) {
+            Row row = repository.findByName("a").orElseThrow();
+            primaryJdbcTemplate.update("UPDATE rows SET seen = 1 WHERE id = ?", row.id());
+            return row;
+          }
+      style: secondary
+      start: 21
+      end: 259
+    - source: update
+      style: secondary
+      start: 181
+      end: 187
+    - source: primaryJdbcTemplate
+      style: secondary
+      start: 161
+      end: 180
+    - source: primaryJdbcTemplate.update("UPDATE rows SET seen = 1 WHERE id = ?", row.id())
+      style: secondary
+      start: 161
+      end: 238
+    - source: |-
+        static Row save(RowRepository repository, JdbcOperations primaryJdbcTemplate) {
+            Row row = repository.findByName("a").orElseThrow();
+            primaryJdbcTemplate.update("UPDATE rows SET seen = 1 WHERE id = ?", row.id());
+            return row;
+          }
+      style: secondary
+      start: 21
+      end: 259
+  "class StoredRows {\n  static Row save(TransactionTemplate transactions, RowRepository repository, JdbcOperations jdbc) {\n    jdbc.update(\"INSERT INTO rows (id) VALUES (1)\");\n    return transactions.execute(s -> repository.findById(1L).orElseThrow());\n  }\n}\n":
+    labels:
+    - source: repository.findById(1L)
+      style: primary
+      start: 210
+      end: 233
+    - source: findById
+      style: secondary
+      start: 221
+      end: 229
+    - source: repository
+      style: secondary
+      start: 210
+      end: 220
+    - source: RowRepository
+      style: secondary
+      start: 71
+      end: 84
+    - source: repository
+      style: secondary
+      start: 85
+      end: 95
+    - source: RowRepository repository
+      style: secondary
+      start: 71
+      end: 95
+    - source: |-
+        static Row save(TransactionTemplate transactions, RowRepository repository, JdbcOperations jdbc) {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return transactions.execute(s -> repository.findById(1L).orElseThrow());
+          }
+      style: secondary
+      start: 21
+      end: 253
+    - source: update
+      style: secondary
+      start: 129
+      end: 135
+    - source: jdbc
+      style: secondary
+      start: 124
+      end: 128
+    - source: JdbcOperations
+      style: secondary
+      start: 97
+      end: 111
+    - source: jdbc
+      style: secondary
+      start: 112
+      end: 116
+    - source: JdbcOperations jdbc
+      style: secondary
+      start: 97
+      end: 116
+    - source: |-
+        static Row save(TransactionTemplate transactions, RowRepository repository, JdbcOperations jdbc) {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return transactions.execute(s -> repository.findById(1L).orElseThrow());
+          }
+      style: secondary
+      start: 21
+      end: 253
+    - source: jdbc.update("INSERT INTO rows (id) VALUES (1)")
+      style: secondary
+      start: 124
+      end: 171
+    - source: |-
+        static Row save(TransactionTemplate transactions, RowRepository repository, JdbcOperations jdbc) {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            return transactions.execute(s -> repository.findById(1L).orElseThrow());
+          }
+      style: secondary
+      start: 21
+      end: 253
+  "class StoredRows {\n  static void save(Executor executor, RowRepository repository, JdbcOperations jdbc) {\n    jdbc.update(\"INSERT INTO rows (id) VALUES (1)\");\n    executor.execute(() -> repository.findById(1L).orElseThrow());\n  }\n}\n":
+    labels:
+    - source: repository.findById(1L)
+      style: primary
+      start: 186
+      end: 209
+    - source: findById
+      style: secondary
+      start: 197
+      end: 205
+    - source: repository
+      style: secondary
+      start: 186
+      end: 196
+    - source: RowRepository
+      style: secondary
+      start: 57
+      end: 70
+    - source: repository
+      style: secondary
+      start: 71
+      end: 81
+    - source: RowRepository repository
+      style: secondary
+      start: 57
+      end: 81
+    - source: |-
+        static void save(Executor executor, RowRepository repository, JdbcOperations jdbc) {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            executor.execute(() -> repository.findById(1L).orElseThrow());
+          }
+      style: secondary
+      start: 21
+      end: 229
+    - source: update
+      style: secondary
+      start: 115
+      end: 121
+    - source: jdbc
+      style: secondary
+      start: 110
+      end: 114
+    - source: JdbcOperations
+      style: secondary
+      start: 83
+      end: 97
+    - source: jdbc
+      style: secondary
+      start: 98
+      end: 102
+    - source: JdbcOperations jdbc
+      style: secondary
+      start: 83
+      end: 102
+    - source: |-
+        static void save(Executor executor, RowRepository repository, JdbcOperations jdbc) {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            executor.execute(() -> repository.findById(1L).orElseThrow());
+          }
+      style: secondary
+      start: 21
+      end: 229
+    - source: jdbc.update("INSERT INTO rows (id) VALUES (1)")
+      style: secondary
+      start: 110
+      end: 157
+    - source: |-
+        static void save(Executor executor, RowRepository repository, JdbcOperations jdbc) {
+            jdbc.update("INSERT INTO rows (id) VALUES (1)");
+            executor.execute(() -> repository.findById(1L).orElseThrow());
+          }
+      style: secondary
+      start: 21
+      end: 229

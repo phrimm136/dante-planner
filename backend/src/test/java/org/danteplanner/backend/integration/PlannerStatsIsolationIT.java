@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.UUID;
@@ -38,6 +39,9 @@ class PlannerStatsIsolationIT extends ExclusiveDatabaseSupport {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Autowired
     private DataSource dataSource;
@@ -129,7 +133,7 @@ class PlannerStatsIsolationIT extends ExclusiveDatabaseSupport {
 
         // Floor: a live comment row the counter never accounted for (drift) must
         // not push the counter below zero on delete
-        PlannerComment drifted = StoredComments.save(commentRepository, new JdbcTemplate(dataSource), new PlannerComment(planner.id(), commenter.getId(), null, 0), "drifted");
+        PlannerComment drifted = StoredComments.save(transactionManager, commentRepository, new JdbcTemplate(dataSource), new PlannerComment(planner.id(), commenter.getId(), null, 0), "drifted");
         commentCommandService.deleteComment(drifted.getPublicId(), commenter.getId());
         assertThat(commentCount()).as("decrement floors at zero").isEqualTo(0);
     }

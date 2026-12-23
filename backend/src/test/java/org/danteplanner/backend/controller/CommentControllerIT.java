@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -54,6 +55,9 @@ class CommentControllerIT extends SharedMySqlContainerSupport {
 
     @Autowired
     private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Autowired
     private MockMvc mockMvc;
@@ -113,7 +117,7 @@ class CommentControllerIT extends SharedMySqlContainerSupport {
                 parentId,
                 expectedDepth
         );
-        return StoredComments.save(commentRepository, new JdbcTemplate(dataSource), comment, "Test comment content");
+        return StoredComments.save(transactionManager, commentRepository, new JdbcTemplate(dataSource), comment, "Test comment content");
     }
 
     @Nested
@@ -139,7 +143,7 @@ class CommentControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void getComments_WhenLeafAuthorDeactivated_ServesTheLeafWithHiddenBodyAndMaskedNameAndKeepsTheRowContent() throws Exception {
-            PlannerComment leaf = StoredComments.save(commentRepository, new JdbcTemplate(dataSource), new PlannerComment(
+            PlannerComment leaf = StoredComments.save(transactionManager, commentRepository, new JdbcTemplate(dataSource), new PlannerComment(
                     publishedPlanner.id(), otherUser.getId(), null, 0), "still here");
             AccountRows.softDelete(transactionTemplate, userRepository,
                     otherUser.getId(), Instant.now(), Instant.now().plus(Duration.ofDays(30)));
@@ -158,9 +162,9 @@ class CommentControllerIT extends SharedMySqlContainerSupport {
 
         @Test
         void getComments_WhenParentAuthorDeactivated_ServesTheReply() throws Exception {
-            PlannerComment parent = StoredComments.save(commentRepository, new JdbcTemplate(dataSource), new PlannerComment(
+            PlannerComment parent = StoredComments.save(transactionManager, commentRepository, new JdbcTemplate(dataSource), new PlannerComment(
                     publishedPlanner.id(), otherUser.getId(), null, 0), "still here");
-            PlannerComment reply = StoredComments.save(commentRepository, new JdbcTemplate(dataSource), new PlannerComment(
+            PlannerComment reply = StoredComments.save(transactionManager, commentRepository, new JdbcTemplate(dataSource), new PlannerComment(
                     publishedPlanner.id(), testUser.getId(), parent.getId(), 1), "a reply");
             AccountRows.softDelete(transactionTemplate, userRepository,
                     otherUser.getId(), Instant.now(), Instant.now().plus(Duration.ofDays(30)));

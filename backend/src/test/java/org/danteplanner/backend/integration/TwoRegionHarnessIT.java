@@ -1,6 +1,7 @@
 package org.danteplanner.backend.integration;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -20,6 +21,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import tools.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.pool.HikariPool;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
@@ -36,10 +38,12 @@ import org.danteplanner.backend.planner.dto.UpsertPlannerRequest;
 import org.danteplanner.backend.shared.config.ReadSourceProperties;
 import org.danteplanner.backend.shared.config.ReadSourceSelector;
 import org.danteplanner.backend.shared.config.ReadSourcesConfig;
+import org.danteplanner.backend.shared.exception.DegradationErrorConstants;
 import org.danteplanner.backend.shared.failure.Option;
 import org.danteplanner.backend.shared.freshness.FreshnessReadGuard;
 import org.danteplanner.backend.support.AuthCookies;
 import org.danteplanner.backend.support.Hang;
+import org.danteplanner.backend.support.ProbeRounds;
 import org.danteplanner.backend.support.TestDataFactory;
 import org.danteplanner.backend.support.UpsertRequests;
 import org.danteplanner.backend.user.entity.User;
@@ -69,6 +73,7 @@ class TwoRegionHarnessIT extends ReplicaRoutingHarnessSupport {
 
     private static final String BREAKER_STATE_GAUGE = "resilience4j.circuitbreaker.state";
     private static final String POOL_ACQUIRE_TIMER = "hikaricp.connections.acquire";
+    private static final String ALIVE_BYPASS_WINDOW_FIELD = "aliveBypassWindowMs";
 
     private static OregonContext oregon;
 
@@ -125,12 +130,39 @@ class TwoRegionHarnessIT extends ReplicaRoutingHarnessSupport {
     }
 
     @Test
+    void oregonRead_WhenThePrimaryRouteDropsAndReturnsWhileTheBreakerIsClosed_AnswersReadUnavailable()
+            throws Exception {
+        Session session = newSession("two-region-dead-read-");
+        UUID plannerId = UUID.randomUUID();
+        MockMvc oregonMvc = oregon().mockMvc();
+        upsert(oregonMvc, session, plannerId, REPLICATED_TITLE, false).andExpect(status().isCreated());
+
+        afterAPrimaryDropHikariLendsUnvalidated(() -> oregonMvc
+                .perform(get(plannerPath(plannerId)).cookie(session.auth(), session.device()))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value(DegradationErrorConstants.READ_UNAVAILABLE.code())));
+    }
+
+    @Test
+    void oregonWrite_WhenThePrimaryRouteDropsAndReturnsWhileTheBreakerIsClosed_AnswersWriteUnavailable()
+            throws Exception {
+        Session session = newSession("two-region-dead-write-");
+        UUID plannerId = UUID.randomUUID();
+        MockMvc oregonMvc = oregon().mockMvc();
+        upsert(oregonMvc, session, plannerId, REPLICATED_TITLE, false).andExpect(status().isCreated());
+
+        afterAPrimaryDropHikariLendsUnvalidated(() -> upsert(oregonMvc, session, plannerId, PRIMARY_ONLY_TITLE, true)
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value(DegradationErrorConstants.DB_UNAVAILABLE.code())));
+    }
+
+    @Test
     void oregonPrimaryCut_WhenBothRegionsWrite_OnlyOregonAnswersWriteUnavailable() throws Exception {
         Session session = newSession("two-region-cut-write-");
         MockMvc oregonMvc = oregon().mockMvc();
 
         try {
-            toxiproxyControl.cutOregonPrimary();
+            cutOregonPrimary();
             awaitOregonBreaker(CircuitBreaker.State.OPEN);
 
             upsert(oregonMvc, session, UUID.randomUUID(), "two-region-oregon-blocked", false)
@@ -151,7 +183,7 @@ class TwoRegionHarnessIT extends ReplicaRoutingHarnessSupport {
         replicationControl.awaitCaughtUp();
 
         try {
-            toxiproxyControl.cutOregonPrimary();
+            cutOregonPrimary();
             awaitOregonBreaker(CircuitBreaker.State.OPEN);
             long acquisitionsBefore = fallbackAcquisitions();
 
@@ -176,7 +208,7 @@ class TwoRegionHarnessIT extends ReplicaRoutingHarnessSupport {
         try {
             upsert(oregon().mockMvc(), session, plannerId, REPLICATED_TITLE, false).andExpect(status().isCreated());
             replicationControl.awaitCaughtUp();
-            toxiproxyControl.cutOregonPrimary();
+            cutOregonPrimary();
             awaitOregonBreaker(CircuitBreaker.State.OPEN);
             assertThat(oregonTitle(session, plannerId))
                     .as("an open breaker serves a planner unchanged since before the cut from the replica")
@@ -187,7 +219,7 @@ class TwoRegionHarnessIT extends ReplicaRoutingHarnessSupport {
 
             toxiproxyControl.restoreOregonPrimary();
             List<String> answers = new ArrayList<>();
-            Hang.until(() -> {
+            ProbeRounds.until(oregon().probe(), () -> {
                 answers.add(uncheckedOregonAnswer(session, plannerId));
                 return !answers.getLast().equals(READ_UNAVAILABLE_ANSWER);
             }, "the probe closing the breaker after the restore so reads reach the primary");
@@ -278,17 +310,47 @@ class TwoRegionHarnessIT extends ReplicaRoutingHarnessSupport {
                 .andReturn();
     }
 
+    private void afterAPrimaryDropHikariLendsUnvalidated(Request request) throws Exception {
+        HikariPool pool = (HikariPool) oregonPrimaryPool().getHikariPoolMXBean();
+        Field aliveBypassWindow = HikariPool.class.getDeclaredField(ALIVE_BYPASS_WINDOW_FIELD);
+        aliveBypassWindow.setAccessible(true);
+        long configuredWindow = aliveBypassWindow.getLong(pool);
+        aliveBypassWindow.setLong(pool, Long.MAX_VALUE);
+        try {
+            toxiproxyControl.cutOregonPrimary();
+            toxiproxyControl.restoreOregonPrimary();
+
+            request.send();
+
+            assertThat(oregonBreakerGauge("closed")).isEqualTo(1.0);
+        } finally {
+            aliveBypassWindow.setLong(pool, configuredWindow);
+            pool.softEvictConnections();
+        }
+    }
+
+    private void cutOregonPrimary() throws IOException {
+        toxiproxyControl.cutOregonPrimary();
+        // Disabling the proxy kills every pooled socket, and Hikari lends an entry used in the last 500 ms unvalidated.
+        oregonPrimaryPool().getHikariPoolMXBean().softEvictConnections();
+    }
+
     private void restoreOregonPrimary() throws IOException {
         toxiproxyControl.restoreOregonPrimary();
         awaitOregonBreaker(CircuitBreaker.State.CLOSED);
-        HikariDataSource primaryPool = oregon().mockMvc().getDispatcherServlet().getWebApplicationContext()
-                .getBean("primaryPool", HikariDataSource.class);
+        HikariDataSource primaryPool = oregonPrimaryPool();
         Hang.until(() -> lendsAConnection(primaryPool), "the Oregon primary pool lending a connection after the restore");
+    }
+
+    private static HikariDataSource oregonPrimaryPool() {
+        return oregon().mockMvc().getDispatcherServlet().getWebApplicationContext()
+                .getBean("primaryPool", HikariDataSource.class);
     }
 
     private void awaitOregonBreaker(CircuitBreaker.State expected) {
         String state = expected.name().toLowerCase(Locale.ROOT);
-        Hang.until(() -> oregonBreakerGauge(state) == 1.0, "the Oregon probe moving the breaker to " + expected);
+        ProbeRounds.until(oregon().probe(), () -> oregonBreakerGauge(state) == 1.0,
+                "the Oregon probe moving the breaker to " + expected);
     }
 
     private double oregonBreakerGauge(String state) {
@@ -361,5 +423,10 @@ class TwoRegionHarnessIT extends ReplicaRoutingHarnessSupport {
     }
 
     private record Session(Cookie auth, Cookie device) {
+    }
+
+    @FunctionalInterface
+    private interface Request {
+        void send() throws Exception;
     }
 }

@@ -4,8 +4,10 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.scheduling.config.TaskManagementConfigUtils;
 import org.springframework.test.context.ActiveProfiles;
 
 import org.springframework.boot.test.context.SpringBootTest;
@@ -28,6 +30,14 @@ class SchedulerShutdownPolicyIT extends SharedRoutingSupport {
 
     @Autowired
     private Map<String, ThreadPoolTaskScheduler> schedulers;
+
+    @Autowired
+    private ApplicationContext context;
+
+    @Test
+    void scheduledAnnotationProcessor_WhenTheItProfileIsActive_IsAbsent() {
+        assertThat(context.containsBean(TaskManagementConfigUtils.SCHEDULED_ANNOTATION_PROCESSOR_BEAN_NAME)).isFalse();
+    }
 
     @Test
     void schedulers_WhenReadFromTheRunningContext_DropDelayedTasksOnShutdown() {

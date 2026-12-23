@@ -124,7 +124,7 @@ class DomainEventDispatchIT extends SharedMySqlContainerSupport {
 
     @Test
     void dispatch_WhenTheSameEventIsDispatchedTwice_DerivesTheEffectOnce() {
-        PlannerComment comment = StoredComments.save(commentRepository, jdbcTemplate,
+        PlannerComment comment = StoredComments.save(transactionManager, commentRepository, jdbcTemplate,
                 new PlannerComment(planner.id(), commenter.getId(), null, 0), "A comment dispatched twice");
         long eventId = recordEvent(comment.getId());
 
@@ -290,7 +290,7 @@ class DomainEventDispatchIT extends SharedMySqlContainerSupport {
     }
 
     private PlannerComment insertComment(User author, String content, Long parentCommentId) {
-        return StoredComments.save(commentRepository, jdbcTemplate,
+        return StoredComments.save(transactionManager, commentRepository, jdbcTemplate,
                 new PlannerComment(planner.id(), author.getId(), parentCommentId,
                         parentCommentId == null ? 0 : 1), content);
     }

@@ -7,7 +7,6 @@ files:
 ignores:
   - src/test/java/org/danteplanner/backend/controller/CommentControllerIT.java
   - src/test/java/org/danteplanner/backend/integration/MySQLIT.java
-  - src/test/java/org/danteplanner/backend/integration/OregonReadFallbackIT.java
   - src/test/java/org/danteplanner/backend/integration/PublishedPlannerDetailIT.java
   - src/test/java/org/danteplanner/backend/integration/ReplicationProxyIT.java
   - src/test/java/org/danteplanner/backend/integration/VoteNotificationFlowIT.java

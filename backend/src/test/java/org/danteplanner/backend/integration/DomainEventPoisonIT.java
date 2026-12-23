@@ -111,7 +111,7 @@ class DomainEventPoisonIT extends ExclusiveDatabaseSupport {
         assertThat(dispatchedRows(eventId)).isZero();
         assertThat(attemptsOf(eventId)).isEqualTo(1);
 
-        PlannerComment comment = StoredComments.save(commentRepository, jdbcTemplate,
+        PlannerComment comment = StoredComments.save(transactionManager, commentRepository, jdbcTemplate,
                 new PlannerComment(planner.id(), commenter.getId(), null, 0), "A comment");
         transaction().executeWithoutResult(status -> jdbcTemplate.update(
                 "UPDATE domain_events SET payload = JSON_OBJECT('commentId', ?) WHERE id = ?",
@@ -198,7 +198,7 @@ class DomainEventPoisonIT extends ExclusiveDatabaseSupport {
      * @return the event id
      */
     private long dispatchableEvent(int attempts) {
-        PlannerComment comment = StoredComments.save(commentRepository, jdbcTemplate,
+        PlannerComment comment = StoredComments.save(transactionManager, commentRepository, jdbcTemplate,
                 new PlannerComment(planner.id(), commenter.getId(), null, 0), "A comment");
         return transaction().execute(status -> {
             jdbcTemplate.update("""
